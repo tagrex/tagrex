@@ -76,6 +76,7 @@
       <symbol id="i-wifi" viewBox="0 0 16 16"><path d="M2.5 6.2a8 8 0 0 1 11 0"/><path d="M4.7 8.7a4.9 4.9 0 0 1 6.6 0"/><circle cx="8" cy="11.6" r="1" fill="currentColor" stroke="none"/></symbol>
       <symbol id="i-cut" viewBox="0 0 16 16"><circle cx="4.6" cy="11.6" r="1.9"/><circle cx="11.4" cy="11.6" r="1.9"/><path d="M5.9 10.2 11.6 2.6M10.1 10.2 4.4 2.6"/></symbol>
       <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></symbol>
+      <symbol id="i-fill-down" viewBox="0 0 16 16"><rect x="3.5" y="2" width="9" height="3.6" rx="1"/><line x1="8" y1="7.5" x2="8" y2="13.5"/><path d="M5.5 11l2.5 2.5 2.5-2.5"/></symbol>
       <symbol id="i-paste" viewBox="0 0 16 16"><path d="M10.5 3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h1"/><rect x="5.5" y="2" width="5" height="2.4" rx=".6"/><line x1="6" y1="8" x2="10" y2="8"/><line x1="6" y1="10.8" x2="9" y2="10.8"/></symbol>
       <symbol id="i-select-all" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="1" stroke-dasharray="2.2 2"/><line x1="5.5" y1="8" x2="10.5" y2="8"/></symbol>
       <symbol id="i-list-remove" viewBox="0 0 16 16"><line x1="2.5" y1="4.5" x2="13.5" y2="4.5"/><line x1="2.5" y1="8" x2="10" y2="8"/><line x1="2.5" y1="11.5" x2="7" y2="11.5"/><line x1="10" y1="11.5" x2="13.5" y2="11.5"/></symbol>
@@ -923,6 +924,13 @@
       <button type="button" class="ctx-item" data-cmd="play" role="menuitem"><svg class="ico"><use href="#i-play"/></svg><span data-i18n="ctx.play">Play</span></button>
       <button type="button" class="ctx-item" data-cmd="edit" role="menuitem"><svg class="ico"><use href="#i-tag"/></svg><span data-i18n="ctx.editTags">Edit tags</span></button>
       <button type="button" class="ctx-item" data-cmd="online" role="menuitem"><svg class="ico"><use href="#i-search"/></svg><span data-i18n="ctx.findOnline">Find online</span></button>
+      <!-- Blocks of cells (#890): the selection's values out as spreadsheet
+           text, a block in from the cell that was right-clicked, and that
+           cell's value into the same field of the whole selection. -->
+      <div class="ctx-sep"></div>
+      <button type="button" class="ctx-item" data-cmd="copy-values" role="menuitem"><svg class="ico"><use href="#i-copy"/></svg><span data-i18n="ctx.copyValues">Copy values</span><span class="ctx-key" data-combo="Mod+KeyC"></span></button>
+      <button type="button" class="ctx-item" data-cmd="paste-here" role="menuitem"><svg class="ico"><use href="#i-paste"/></svg><span data-i18n="ctx.pasteHere">Paste here</span></button>
+      <button type="button" class="ctx-item" data-cmd="fill" role="menuitem" hidden><svg class="ico"><use href="#i-fill-down"/></svg><span class="ctx-label">Copy to the selected files</span></button>
       <div class="ctx-sep"></div>
       <button type="button" class="ctx-item" data-cmd="rename" role="menuitem"><svg class="ico"><use href="#i-rename"/></svg><span data-i18n="ctx.rename">Rename…</span></button>
       <button type="button" class="ctx-item" data-cmd="reveal" role="menuitem"><svg class="ico"><use href="#i-folder"/></svg><span class="ctx-label">Show in Finder</span></button>

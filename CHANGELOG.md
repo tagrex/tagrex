@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Blocks of tag values travel between the file table and a spreadsheet.
+  Cmd/Ctrl+C on the selected files (or Copy values in the row menu) copies
+  them as tab-separated text, one line per file and one column per visible
+  column. Pasting several cells into a cell being edited (or Paste here in the
+  row menu) lays them over the table from that cell, rows downwards and
+  columns to the right; the row menu on a tag cell of a multi-file selection
+  copies that value into the same field of every selected file, and so does
+  Paste here with a single value. A paste or a fill is staged as a preview and
+  written by Apply as one undo batch. Cells with no tag to write, values a
+  field refuses and lines that do not fit are skipped and counted
+  ([#890](https://github.com/tagrex/tagrex/issues/890)).
+
 ### Fixed
 
 - An MP3 whose chapter frame states a size past the end of its ID3v2 tag is

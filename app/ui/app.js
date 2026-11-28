@@ -22,6 +22,7 @@ import { hooks } from "./js/hooks.js";
 import { vinylPositionOf } from "./js/vinyl.js";
 import { initLaunchOpen } from "./js/dragdrop.js";
 import { readSession, resumeEnabled, sessionSnapshot, writeSession } from "./js/session.js";
+import { encodeTsv, isBlock, parseTsv, planBlockPaste, planFill } from "./js/cellrange.js";
 import {
   beginApplyProgress,
   beginUndoProgress,
@@ -2770,7 +2771,7 @@ document.addEventListener("contextmenu", (e) => {
   // staged, like every other row gesture — the diff names files, and taking one
   // out from under it would leave the plan talking about something that is gone.
   const tr = diffByPath ? null : e.target.closest("#tracks-body tr");
-  if (tr && tr.dataset.path) showFileCtx(e.clientX, e.clientY, tr);
+  if (tr && tr.dataset.path) showFileCtx(e.clientX, e.clientY, tr, e.target.closest("td.editable"));
   else hideFileCtx();
 });
 
@@ -2782,6 +2783,9 @@ const fileCtx = el("file-ctx");
 let fileCtxPaths = [];
 // The row the menu was opened on, which Play plays (#855).
 let fileCtxRow = null;
+// The tag cell it was opened on, if any: where Paste here lands and what the
+// fill copies (#890).
+let fileCtxCell = null;
 
 // The file manager's own name for showing a file (#855).
 const REVEAL_LABEL = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "")
@@ -2794,9 +2798,10 @@ function hideFileCtx() {
   fileCtx.hidden = true;
   fileCtxPaths = [];
   fileCtxRow = null;
+  fileCtxCell = null;
 }
 
-function showFileCtx(x, y, tr) {
+function showFileCtx(x, y, tr, td = null) {
   const path = tr.dataset.path;
   // Right-clicking inside the selection acts on all of it; right-clicking
   // outside narrows to that row and SELECTS it, so nothing is ever done to
@@ -2830,7 +2835,25 @@ function showFileCtx(x, y, tr) {
   bpmItem.hidden = bpmButton.hidden;
   bpmItem.disabled = bpmRunning() || bpmButton.disabled;
   fileCtx.querySelector('[data-cmd="clear"]').disabled = el("clear-tags").disabled;
-  for (const key of fileCtx.querySelectorAll(".ctx-key")) key.textContent = formatCombo(comboOf(key.dataset.action));
+  // Blocks of cells (#890): Paste here and the fill need a tag cell to aim at,
+  // and the fill a selection of several files to copy it into.
+  fileCtxCell =
+    td && td.dataset.field && !unreadable
+      ? { path, field: td.dataset.field, value: td.textContent.trim(), locked: td.classList.contains("locked") }
+      : null;
+  const writableCell = fileCtxCell && !fileCtxCell.locked && EXTENDED_FIELDS.some(([f]) => f === fileCtxCell.field);
+  fileCtx.querySelector('[data-cmd="paste-here"]').disabled = !writableCell;
+  const fill = fileCtx.querySelector('[data-cmd="fill"]');
+  fill.hidden = !(writableCell && many);
+  if (!fill.hidden) {
+    fill.querySelector(".ctx-label").textContent = msg("ctx.fillField", {
+      field: columnLabel(fileCtxCell.field),
+      files: tn("unit.file", fileCtxPaths.length),
+    });
+  }
+  for (const key of fileCtx.querySelectorAll(".ctx-key")) {
+    key.textContent = formatCombo(key.dataset.combo || comboOf(key.dataset.action));
+  }
   fileCtx.hidden = false;
   const r = fileCtx.getBoundingClientRect();
   const pad = 8;
@@ -2877,6 +2900,7 @@ fileCtx.addEventListener("click", (e) => {
   if (!item) return;
   const paths = fileCtxPaths;
   const row = fileCtxRow;
+  const cell = fileCtxCell;
   hideFileCtx();
   if (!paths.length) return;
   if (item.dataset.cmd === "play") {
@@ -2903,6 +2927,12 @@ fileCtx.addEventListener("click", (e) => {
     el("detect-bpm").click();
   } else if (item.dataset.cmd === "clear") {
     el("clear-tags").click();
+  } else if (item.dataset.cmd === "copy-values") {
+    copySelectedValues();
+  } else if (item.dataset.cmd === "paste-here") {
+    if (cell) pasteHere(cell, paths);
+  } else if (item.dataset.cmd === "fill") {
+    if (cell) stageCells(planFill(paths, cell.field, cell.value, cellAccepts), "fill");
   }
 });
 
@@ -2995,6 +3025,14 @@ async function pasteIntoField(field) {
   } catch (_) {
     text = "";
   }
+  // Several cells pasted into a table cell are a block, as with the keys (#890).
+  if (field && field.matches && field.matches("td.editable") && field.isContentEditable) {
+    const matrix = parseTsv(text);
+    if (matrix && isBlock(matrix)) {
+      pasteBlockAt(field, matrix);
+      return;
+    }
+  }
   if (field && field.focus) field.focus();
   if (text) document.execCommand("insertText", false, text);
 }
@@ -3023,6 +3061,195 @@ window.addEventListener("scroll", hideEditCtx, true);
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") hideEditCtx();
 });
+
+// ---- blocks of cells (#890) ----
+// Values go out of the table and come back in as spreadsheet text (cellrange.js
+// reads and writes it). A block or a fill changes many files at once, so it is
+// staged as an ordinary preview and written by Apply as one undo batch, like
+// EDITOR's changes; only a single typed cell is written at once (#507).
+
+// Whether `key` of `path` can take `value`: tag columns of readable files, with
+// the same check a typed cell gets. The file name, derived and mask columns
+// hold no tag to write.
+function cellAccepts(path, key, value) {
+  const track = trackAt(path);
+  if (!track || track.unreadable) return "readonly";
+  if (!EXTENDED_FIELDS.some(([field]) => field === key)) return "readonly";
+  return validateFieldValue(key, value).ok ? "ok" : "invalid";
+}
+
+// The selected files as rows of the visible columns, in the table's order.
+function selectedValuesTsv() {
+  const rows = [];
+  for (const path of viewPaths) {
+    if (!selection.has(path)) continue;
+    const track = trackAt(path);
+    if (track) rows.push(visibleColumns.map((key) => fieldValue(track, key)));
+  }
+  return { text: encodeTsv(rows), files: rows.length };
+}
+
+async function copySelectedValues() {
+  const { text, files } = selectedValuesTsv();
+  if (!files) return;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (e) {
+    // An engine that refuses the async API: copy through a selection.
+    const area = document.createElement("textarea");
+    area.value = text;
+    document.body.append(area);
+    area.select();
+    document.execCommand("copy");
+    area.remove();
+  }
+  toast(msg("cells.copied", { files: tn("unit.file", files) }));
+}
+
+// Copy is the selection's when nothing else would be copied: no cell or field
+// is being typed in, no text is selected, and no window is over the table.
+function copyTakesSelection() {
+  if (diffByPath || !selection.size || document.body.classList.contains("mode-deduplicator")) return false;
+  const active = document.activeElement;
+  if (active && (active.isContentEditable || active.matches("input, textarea, select"))) return false;
+  if (active && active !== document.body && !tableWrap.contains(active)) return false;
+  const text = window.getSelection();
+  if (text && !text.isCollapsed && String(text)) return false;
+  return el("settings").hidden && !document.querySelector(".modal-backdrop:not([hidden])");
+}
+
+// The keys reach the page as a keydown in a browser; in the macOS app the Edit
+// menu's Copy may take them first and send a copy event instead, and WebKit
+// only enables that menu item when the page claims the copy in `beforecopy`.
+document.addEventListener("keydown", (e) => {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.code !== "KeyC") return;
+  if (!copyTakesSelection()) return;
+  e.preventDefault();
+  copySelectedValues();
+});
+document.addEventListener("beforecopy", (e) => {
+  if (copyTakesSelection()) e.preventDefault();
+});
+document.addEventListener("copy", (e) => {
+  if (!copyTakesSelection() || !e.clipboardData) return;
+  const { text, files } = selectedValuesTsv();
+  if (!files) return;
+  e.preventDefault();
+  e.clipboardData.setData("text/plain", text);
+  toast(msg("cells.copied", { files: tn("unit.file", files) }));
+});
+
+async function readClipboardText() {
+  try {
+    if (TAURI) {
+      const res = await TAURI.invoke("plugin:clipboard-manager|read_text");
+      return typeof res === "string" ? res : (res && res.plainText && res.plainText.text) || "";
+    }
+    if (navigator.clipboard && navigator.clipboard.readText) return (await navigator.clipboard.readText()) || "";
+  } catch (_) {
+    /* nothing readable on the clipboard */
+  }
+  return "";
+}
+
+// The files on screen from `path` down, unreadable ones included: they keep
+// their line of a pasted block, though they take nothing from it.
+function rowsFrom(path) {
+  const shown = viewItems.filter((item) => item.kind === "track").map((item) => item.track.path);
+  const start = shown.indexOf(path);
+  return start < 0 ? [path] : shown.slice(start);
+}
+
+function columnsFrom(field) {
+  const start = visibleColumns.indexOf(field);
+  return start < 0 ? [field] : visibleColumns.slice(start);
+}
+
+// Stage what a paste or a fill planned, and say what it left out.
+async function stageCells(plan, kind) {
+  if (diffByPath) return;
+  const notes = [];
+  if (plan.readonly) notes.push({ text: msg("cells.skippedReadonly", { cells: tn("unit.cell", plan.readonly) }), problem: false });
+  if (plan.invalid) notes.push({ text: msg("cells.skippedInvalid", { cells: tn("unit.cell", plan.invalid) }), problem: true });
+  if (plan.rowsLeft) notes.push({ text: msg("cells.rowsLeft", { lines: tn("unit.line", plan.rowsLeft) }), problem: true });
+  if (plan.colsLeft) notes.push({ text: msg("cells.colsLeft", { columns: tn("unit.column", plan.colsLeft) }), problem: true });
+  if (!plan.edits.length) {
+    report(msg("cells.nothing"), notes);
+    return;
+  }
+  // A typed cell still being written is not folded into this plan.
+  await cellWrites;
+  for (const { path, field, value } of plan.edits) {
+    if (!edits.has(path)) edits.set(path, new Map());
+    edits.get(path).set(field, value);
+  }
+  await previewEdits();
+  if (!diffByPath) {
+    // Nothing staged (every value already in the files, or a refusal): the
+    // values must not linger as pending edits for the next preview to pick up.
+    for (const { path, field } of plan.edits) {
+      const pending = edits.get(path);
+      if (!pending) continue;
+      pending.delete(field);
+      if (pending.size === 0) edits.delete(path);
+    }
+    renderTracks();
+    if (!(previewPlan && previewPlan.locked_skipped && previewPlan.locked_skipped.length)) toast(msg("cells.unchanged"));
+    return;
+  }
+  if (notes.length) {
+    const title = msg(kind === "fill" ? "cells.filled" : "cells.pasted", { values: tn("unit.value", plan.edits.length) });
+    report(title, notes);
+  }
+}
+
+// Lay a block over the table from cell `td`, which is being edited: its own
+// edit gives way to the block's first value.
+function pasteBlockAt(td, matrix) {
+  const { path, field } = td.dataset;
+  endCellSuggest();
+  cancelCellEdit(td);
+  td.contentEditable = "false";
+  td.blur();
+  stageCells(planBlockPaste(matrix, rowsFrom(path), columnsFrom(field), cellAccepts), "paste");
+}
+
+// A paste of several cells into a cell being edited is a block; one value is
+// ordinary text for that cell and is left to the field.
+tracksBody.addEventListener("paste", (e) => {
+  const td = e.target.closest && e.target.closest("td.editable");
+  if (!td || !td.isContentEditable || !e.clipboardData) return;
+  const matrix = parseTsv(e.clipboardData.getData("text/plain"));
+  if (matrix === null) {
+    e.preventDefault();
+    toast(msg("cells.tooLarge"), true);
+    return;
+  }
+  if (!isBlock(matrix)) return;
+  e.preventDefault();
+  pasteBlockAt(td, matrix);
+});
+
+// The row menu's Paste here, on cell `cell` of a row: a block lands from that
+// cell; one value fills that column of the selection when the row is part of a
+// selection of several files, else goes into the one cell.
+async function pasteHere(cell, paths) {
+  const text = await readClipboardText();
+  if (!text) {
+    toast(msg("cells.empty"), true);
+    return;
+  }
+  const matrix = parseTsv(text);
+  if (matrix === null) {
+    toast(msg("cells.tooLarge"), true);
+    return;
+  }
+  if (!isBlock(matrix) && paths.length > 1 && paths.includes(cell.path)) {
+    stageCells(planFill(paths, cell.field, matrix[0][0], cellAccepts), "fill");
+    return;
+  }
+  stageCells(planBlockPaste(matrix, rowsFrom(cell.path), columnsFrom(cell.field), cellAccepts), "paste");
+}
 
 // ---- diff-state action bar (#117) ----
 el("dup-scan").addEventListener("click", runDuplicateScan);
