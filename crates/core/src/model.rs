@@ -2584,6 +2584,15 @@ fn holds_ogg(path: &Path) -> Result<bool, TagIoError> {
     Ok(read.is_ok() && &magic == b"OggS")
 }
 
+/// Whether `path` starts as a RIFF (WAV) or FORM (AIFF) container, whatever
+/// its extension says.
+fn holds_iff(path: &Path) -> Result<bool, TagIoError> {
+    use std::io::Read;
+    let mut magic = [0u8; 4];
+    let read = std::fs::File::open(path)?.read_exact(&mut magic);
+    Ok(read.is_ok() && matches!(&magic, b"RIFF" | b"RF64" | b"FORM"))
+}
+
 /// The granule position of the last Ogg page in `bytes`, found from the end,
 /// or `None` when no page header is there.
 fn last_ogg_granule(bytes: &[u8]) -> Option<i64> {
@@ -4212,7 +4221,10 @@ fn write_id3v2(path: &Path, container: FileType, tags: &TagMap) -> Result<(), Ta
     // report a failure over a file that was no longer what it had been (#722).
     // The bytes are put back on any error. The tag library reads such a file
     // whole to write it, so holding a copy costs no more than the write does.
-    let original = if matches!(container, FileType::Wav | FileType::Aiff) {
+    // The container comes from the extension, and the tag library writes by
+    // what the file holds, so a WAV or AIFF under another name is one too
+    // (#891).
+    let original = if matches!(container, FileType::Wav | FileType::Aiff) || holds_iff(path)? {
         Some(std::fs::read(path)?)
     } else {
         None

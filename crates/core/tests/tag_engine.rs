@@ -6152,11 +6152,16 @@ fn nothing_may_come_before_an_id3v2_tag_a_write_replaces() {
 
 /// #722: a WAV or AIFF write whose tag does not land, nor after the AIFF
 /// repair, ends in an error. It must leave the file as it found it, not as the
-/// save and the repair left it. Inputs from the fuzzer, minimized.
+/// save and the repair left it. Inputs from the fuzzer, minimized; #891 adds a
+/// WAV named `.mp3`, whose extension once kept the copy from being made.
 #[test]
 fn a_write_that_does_not_land_leaves_the_file_as_it_was() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-    for name in ["unlanded-write.wav", "unlanded-write.aiff"] {
+    for name in [
+        "unlanded-write.wav",
+        "unlanded-write.aiff",
+        "unlanded-write-wav.mp3",
+    ] {
         let path = std::env::temp_dir().join(format!(
             "tagrex-tag-engine-unlanded-{}-{name}",
             std::process::id()

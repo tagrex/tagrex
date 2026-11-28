@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   honest sizes and the file no longer opened, and thousands of chapter frames
   after it could still overflow the stack the check is there to prevent
   ([#889](https://github.com/tagrex/tagrex/issues/889)).
+- A tag write that fails on a WAV or AIFF file named as an MP3 leaves the
+  file as it was. The copy that puts the bytes back after a failed write was
+  kept only when the extension said WAV or AIFF, so such a file was left
+  rewritten by the attempt
+  ([#891](https://github.com/tagrex/tagrex/issues/891)).
 
 ## [1.12.0] - 2026-11-25
 
