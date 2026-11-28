@@ -1116,6 +1116,14 @@ fn error_message(error: &AppError) -> MessageDto {
         }
         AppError::EmptyDrop => coded("error.emptyDrop", BTreeMap::new()),
         AppError::NotAnImage(path) => coded("error.notAnImage", arg("path", path)),
+        AppError::CoverRotate(why) => match why {
+            tagrex_core::cover::RotateError::Unreadable => {
+                coded("error.cover.rotateUnreadable", BTreeMap::new())
+            }
+            tagrex_core::cover::RotateError::TooLarge => {
+                coded("error.cover.rotateTooLarge", BTreeMap::new())
+            }
+        },
         AppError::NotATextList(path) => coded("error.notATextList", arg("path", path)),
         AppError::MissingDestination(path) => coded("error.missingDestination", arg("path", path)),
         AppError::MissingLibrary(path) => coded("error.missingLibrary", arg("path", path)),
@@ -5074,6 +5082,23 @@ impl App {
         ))
     }
 
+    /// `cover` turned by `quarter_turns` quarter turns clockwise (#893), for
+    /// the image set to stage through [`App::preview_cover_set`]. A JPEG is
+    /// re-encoded at the cover quality setting. Touches no file.
+    pub fn rotate_cover(
+        &self,
+        cover: &CoverArtDto,
+        quarter_turns: i32,
+    ) -> Result<CoverArtDto, AppError> {
+        let art = cover_dto_to_art(cover).ok_or(tagrex_core::cover::RotateError::Unreadable)?;
+        let turned = tagrex_core::cover::rotate_cover(
+            &art,
+            quarter_turns,
+            effective_cover_quality(self.cover_quality.get()),
+        )?;
+        Ok(cover_art_to_dto(&turned))
+    }
+
     /// Summarize the cover state across `paths` for the cover well: the total,
     /// how many carry any image, whether they differ, and either the exact set
     /// they all share (#56) or a small fan of distinct front covers when they
@@ -8198,6 +8223,8 @@ pub enum AppError {
     EmptyDrop,
     #[error("not an image file: {0}")]
     NotAnImage(String),
+    #[error(transparent)]
+    CoverRotate(#[from] tagrex_core::cover::RotateError),
     #[error("not a text list: {0}")]
     NotATextList(String),
     #[error("the destination folder does not exist: {0}")]
@@ -14119,6 +14146,64 @@ mod tests {
             TagEngine::read_covers(&a).unwrap()[0].kind,
             CoverKind::Front
         );
+    }
+
+    // #893: a cover turned a quarter turn is staged as an image set, written
+    // by Apply and put back byte for byte by Undo.
+    #[test]
+    fn a_rotated_cover_is_written_and_undone_exactly() {
+        let dir = TempDir::new("rotate-cover");
+        let track = dir.tagged_flac("a.flac", "Artist", "Title");
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(4, 2, |x, _| {
+            image::Rgb([(x * 60) as u8, 10, 20])
+        }))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+        let original = CoverArt {
+            mime: "image/png".to_string(),
+            data: png,
+            kind: CoverKind::Back,
+            description: "sleeve".to_string(),
+        };
+        TagEngine::write_covers(&track, std::slice::from_ref(&original)).unwrap();
+        let mut app = open_app(&dir);
+
+        let turned = app.rotate_cover(&cover_art_to_dto(&original), 1).unwrap();
+        assert_eq!(
+            (turned.kind.as_str(), turned.description.as_str()),
+            ("back", "sleeve")
+        );
+        let plan = app
+            .preview_cover_set(std::slice::from_ref(&track), &[turned])
+            .unwrap();
+        assert_eq!(plan.changes.len(), 1);
+        let batch = app.apply(&plan).unwrap();
+        let written = &TagEngine::read_covers(&track).unwrap()[0];
+        let image = image::load_from_memory(&written.data).unwrap();
+        assert_eq!((image.width(), image.height()), (2, 4));
+        assert_eq!(written.kind, CoverKind::Back);
+
+        app.undo(batch.id).unwrap();
+        assert_eq!(TagEngine::read_covers(&track).unwrap(), vec![original]);
+    }
+
+    #[test]
+    fn a_cover_that_cannot_be_decoded_is_not_rotated() {
+        let dir = TempDir::new("rotate-unreadable");
+        dir.tagged_flac("a.flac", "Artist", "Title");
+        let app = open_app(&dir);
+        let cover = CoverArtDto {
+            mime: "image/jpeg".to_string(),
+            data_base64: base64::engine::general_purpose::STANDARD.encode(b"junk"),
+            ..CoverArtDto::default()
+        };
+        assert!(matches!(
+            app.rotate_cover(&cover, 1),
+            Err(AppError::CoverRotate(
+                tagrex_core::cover::RotateError::Unreadable
+            ))
+        ));
     }
 
     // #824: the image a track gets from its folder, in order of preference.

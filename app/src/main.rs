@@ -958,6 +958,24 @@ async fn preview_cover_set(
         .await
 }
 
+/// One image of the set turned by quarter turns (#893), for the cover panel to
+/// stage through [`preview_cover_set`]. Touches no file.
+#[tauri::command]
+async fn rotate_cover(
+    state: State<'_, AppState>,
+    cover: CoverArtDto,
+    turns: i32,
+) -> Result<CoverArtDto, ErrorDto> {
+    let state = state.inner().clone();
+    SESSION_QUEUE
+        .run(move || {
+            with_app(&state, |app| {
+                app.rotate_cover(&cover, turns).map_err(ErrorDto::from)
+            })
+        })
+        .await
+}
+
 #[tauri::command]
 async fn preview_cover_embed(
     state: State<'_, AppState>,
@@ -2751,6 +2769,7 @@ fn main() {
             preview_folder_covers,
             has_folder_cover,
             read_cover_image,
+            rotate_cover,
             preview_cover_remove,
             preview_remove_tag_block,
             preview_convert_tag_block,

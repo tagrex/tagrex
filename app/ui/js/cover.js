@@ -16,7 +16,7 @@ import { invoke } from "./invoke.js";
 import { hooks } from "./hooks.js";
 import { enablePointerReorder } from "./reorder.js";
 import { makeViewable } from "./coverview.js";
-import { previewPlan, selectedPaths, setPreviewPlan, setPreviewSource } from "./state.js";
+import { previewPlan, previewSource, selectedPaths, setPreviewPlan, setPreviewSource } from "./state.js";
 
 const coverWell = el("cover-well");
 const coverSetBox = el("cover-set");
@@ -117,6 +117,8 @@ async function previewCoverSet(covers) {
     setPreviewPlan(await invoke("preview_cover_set", { paths, covers }));
     setPreviewSource("cover");
     hooks.renderPreview(previewPlan);
+    // The strip shows the staged set (#893), so the next edit builds on it.
+    refreshCoverWell();
     toast(
       previewPlan.changes.length
         ? t("toast.cover.previewImages", {
@@ -158,6 +160,7 @@ async function embedCoverDto(cover) {
     setPreviewPlan(await invoke("preview_cover_embed", { paths, cover }));
     setPreviewSource("cover");
     hooks.renderPreview(previewPlan);
+    refreshCoverWell();
     toast(
       previewPlan.changes.length
         ? t("toast.cover.preview", { files: tn("unit.file", previewPlan.changes.length) })
@@ -180,6 +183,7 @@ async function previewCoverRemove() {
     setPreviewPlan(await invoke("preview_cover_remove", { paths }));
     setPreviewSource("cover");
     hooks.renderPreview(previewPlan);
+    refreshCoverWell();
     toast(
       previewPlan.changes.length
         ? t("toast.cover.previewRemoval", { files: tn("unit.file", previewPlan.changes.length) })
@@ -275,6 +279,7 @@ async function embedExternalCover() {
     setPreviewPlan(await invoke("preview_folder_covers", { paths }));
     setPreviewSource("cover");
     hooks.renderPreview(previewPlan);
+    refreshCoverWell();
     toast(
       previewPlan.changes.length
         ? t("toast.cover.previewFolderImage", {
@@ -344,16 +349,53 @@ function renderCoverWell(summary) {
     </div>`;
 }
 
+// The image set a cover change staged from this panel puts on the selection
+// (#893), or null when no such change is in the preview. Only one set counts:
+// every staged file must get the same images, and a file left out of the plan
+// must already carry them, which holds when the selection shared one set to
+// begin with (`shared`) or the plan covers every selected file.
+function stagedCoverSet(paths, shared) {
+  if (previewSource !== "cover" || !previewPlan || !previewPlan.changes.length) return null;
+  const sets = previewPlan.changes.map((change) => change.cover_change && change.cover_change.new);
+  if (sets.some((set) => !set)) return null;
+  const key = JSON.stringify(sets[0]);
+  if (sets.some((set) => JSON.stringify(set) !== key)) return null;
+  const selected = new Set(paths);
+  if (!previewPlan.changes.every((change) => selected.has(change.path))) return null;
+  if (!shared && previewPlan.changes.length !== selected.size) return null;
+  return sets[0];
+}
+
+// One image of the set turned by a quarter turn (#893): `turns` is 1 clockwise
+// or -1 counter-clockwise. The turned set is staged like any other set edit;
+// the backend re-encodes the image, so the preview holds the bytes Apply
+// writes.
+async function rotateCoverImage(index, turns) {
+  const image = coverSet[index];
+  if (!image) return;
+  try {
+    const turned = await invoke("rotate_cover", { cover: image, turns });
+    await previewCoverSet(coverSet.map((c, at) => (at === index ? turned : c)));
+  } catch (e) {
+    toast(String(e), true);
+  }
+}
+
 // ---- the image set (#56) ----
 // One row per image: a thumbnail, what it depicts, a grip to reorder and a ✕.
 // Only shown when every selected file carries the SAME set — with nothing
 // shared there is no single set to edit, and the well's mixed state already
 // says so. Each edit sends the whole revised set.
 function renderCoverSet(summary) {
-  coverSet = summary.distinct ? [] : summary.shared_set.map((image) => ({ ...image }));
+  // While a cover change from this panel is staged, the strip is that change's
+  // set, not the files' (#893): what is rotated, retyped or reordered next is
+  // what Apply would write, so an image can be turned before it is embedded.
+  const staged = stagedCoverSet(selectedPaths(), !summary.distinct);
+  const base = staged || (summary.distinct ? null : summary.shared_set);
+  coverSet = base ? base.map((image) => ({ ...image })) : [];
   // Nothing to manage until there is at least one image; the well's own
   // "Embed cover…" is the way in, and Add image… appears once there is a set.
-  if (summary.distinct || coverSet.length === 0) {
+  if (!base || coverSet.length === 0) {
     coverSetBox.hidden = true;
     coverSetBox.innerHTML = "";
     return;
@@ -419,7 +461,26 @@ function renderCoverSet(summary) {
       previewCoverSet(coverSet.filter((_, at) => at !== index))
     );
 
-    row.append(grip, thumb, kind, meta, remove);
+    const rotate = (turns, icon, label) => {
+      const button = document.createElement("button");
+      button.className = "icon cover-row-rotate";
+      button.type = "button";
+      button.innerHTML = ico(icon);
+      button.title = t(label);
+      button.setAttribute("aria-label", t(label));
+      button.addEventListener("click", () => rotateCoverImage(index, turns));
+      return button;
+    };
+
+    row.append(
+      grip,
+      thumb,
+      kind,
+      meta,
+      rotate(-1, "rotate-ccw", "cover.rotateLeft"),
+      rotate(1, "rotate-cw", "cover.rotateRight"),
+      remove,
+    );
     coverSetBox.appendChild(row);
   });
 

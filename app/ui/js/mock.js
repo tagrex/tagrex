@@ -1135,6 +1135,26 @@ function mockInvoke(cmd, args) {
       }
       return Promise.resolve({ total, with_cover, distinct, samples, shared_set });
     }
+    // A quarter turn of one image (#893), drawn on a canvas; the backend
+    // re-encodes it the same way, PNG staying PNG.
+    case "rotate_cover":
+      return (async () => {
+        const turns = ((args.turns % 4) + 4) % 4;
+        if (!turns) return { ...args.cover };
+        const img = new Image();
+        img.src = `data:${args.cover.mime};base64,${args.cover.data_base64}`;
+        await img.decode();
+        const odd = turns % 2 === 1;
+        const canvas = document.createElement("canvas");
+        canvas.width = odd ? img.naturalHeight : img.naturalWidth;
+        canvas.height = odd ? img.naturalWidth : img.naturalHeight;
+        const ctx = canvas.getContext("2d");
+        ctx.translate(canvas.width / 2, canvas.height / 2);
+        ctx.rotate((turns * Math.PI) / 2);
+        ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+        const url = canvas.toDataURL("image/png");
+        return { ...args.cover, mime: "image/png", data_base64: url.slice(url.indexOf(",") + 1) };
+      })();
     // The whole image set at once (#56). The mock keeps it on the track so the
     // strip can be driven without a real tag write.
     case "preview_cover_set": {

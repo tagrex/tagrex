@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   reorder; a row that was not on screen fades in where the sort put it.
   Restoring a sort, re-reading the folder and reduced motion stay instant
   ([#892](https://github.com/tagrex/tagrex/issues/892)).
+- Each image under the cover well can be rotated a quarter turn either way,
+  for a scan or a photo that came in on its side. The rotation is staged as a
+  preview and undone like any other cover change; a PNG stays PNG and a JPEG
+  is re-encoded at the cover quality setting. While a cover change from the
+  cover panel or ONLINE is staged, the image list shows the staged images and
+  edits build on them, so a new cover can be turned before it is embedded
+  ([#893](https://github.com/tagrex/tagrex/issues/893)).
 
 ### Fixed
 

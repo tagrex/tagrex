@@ -3315,6 +3315,9 @@ function setSubtab(name) {
   // has to catch up with the current selection and pattern.
   if (name === "filename") refreshNameProbe();
   if (name === "fromtext") refreshTextProbe();
+  // A cover fetched in ONLINE is staged while EDITOR is out of sight; the image
+  // set shows the staged one, so it is read again on the way in (#893).
+  if (name === "editor") refreshCoverWell();
   // Each sub-tab is its own chain context — ONLINE and FROM NAME have one,
   // EDITOR deliberately has none (#236).
   syncTransformPlacement();

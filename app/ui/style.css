@@ -3693,7 +3693,8 @@ td.unreadable-note {
   font-size: var(--text-2xs);
   color: var(--muted);
 }
-.cover-row-rm {
+.cover-row-rm,
+.cover-row-rotate {
   flex: none;
   height: var(--ctl-h-sm);
   width: var(--ctl-h-sm);

@@ -81,6 +81,80 @@ pub fn is_over_max(art: &CoverArt, max_px: u32) -> bool {
             .is_some_and(|(width, height)| width > max_px || height > max_px)
 }
 
+/// Why [`rotate_cover`] refused an image (#893).
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum RotateError {
+    /// The bytes are not an image the decoder reads (a format the build has no
+    /// codec for, or a damaged file).
+    #[error("the image cannot be read")]
+    Unreadable,
+    /// Past [`ROTATE_MAX_PIXELS`]: decoding it whole would cost more memory
+    /// than a cover is worth.
+    #[error("the image is too large to rotate")]
+    TooLarge,
+}
+
+/// The largest image [`rotate_cover`] decodes: 64 megapixels, 256 MB as RGBA.
+/// A cover past it is far larger than any tag needs; shrinking it first (the
+/// cover size setting) brings it under.
+const ROTATE_MAX_PIXELS: u64 = 64_000_000;
+
+/// `art` turned by `quarter_turns` quarter turns clockwise (negative turns go
+/// counter-clockwise), for a scan or a photo that came in on its side (#893).
+///
+/// A PNG stays a PNG, so a lossless image stays lossless; anything else is
+/// re-encoded as JPEG at `quality`, which is what a JPEG cover already is and
+/// what [`resize_cover`] makes of every other format. What the image depicts
+/// and its description are kept. A whole number of turns is the image as it
+/// was, returned untouched rather than re-encoded.
+pub fn rotate_cover(
+    art: &CoverArt,
+    quarter_turns: i32,
+    quality: u8,
+) -> Result<CoverArt, RotateError> {
+    let turns = quarter_turns.rem_euclid(4);
+    if turns == 0 {
+        return Ok(art.clone());
+    }
+    let reader = image::ImageReader::new(Cursor::new(&art.data))
+        .with_guessed_format()
+        .map_err(|_| RotateError::Unreadable)?;
+    let format = reader.format().ok_or(RotateError::Unreadable)?;
+    let (width, height) = reader
+        .into_dimensions()
+        .map_err(|_| RotateError::Unreadable)?;
+    if u64::from(width) * u64::from(height) > ROTATE_MAX_PIXELS {
+        return Err(RotateError::TooLarge);
+    }
+    let image = image::load_from_memory_with_format(&art.data, format)
+        .map_err(|_| RotateError::Unreadable)?;
+    let turned = match turns {
+        1 => image.rotate90(),
+        2 => image.rotate180(),
+        _ => image.rotate270(),
+    };
+    let mut data = Vec::new();
+    let mime = if format == image::ImageFormat::Png {
+        turned
+            .write_to(&mut Cursor::new(&mut data), image::ImageFormat::Png)
+            .map_err(|_| RotateError::Unreadable)?;
+        "image/png"
+    } else {
+        let encoder = JpegEncoder::new_with_quality(&mut data, quality.clamp(1, 100));
+        turned
+            .to_rgb8()
+            .write_with_encoder(encoder)
+            .map_err(|_| RotateError::Unreadable)?;
+        "image/jpeg"
+    };
+    Ok(CoverArt {
+        mime: mime.to_string(),
+        data,
+        kind: art.kind,
+        description: art.description.clone(),
+    })
+}
+
 /// The size past which a PNG cover is shrunk by [`shrink_png_rows`] before the
 /// final pass instead of being decoded whole: 16 megapixels, 64 MB as RGBA.
 /// Covers below it, which is nearly all of them, come out exactly as before.
@@ -310,5 +384,132 @@ mod tests {
         let pixel = image::load_from_memory(&out.data).unwrap().to_rgb8();
         let Rgb([r, g, b]) = *pixel.get_pixel(250, 244);
         assert!(r.abs_diff(120) <= 3 && g.abs_diff(40) <= 3 && b.abs_diff(200) <= 3);
+    }
+
+    /// A 3x2 PNG whose top-left pixel is red and every other pixel blue, so
+    /// where the red pixel lands says which way the image turned.
+    fn marked_png() -> Vec<u8> {
+        let buf = ImageBuffer::from_fn(3, 2, |x, y| {
+            if (x, y) == (0, 0) {
+                Rgb([255u8, 0, 0])
+            } else {
+                Rgb([0u8, 0, 255])
+            }
+        });
+        let mut out = Vec::new();
+        image::DynamicImage::ImageRgb8(buf)
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    }
+
+    fn red_corner(data: &[u8]) -> (u32, u32, (u32, u32)) {
+        let img = image::load_from_memory(data).unwrap().to_rgb8();
+        let red = img
+            .enumerate_pixels()
+            .find(|(_, _, p)| p.0[0] > 200)
+            .map(|(x, y, _)| (x, y))
+            .unwrap();
+        (img.width(), img.height(), red)
+    }
+
+    #[test]
+    fn a_quarter_turn_moves_the_top_left_corner_where_it_should() {
+        let art = CoverArt {
+            mime: "image/png".into(),
+            data: marked_png(),
+            kind: crate::model::CoverKind::Back,
+            description: "booklet".into(),
+        };
+        let right = rotate_cover(&art, 1, 85).unwrap();
+        assert_eq!(red_corner(&right.data), (2, 3, (1, 0)));
+        let half = rotate_cover(&art, 2, 85).unwrap();
+        assert_eq!(red_corner(&half.data), (3, 2, (2, 1)));
+        let left = rotate_cover(&art, -1, 85).unwrap();
+        assert_eq!(red_corner(&left.data), (2, 3, (0, 2)));
+        assert_eq!(rotate_cover(&art, 3, 85).unwrap(), left);
+        // A PNG stays lossless, and what the image depicts is kept.
+        assert_eq!(right.mime, "image/png");
+        assert_eq!(right.kind, crate::model::CoverKind::Back);
+        assert_eq!(right.description, "booklet");
+    }
+
+    #[test]
+    fn a_whole_turn_leaves_the_bytes_alone() {
+        let art = CoverArt {
+            mime: "image/png".into(),
+            data: marked_png(),
+            ..CoverArt::default()
+        };
+        assert_eq!(rotate_cover(&art, 4, 85).unwrap(), art);
+        assert_eq!(rotate_cover(&art, -4, 85).unwrap(), art);
+        assert_eq!(rotate_cover(&art, 0, 85).unwrap(), art);
+    }
+
+    #[test]
+    fn a_jpeg_turns_into_a_jpeg_of_the_swapped_size() {
+        let source = resize_cover(
+            &CoverArt {
+                mime: "image/png".into(),
+                data: png(400, 200),
+                ..CoverArt::default()
+            },
+            300,
+            90,
+        );
+        assert_eq!(source.mime, "image/jpeg");
+        let turned = rotate_cover(&source, 1, 90).unwrap();
+        assert_eq!(turned.mime, "image/jpeg");
+        assert_eq!(dimensions(&turned.data), (150, 300));
+    }
+
+    #[test]
+    fn what_cannot_be_decoded_is_refused() {
+        let art = CoverArt {
+            mime: "image/jpeg".into(),
+            data: b"not an image at all".to_vec(),
+            ..CoverArt::default()
+        };
+        assert_eq!(rotate_cover(&art, 1, 85), Err(RotateError::Unreadable));
+    }
+
+    #[test]
+    fn an_image_too_large_to_decode_is_refused_from_its_header() {
+        // A PNG that states 9000x9000 (81 megapixels) in its header and has no
+        // pixels: the size is all the check reads, so nothing is decoded.
+        fn crc(bytes: &[u8]) -> u32 {
+            let mut crc = !0u32;
+            for &byte in bytes {
+                crc ^= u32::from(byte);
+                for _ in 0..8 {
+                    crc = if crc & 1 == 1 {
+                        (crc >> 1) ^ 0xEDB8_8320
+                    } else {
+                        crc >> 1
+                    };
+                }
+            }
+            !crc
+        }
+        let mut chunk = b"IHDR".to_vec();
+        chunk.extend_from_slice(&9000u32.to_be_bytes());
+        chunk.extend_from_slice(&9000u32.to_be_bytes());
+        chunk.extend_from_slice(&[8, 2, 0, 0, 0]);
+        let mut data = b"\x89PNG\r\n\x1a\n".to_vec();
+        data.extend_from_slice(&13u32.to_be_bytes());
+        data.extend_from_slice(&chunk);
+        data.extend_from_slice(&crc(&chunk).to_be_bytes());
+        // The decoder reads the header up to where the pixels start.
+        for name in [&b"IDAT"[..], &b"IEND"[..]] {
+            data.extend_from_slice(&0u32.to_be_bytes());
+            data.extend_from_slice(name);
+            data.extend_from_slice(&crc(name).to_be_bytes());
+        }
+        let art = CoverArt {
+            mime: "image/png".into(),
+            data,
+            ..CoverArt::default()
+        };
+        assert_eq!(rotate_cover(&art, 1, 85), Err(RotateError::TooLarge));
     }
 }
