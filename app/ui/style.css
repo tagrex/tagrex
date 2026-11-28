@@ -1772,6 +1772,11 @@ body.value-font-condensed {
 #tracks thead th {
   padding: 4px 10px;
 }
+/* A gliding row is painted on its own layer, which would cover the sticky
+   header it slides under (#892). */
+#tracks.sorting thead th {
+  z-index: 2;
+}
 
 /* Row clicks (including Shift-range) select files, so the browser must not paint
    a native text selection over the cells while modifier-clicking (#131). Editing

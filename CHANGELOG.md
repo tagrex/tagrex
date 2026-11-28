@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   written by Apply as one undo batch. Cells with no tag to write, values a
   field refuses and lines that do not fit are skipped and counted
   ([#890](https://github.com/tagrex/tagrex/issues/890)).
+- Sorting the table by a column header lets the rows on screen glide from
+  their old places to their new ones, so a file can be followed through the
+  reorder; a row that was not on screen fades in where the sort put it.
+  Restoring a sort, re-reading the folder and reduced motion stay instant
+  ([#892](https://github.com/tagrex/tagrex/issues/892)).
 
 ### Fixed
 

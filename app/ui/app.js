@@ -4130,8 +4130,85 @@ tracksBody.addEventListener("keydown", (e) => {
 // Sort by clicking a column header (toggles direction). Reorders `tracks`
 // itself so position-based mapping follows the visible order.
 function sortBy(key) {
+  const before = sortMotionTops();
   if (sortKey === key) applySort(key, -sortDir);
   else applySort(key, 1);
+  playSortMotion(before);
+}
+
+// The rows glide to the places a header click sorted them into (#892), so the
+// eye can follow a file through the reorder. Only the rows the viewport shows
+// take part: the table is windowed (#189), so the cost is bounded by the screen,
+// not by the library. Restoring a preset's sort or re-reading the folder stays
+// instant; only a header click is a sort the user is watching happen.
+const SORT_MOTION_MS = 260;
+const SORT_MOTION_EASING = "cubic-bezier(.22,1,.36,1)";
+let sortMotionRun = 0;
+
+function sortMotionKey(tr) {
+  if (tr.dataset.path) return `p:${tr.dataset.path}`;
+  if (tr.dataset.group !== undefined) return `g:${tr.dataset.group}`;
+  return null;
+}
+
+function sortMotionWanted() {
+  return (
+    typeof Element.prototype.animate === "function" &&
+    !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+// Where each rendered row is on screen now. Read through the box, so a row that
+// is still gliding from the previous click starts the next glide from where it
+// is seen, not from where it is going. A row more than a screen away from the
+// visible area would streak across the whole table, so it fades in instead.
+function sortMotionTops() {
+  const tops = new Map();
+  if (!sortMotionWanted()) return tops;
+  const view = tableWrap.getBoundingClientRect();
+  for (const tr of tracksBody.children) {
+    const key = tr.classList.contains("spacer") ? null : sortMotionKey(tr);
+    if (!key) continue;
+    const top = tr.getBoundingClientRect().top;
+    if (top < view.top - view.height || top > view.bottom + view.height) continue;
+    tops.set(key, top);
+  }
+  return tops;
+}
+
+function playSortMotion(before) {
+  if (!before.size) return;
+  const view = tableWrap.getBoundingClientRect();
+  const table = el("tracks");
+  const finished = [];
+  for (const tr of tracksBody.children) {
+    const key = tr.classList.contains("spacer") ? null : sortMotionKey(tr);
+    if (!key) continue;
+    const box = tr.getBoundingClientRect();
+    if (box.bottom <= view.top || box.top >= view.bottom) continue;
+    const was = before.get(key);
+    let frames;
+    if (was === undefined) {
+      // Not on screen before the sort: it appears where the sort put it.
+      frames = [{ opacity: 0 }, { opacity: 1 }];
+    } else {
+      const shift = was - box.top;
+      if (Math.abs(shift) < 1) continue;
+      frames = [{ transform: `translateY(${shift}px)` }, { transform: "none" }];
+    }
+    const animation = tr.animate(frames, { duration: SORT_MOTION_MS, easing: SORT_MOTION_EASING });
+    finished.push(animation.finished.catch(() => {}));
+  }
+  if (!finished.length) return;
+  // The sticky header stays above the rows that glide under it.
+  const run = ++sortMotionRun;
+  table.classList.add("sorting");
+  const settle = () => {
+    if (run === sortMotionRun) table.classList.remove("sorting");
+  };
+  Promise.all(finished).then(settle);
+  // A hidden window does not run animations, so their promises may wait.
+  setTimeout(settle, SORT_MOTION_MS + 200);
 }
 
 // Sort by `key` in an explicit direction (1 asc, -1 desc) — the toggle-free core
