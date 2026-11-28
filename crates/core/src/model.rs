@@ -5474,9 +5474,18 @@ fn id3v2_nests_chapter_frames(
             return Ok(false);
         };
         let next = pos + 10 + size as u64;
-        if next > end {
+        // A frame whose size runs past the end of the tag is read by the tag
+        // library up to that end (#889): a chapter frame there still holds
+        // whatever frames follow it, so its clipped body is what is looked at.
+        let overruns = next > end;
+        if overruns && !matches!(&id, b"CHAP" | b"CTOC") {
             return Ok(false);
         }
+        let size = if overruns {
+            (end - pos - 10) as usize
+        } else {
+            size
+        };
         if matches!(&id, b"CHAP" | b"CTOC") {
             if size as u64 > CHAPTER_BODY_LIMIT {
                 // No real chapter is this big, and reading it is the cost the
@@ -5488,6 +5497,9 @@ fn id3v2_nests_chapter_frames(
             if chapter_frame_nests(&body, &id, flags, version, tag_unsync) {
                 return Ok(true);
             }
+        }
+        if overruns {
+            return Ok(false);
         }
         pos = next;
     }
@@ -5527,14 +5539,13 @@ fn id3v2_frame_header(header: &[u8], version: u8) -> Option<([u8; 4], [u8; 2], u
     ))
 }
 
-/// The frame whose header starts at `pos` in `data`, or `None` at padding, at a
-/// header that is not one, and at a frame that runs past the end.
+/// The frame whose header starts at `pos` in `data`, or `None` at padding and at
+/// a header that is not one. A frame whose size runs past the end of `data`
+/// ends there, the way the tag library reads it (#889).
 fn id3v2_frame_at(data: &[u8], pos: usize, version: u8) -> Option<Id3v2Frame> {
     let (id, flags, size) = id3v2_frame_header(data.get(pos..pos.checked_add(10)?)?, version)?;
     let body_start = pos + 10;
-    let next = body_start
-        .checked_add(size)
-        .filter(|next| *next <= data.len())?;
+    let next = body_start.saturating_add(size).min(data.len());
     Some(Id3v2Frame {
         id,
         flags,

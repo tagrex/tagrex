@@ -6443,6 +6443,64 @@ fn a_chapter_frame_inside_a_chapter_frame_is_refused_not_a_crash() {
     }
 }
 
+/// A chapter frame whose size runs past the end of the tag is read by the tag
+/// library up to that end, so the frames after it are inside it (#889). The
+/// fuzzer found a file like that which read, took a write that stated the
+/// nesting with honest sizes, and was then refused. Such a file is refused from
+/// the start, and with thousands of levels after the frame it would otherwise
+/// overflow the stack the way #859 did.
+#[test]
+fn a_chapter_frame_running_past_the_tag_holds_what_follows_it() {
+    for version in [3u8, 4] {
+        for depth in [1usize, 3000] {
+            let path = std::env::temp_dir().join(format!(
+                "tagrex-overrun-chapter-{version}-{depth}-{}.mp3",
+                std::process::id()
+            ));
+            let mut overrun = id3v2_frame(
+                b"CHAP",
+                &chapter_body(&title_frame("Chapter one", version)),
+                version,
+            );
+            // A size far past the end of the tag.
+            overrun[4..8].copy_from_slice(&[0x00, 0x21, 0x00, 0x29]);
+            let mut frames = title_frame("Song", version);
+            frames.extend(overrun);
+            frames.extend(if depth == 1 {
+                id3v2_frame(
+                    b"CTOC",
+                    &toc_body(&title_frame("Contents", version)),
+                    version,
+                )
+            } else {
+                nested_chapters(depth, version, true)
+            });
+            let bytes = mp3_with_id3v2_frames(&frames, version, 0);
+            std::fs::write(&path, &bytes).unwrap();
+
+            assert!(
+                TagEngine::read(&path).is_err(),
+                "read, v2.{version}, depth {depth}"
+            );
+            let file = TrackFile {
+                path: path.clone(),
+                format: AudioFormat::Mp3,
+                tags: BTreeMap::from([(TagField::Artist, "New".to_string())]),
+            };
+            assert!(
+                TagEngine::write(&file).is_err(),
+                "write, v2.{version}, depth {depth}"
+            );
+            assert_eq!(
+                std::fs::read(&path).unwrap(),
+                bytes,
+                "a refused write changed the file"
+            );
+            std::fs::remove_file(&path).ok();
+        }
+    }
+}
+
 /// Ordinary chapters, a title or a picture inside one, are not nested chapters
 /// and must read and write as before (#859).
 #[test]

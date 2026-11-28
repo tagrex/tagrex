@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- An MP3 whose chapter frame states a size past the end of its ID3v2 tag is
+  refused as damaged when it is opened, the way a chapter nested in a chapter
+  is. The tag library reads such a frame up to the end of the tag, so the
+  frames after it end up inside it: a write then stated that nesting with
+  honest sizes and the file no longer opened, and thousands of chapter frames
+  after it could still overflow the stack the check is there to prevent
+  ([#889](https://github.com/tagrex/tagrex/issues/889)).
+
 ## [1.12.0] - 2026-11-25
 
 TagRex 1.12.0 is a visual overhaul: the main window and every dialog trade
