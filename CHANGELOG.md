@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The README's screenshots, demo animation and hero image are shot anew from the current app, in a maximized window at full Retina resolution and in both themes, and a social preview image for the repository is added ([#909](https://github.com/tagrex/tagrex/issues/909)).
+
 ## [1.13.0] - 2026-11-29
 
 Linux gets a self-contained AppImage, contributed by @sabinich, which updates

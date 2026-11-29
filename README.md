@@ -112,8 +112,8 @@ clear tags for the selection, or drop it from the list or move it to the system
 Trash.
 
 <p align="center">
-  <img src="docs/img/tagger-dark.png#gh-dark-mode-only" width="800" alt="TagRex Tagger view: a library grouped by folder in a spreadsheet-style table, with the online lookup panel on the right">
-  <img src="docs/img/tagger-light.png#gh-light-mode-only" width="800" alt="TagRex Tagger view: a library grouped by folder in a spreadsheet-style table, with the online lookup panel on the right">
+  <img src="docs/img/tagger-dark.png#gh-dark-mode-only" width="900" alt="TagRex Tagger view: a library grouped by folder in a spreadsheet-style table, with the online lookup panel on the right">
+  <img src="docs/img/tagger-light.png#gh-light-mode-only" width="900" alt="TagRex Tagger view: a library grouped by folder in a spreadsheet-style table, with the online lookup panel on the right">
 </p>
 
 **Nothing is written until you look at it.** Every operation that changes files
@@ -125,8 +125,8 @@ persistent SQLite undo journal, so a batch survives an application restart and
 can still be rolled back; an undone batch can be redone.
 
 <p align="center">
-  <img src="docs/img/renamer-diff-dark.png#gh-dark-mode-only" width="800" alt="A rename previewed as a diff inside the table, with an Apply and Discard bar at the bottom">
-  <img src="docs/img/renamer-diff-light.png#gh-light-mode-only" width="800" alt="A rename previewed as a diff inside the table, with an Apply and Discard bar at the bottom">
+  <img src="docs/img/renamer-diff-dark.png#gh-dark-mode-only" width="900" alt="A rename previewed as a diff inside the table, with an Apply and Discard bar at the bottom">
+  <img src="docs/img/renamer-diff-light.png#gh-light-mode-only" width="900" alt="A rename previewed as a diff inside the table, with an Apply and Discard bar at the bottom">
 </p>
 
 The same batch in Finder, before and after Apply:
