@@ -18,6 +18,7 @@ Pick a criterion and press **Scan library**:
 | Duration | They are the same length |
 | File size | The files are the same size in bytes |
 | Identical bytes | The file contents are byte-for-byte identical |
+| Identical audio | The decoded sound is sample-for-sample identical |
 | Likely the same recording | Their first two minutes sound alike and their lengths are within two seconds |
 
 They form a rough ladder from loosest to strictest. **Artist + Title** finds the
@@ -26,6 +27,14 @@ one with the most false positives, since a live version and a studio version
 share both tags. **Identical bytes** has no false positives at all but only finds
 literal copies: the same file downloaded twice, or a backup folder that got
 merged back in.
+
+**Identical audio** compares the sound instead of the file. It decodes the audio
+and groups files whose samples are exactly the same, whatever their tags, covers,
+padding or container: the same track saved twice with different tags, or the
+same lossless audio as FLAC and as WAV. A lossy copy of a lossless file is not
+identical audio; **Likely the same recording** finds that. Only files that could
+hold the same samples (same sample rate, channel count and length) are decoded,
+the opening seconds first; it shows its progress and can be stopped.
 
 **Likely the same recording** listens instead of reading tags. It takes an
 acoustic fingerprint of the first two minutes of each file, on your machine with

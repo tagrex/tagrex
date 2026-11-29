@@ -56,6 +56,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   kept only when the extension said WAV or AIFF, so such a file was left
   rewritten by the attempt
   ([#891](https://github.com/tagrex/tagrex/issues/891)).
+- The duplicates guide lists the Identical audio criterion, which it had
+  left out since the criterion was added: what it finds, what it does not, and
+  that it decodes only the files that could hold the same samples
+  ([#895](https://github.com/tagrex/tagrex/issues/895)).
 
 ## [1.12.0] - 2026-11-25
 
