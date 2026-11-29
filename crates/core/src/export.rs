@@ -30,7 +30,9 @@ pub fn m3u(tracks: &[PlaylistTrack]) -> String {
         };
         out.push_str(&format!(
             "#EXTINF:{},{}\n{}\n",
-            track.duration_secs, label, track.path
+            track.duration_secs,
+            one_line(&label),
+            track.path
         ));
     }
     out
@@ -136,9 +138,27 @@ fn cue_isrc(value: &str) -> Option<String> {
 
 /// A CUE string: quoted, because a value with a space in it is otherwise two
 /// tokens. The format gives no way to escape a quote inside one, so an embedded
-/// `"` becomes `'` rather than ending the string early.
+/// `"` becomes `'` rather than ending the string early, and a line break
+/// becomes a space rather than ending the command (#898).
 fn cue_quoted(value: &str) -> String {
-    format!("\"{}\"", value.replace('"', "'"))
+    format!("\"{}\"", one_line(value).replace('"', "'"))
+}
+
+/// `value` on one line: each run of line breaks becomes one space (#898).
+///
+/// A tag can hold a line break (a Vorbis comment or an ID3v2 text frame may),
+/// and the line-based formats have no way to write one: the rest of the value
+/// would become a line of its own, a path entry in an M3U or an unknown
+/// command in a CUE sheet.
+fn one_line(value: &str) -> String {
+    if !value.contains(['\r', '\n']) {
+        return value.to_string();
+    }
+    value
+        .split(['\r', '\n'])
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The `FILE` type token. The format names only `BINARY`, `MOTOROLA`, `AIFF`,
@@ -445,6 +465,22 @@ mod tests {
         );
     }
 
+    // #898: a line break in a tag becomes a space, so the rest of the value
+    // does not end up as a path entry of its own.
+    #[test]
+    fn m3u_keeps_a_multi_line_tag_on_its_line() {
+        let out = m3u(&[PlaylistTrack {
+            path: "a.mp3".into(),
+            artist: "Plastic\r\nand Friends".into(),
+            title: "Sexy\nGroove\n".into(),
+            duration_secs: 300,
+        }]);
+        assert_eq!(
+            out,
+            "#EXTM3U\n#EXTINF:300,Plastic and Friends - Sexy Groove\na.mp3\n"
+        );
+    }
+
     fn cue_track(path: &str, pairs: &[(TagField, &str)]) -> CueTrack {
         let mut tags = TagMap::new();
         for (field, value) in pairs {
@@ -526,6 +562,21 @@ mod tests {
         assert!(out.contains("FILE \"b.aiff\" AIFF\n"));
         // No escape exists for a quote inside a CUE string, so it is replaced.
         assert!(out.contains("TITLE \"He said 'hi'\"\n"));
+    }
+
+    // #898: nor for a line break, which would end the command early.
+    #[test]
+    fn cue_keeps_a_multi_line_tag_on_its_line() {
+        let out = cue(&[cue_track(
+            "a.mp3",
+            &[
+                (TagField::Album, "La\r\nBush"),
+                (TagField::Title, "Sexy\n\nGroove"),
+            ],
+        )]);
+        assert!(out.contains("TITLE \"La Bush\"\n"), "{out}");
+        assert!(out.contains("    TITLE \"Sexy Groove\"\n"), "{out}");
+        assert_eq!(out.lines().count(), 5, "{out}");
     }
 
     #[test]

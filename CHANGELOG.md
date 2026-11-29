@@ -64,6 +64,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   opens the folder that launch was run in. The running app took the path
   against its own folder, so it opened another folder or nothing at all
   ([#897](https://github.com/tagrex/tagrex/issues/897)).
+- A tag holding a line break no longer breaks an exported M3U playlist or CUE
+  sheet. The break was written as it was, so the rest of the value landed on
+  a line of its own, read as a file path or a stray command; it is written as
+  a space now
+  ([#898](https://github.com/tagrex/tagrex/issues/898)).
 
 ## [1.12.0] - 2026-11-25
 
