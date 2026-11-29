@@ -2545,7 +2545,18 @@ fn ogg_safe_write<T>(
         return Ok(result);
     }
     let before = std::fs::read(path)?;
-    let result = body();
+    // A writer that panics part-way may already have changed the file, and the
+    // panic would otherwise unwind past the restore below (#900).
+    let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)) {
+        Ok(result) => result,
+        Err(panic) => {
+            let after = std::fs::read(path)?;
+            if after != before {
+                rewrite_in_place(path, &after, &before)?;
+            }
+            std::panic::resume_unwind(panic);
+        }
+    };
     let after = std::fs::read(path)?;
     if after == before {
         return result;
@@ -7731,6 +7742,25 @@ mod tests {
         );
         let out = std::fs::read(&path).unwrap();
         assert!(out.ends_with(&audio), "the audio is untouched");
+        std::fs::remove_file(&path).ok();
+    }
+
+    /// #900: an Ogg writer that panics after changing part of the file leaves
+    /// the file as it was, and the panic still comes back as an error.
+    #[test]
+    fn an_ogg_write_that_panics_part_way_leaves_the_file_as_it_was() {
+        let path =
+            std::env::temp_dir().join(format!("tagrex-ogg-panic-{}.ogg", std::process::id()));
+        let bytes = b"OggS\x00\x02 the original pages of the stream".to_vec();
+        std::fs::write(&path, &bytes).unwrap();
+        let outcome = guarded(&path, || {
+            ogg_safe_write(&path, || -> Result<(), TagIoError> {
+                std::fs::write(&path, b"OggS half written").unwrap();
+                panic!("the writer failed part-way");
+            })
+        });
+        assert!(matches!(outcome, Err(TagIoError::Malformed(_))));
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
         std::fs::remove_file(&path).ok();
     }
 

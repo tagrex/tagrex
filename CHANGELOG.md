@@ -73,6 +73,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   structured data, imports with its year. The year was read only from the
   space-separated date the release data usually carries
   ([#899](https://github.com/tagrex/tagrex/issues/899)).
+- An Ogg file whose tag write fails part-way inside the tag library is put
+  back as it was. A write that returned an error or cut the audio was already
+  undone, but a write that crashed went past that step and could leave the
+  file half rewritten
+  ([#900](https://github.com/tagrex/tagrex/issues/900)).
 
 ## [1.12.0] - 2026-11-25
 
