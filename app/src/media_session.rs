@@ -18,6 +18,7 @@
 //! no-op versions below.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -72,9 +73,59 @@ pub struct MediaControl {
     pub position_secs: Option<f64>,
 }
 
-/// The track whose cover was last handed to the system, so a state change on
-/// the same track does not read the file again.
-static COVER_FOR: Mutex<Option<String>> = Mutex::new(None);
+/// Keeps the updates in order (#901). A cover read can take a while, and an
+/// update that waited on one published after the updates that came later, so
+/// the system showed a track the player had already left. Only the latest
+/// update publishes, and the cover's track is noted when it is published, so
+/// an update that skips the read never keeps a cover that was not shown.
+struct CoverGate {
+    /// The number of the latest update.
+    latest: AtomicU64,
+    /// The track whose cover was last handed to the system, so a state change
+    /// on the same track does not read the file again.
+    cover_for: Mutex<Option<String>>,
+}
+
+impl CoverGate {
+    const fn new() -> Self {
+        Self {
+            latest: AtomicU64::new(0),
+            cover_for: Mutex::new(None),
+        }
+    }
+
+    /// Start an update for `track`: its number, and whether its cover has to
+    /// be read because the system shows another track's.
+    fn start(&self, track: &Option<String>) -> (u64, bool) {
+        let number = self.latest.fetch_add(1, Ordering::SeqCst) + 1;
+        let new_track = *self.cover_for.lock().unwrap() != *track;
+        (number, new_track)
+    }
+
+    /// Run `publish` unless a later update has started since update `number`
+    /// did. Whether it ran.
+    fn finish(
+        &self,
+        number: u64,
+        track: Option<String>,
+        new_track: bool,
+        publish: impl FnOnce(),
+    ) -> bool {
+        // Held through `publish`, so two updates hand their state over in the
+        // order they started.
+        let mut cover_for = self.cover_for.lock().unwrap();
+        if self.latest.load(Ordering::SeqCst) != number {
+            return false;
+        }
+        if new_track {
+            *cover_for = track;
+        }
+        publish();
+        true
+    }
+}
+
+static COVER_GATE: CoverGate = CoverGate::new();
 
 /// Publish `now` to the system. The cover is read here, from the file, and
 /// only for the track the player is actually playing — the frontend names a
@@ -85,12 +136,8 @@ pub async fn update(app: AppHandle, now: NowPlaying) {
         .path
         .clone()
         .filter(|path| Some(path) == playing.as_ref());
-    let new_track = {
-        let mut cover_for = COVER_FOR.lock().unwrap();
-        let changed = *cover_for != track;
-        cover_for.clone_from(&track);
-        changed
-    };
+    let (number, new_track) = COVER_GATE.start(&track);
+    let published = track.clone();
     // `None`: same track, keep the cover already published. `Some(None)`: a
     // new track without one.
     let cover = match (new_track, track) {
@@ -108,7 +155,7 @@ pub async fn update(app: AppHandle, now: NowPlaying) {
             .flatten(),
         ),
     };
-    publish(&app, now, cover);
+    COVER_GATE.finish(number, published, new_track, || publish(&app, now, cover));
 }
 
 #[cfg(target_os = "macos")]
@@ -1251,5 +1298,49 @@ mod smtc {
         writer.DetachStream()?;
         stream.Seek(0)?;
         RandomAccessStreamReference::CreateFromStream(&stream)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CoverGate;
+
+    // #901: an update that waited on a slow cover read does not publish over
+    // the one that came after it, and a cover is only taken as shown once it
+    // has been published.
+    #[test]
+    fn only_the_latest_update_publishes() {
+        let gate = CoverGate::new();
+        let a = Some("a.flac".to_string());
+        let b = Some("b.flac".to_string());
+
+        // Track A starts and reads its cover; track B starts meanwhile.
+        let (first, first_new) = gate.start(&a);
+        assert!(first_new);
+        let (second, second_new) = gate.start(&b);
+        assert!(second_new);
+
+        // B publishes first; A's read comes back late and is dropped.
+        let mut shown = Vec::new();
+        assert!(gate.finish(second, b.clone(), second_new, || shown.push("b")));
+        assert!(!gate.finish(first, a.clone(), first_new, || shown.push("a")));
+        assert_eq!(shown, ["b"]);
+
+        // A state change on B keeps its cover without reading it again.
+        assert!(!gate.start(&b).1);
+    }
+
+    // An update on the same track that starts while the cover is still being
+    // read reads it as well, since no cover for that track is shown yet.
+    #[test]
+    fn a_cover_counts_as_shown_only_once_published() {
+        let gate = CoverGate::new();
+        let a = Some("a.flac".to_string());
+        let (first, first_new) = gate.start(&a);
+        let (second, second_new) = gate.start(&a);
+        assert!(first_new && second_new);
+        assert!(!gate.finish(first, a.clone(), first_new, || {}));
+        assert!(gate.finish(second, a.clone(), second_new, || {}));
+        assert!(!gate.start(&a).1);
     }
 }

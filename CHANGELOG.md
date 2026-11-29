@@ -78,6 +78,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   undone, but a write that crashed went past that step and could leave the
   file half rewritten
   ([#900](https://github.com/tagrex/tagrex/issues/900)).
+- The system's Now Playing display no longer falls back to an earlier track
+  or state after a slow cover read. An update that waited on reading a cover
+  was published after the updates that came later; only the latest update is
+  shown now
+  ([#901](https://github.com/tagrex/tagrex/issues/901)).
 
 ## [1.12.0] - 2026-11-25
 
