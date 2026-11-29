@@ -123,12 +123,20 @@ const UPDATE_PROGRESS_EVENT: &str = "tagrex://update-progress";
 /// The paths in a command line. Windows and Linux hand a folder over as an
 /// argument; macOS does not, and passes `-psn_…` of its own when Finder starts
 /// the app, so anything that is not a path that exists is not ours.
-fn paths_from_args<I>(args: I) -> Vec<PathBuf>
+///
+/// A relative path is relative to the folder the command was run in: `base`
+/// for a second launch handed to this one, which runs in a folder of its own
+/// (#897), or this process's own folder when `base` is `None`.
+fn paths_from_args<I>(args: I, base: Option<&Path>) -> Vec<PathBuf>
 where
     I: IntoIterator<Item = std::ffi::OsString>,
 {
     args.into_iter()
         .map(PathBuf::from)
+        .map(|path| match base {
+            Some(base) if path.is_relative() => base.join(path),
+            _ => path,
+        })
         .filter(|path| path.exists())
         .collect()
 }
@@ -2831,11 +2839,13 @@ fn main() {
     // it was given belongs in the window that is already open (#51). macOS
     // routes it to the running instance itself, as the Apple Event below.
     #[cfg(any(windows, target_os = "linux"))]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-        // `argv` is the whole command line, the executable included.
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+        // `argv` is the whole command line, the executable included, and `cwd`
+        // the folder that second launch was run in (#897).
+        let base = (!cwd.is_empty()).then(|| PathBuf::from(&cwd));
         hand_over_paths(
             app,
-            paths_from_args(argv.into_iter().skip(1).map(Into::into)),
+            paths_from_args(argv.into_iter().skip(1).map(Into::into), base.as_deref()),
         );
     }));
 
@@ -2881,6 +2891,7 @@ fn main() {
         // What the app was started with, waiting for the frontend to ask (#51).
         .manage(PendingOpen::new(paths_from_args(
             std::env::args_os().skip(1),
+            None,
         )))
         .setup(|app| {
             // The provider hub exists from startup, before any library is
@@ -3037,6 +3048,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{paths_from_args, release_url};
+    use std::path::Path;
 
     #[test]
     fn saved_preferences_reach_a_library_that_is_still_opening() {
@@ -3213,7 +3225,25 @@ mod tests {
             dir.join("no-such-folder").to_string_lossy().into_owned(),
         ];
         assert_eq!(
-            paths_from_args(argv.into_iter().map(Into::into)),
+            paths_from_args(argv.into_iter().map(Into::into), None),
+            vec![dir.clone()]
+        );
+
+        // #897: a relative path from a second launch is taken from the folder
+        // that launch ran in, not this process's; an absolute one as it is.
+        std::fs::create_dir_all(dir.join("Music")).unwrap();
+        let argv = ["Music", "./Music", "Elsewhere"].map(|a| a.to_string());
+        assert_eq!(
+            paths_from_args(argv.into_iter().map(Into::into), Some(&dir)),
+            vec![dir.join("Music"), dir.join("./Music")]
+        );
+        assert_eq!(
+            paths_from_args(
+                [dir.to_string_lossy().into_owned()]
+                    .into_iter()
+                    .map(Into::into),
+                Some(Path::new("/nowhere"))
+            ),
             vec![dir.clone()]
         );
 

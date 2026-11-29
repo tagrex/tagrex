@@ -60,6 +60,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   left out since the criterion was added: what it finds, what it does not, and
   that it decodes only the files that could hold the same samples
   ([#895](https://github.com/tagrex/tagrex/issues/895)).
+- On Windows and Linux, a folder given as a relative path to a second launch
+  opens the folder that launch was run in. The running app took the path
+  against its own folder, so it opened another folder or nothing at all
+  ([#897](https://github.com/tagrex/tagrex/issues/897)).
 
 ## [1.12.0] - 2026-11-25
 
