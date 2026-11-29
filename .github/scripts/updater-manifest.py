@@ -5,8 +5,8 @@ Reads the update signatures the release builds produced, one artifact folder
 per build (`tagrex-<matrix name>/…/<asset>.sig`), and names, per updater target,
 the release asset to download and its signature. The plugin looks up
 `{os}-{arch}-{installer}` first and `{os}-{arch}` second; Linux gets only the
-installer keys, so a build that was not installed from a package finds nothing
-and keeps the notice that opens the release page.
+installer keys (deb, rpm, appimage), so a build that was installed some other
+way finds nothing and keeps the notice that opens the release page.
 
 Usage: updater-manifest.py <artifacts dir> <tag> <owner/repo> <out file>
 """
@@ -30,6 +30,8 @@ EXPECTED = {
     "linux-x86_64-rpm",
     "linux-aarch64-deb",
     "linux-aarch64-rpm",
+    "linux-x86_64-appimage",
+    "linux-aarch64-appimage",
 }
 
 
@@ -46,6 +48,9 @@ def targets(build, asset):
         return [f"linux-{arch}-deb"]
     if kind == "linux" and arch and asset.endswith(".rpm"):
         return [f"linux-{arch}-rpm"]
+    if kind == "linux" and arch and asset.endswith(".AppImage"):
+        # Replaced in place by the plugin (#903).
+        return [f"linux-{arch}-appimage"]
     raise SystemExit(f"no updater target for {asset} from {build}")
 
 

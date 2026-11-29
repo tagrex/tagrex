@@ -41,6 +41,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   The scan shows its progress, can be stopped, and reuses the fingerprints of
   unchanged files for the rest of the session
   ([#894](https://github.com/tagrex/tagrex/issues/894)).
+- Linux releases include a self-contained `.AppImage` for x86-64 and ARM64
+  next to the `.deb` and `.rpm`, which runs without installing a package;
+  contributed by @sabinich
+  ([#902](https://github.com/tagrex/tagrex/issues/902)).
+- A copy run from the AppImage installs updates from inside the app like the
+  packaged ones: the update replaces the AppImage file in place
+  ([#903](https://github.com/tagrex/tagrex/issues/903)).
 
 ### Fixed
 
