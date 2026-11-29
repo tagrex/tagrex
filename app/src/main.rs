@@ -2483,6 +2483,15 @@ async fn install_update(
     update
         .install(&bytes)
         .map_err(|error| ErrorDto::plain(format!("Could not install the update: {error}")))?;
+    // An AppImage starts its new copy itself once the app has exited, without
+    // the old copy's environment (#907). Nothing answers the frontend: the app
+    // is on its way out, as with a restart.
+    #[cfg(target_os = "linux")]
+    if update::runs_from_appimage() {
+        update::restart_appimage_after_exit();
+        app.exit(0);
+        std::future::pending::<()>().await;
+    }
     app.restart()
 }
 
@@ -3100,6 +3109,11 @@ fn main() {
                     .filter_map(|url| url.to_file_path().ok())
                     .collect();
                 hand_over_paths(_app, paths);
+            }
+            // Where Tauri would restart the app after an update (#907).
+            #[cfg(target_os = "linux")]
+            if let tauri::RunEvent::Exit = _event {
+                update::start_appimage_if_asked(_app);
             }
         });
 }

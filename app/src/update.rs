@@ -328,6 +328,140 @@ pub fn install_rpm(bytes: &[u8]) -> Result<RpmInstall, String> {
     result
 }
 
+/// Set once an AppImage update is in place: the app then starts the new
+/// AppImage itself when it exits, instead of letting Tauri restart it (#907).
+#[cfg(target_os = "linux")]
+static RESTART_APPIMAGE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether this copy runs from an AppImage: the runtime names the file and the
+/// folder it is mounted at.
+#[cfg(target_os = "linux")]
+pub fn runs_from_appimage() -> bool {
+    let set = |name: &str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    set("APPIMAGE") && set("APPDIR")
+}
+
+/// Ask for the new AppImage to be started once the app has exited (#907).
+#[cfg(target_os = "linux")]
+pub fn restart_appimage_after_exit() {
+    RESTART_APPIMAGE.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Start the updated AppImage, if [`restart_appimage_after_exit`] asked for it.
+/// Called on the app's exit, where Tauri would restart it. Tauri's restart hands
+/// the new process this one's environment and working folder, which point into
+/// the old AppImage's mount: the new version then reads files from the old
+/// image, which therefore stays mounted until the app is quit (#907). So the new
+/// AppImage starts without those paths, from the home folder, without this
+/// copy's open descriptors, and the single-instance lock is released first so
+/// it does not hand itself over to this exiting copy.
+#[cfg(target_os = "linux")]
+pub fn start_appimage_if_asked(app: &AppHandle) {
+    if !RESTART_APPIMAGE.load(std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    let (Some(appimage), Some(mount)) = (std::env::var_os("APPIMAGE"), std::env::var_os("APPDIR"))
+    else {
+        return;
+    };
+    tauri_plugin_single_instance::destroy(app);
+    let home = std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .unwrap_or_else(|| "/".into());
+    let mut command = std::process::Command::new(&appimage);
+    command
+        .args(std::env::args_os().skip(1))
+        .env_clear()
+        .envs(env_without_mount(std::env::vars_os(), &mount))
+        .current_dir(home);
+    // SAFETY: the hook runs between fork and exec and makes only plain system
+    // calls on descriptor numbers, which are async-signal-safe.
+    unsafe {
+        std::os::unix::process::CommandExt::pre_exec(&mut command, || {
+            close_inherited_descriptors_on_exec();
+            Ok(())
+        });
+    }
+    if let Err(error) = command.spawn() {
+        eprintln!("could not start the updated AppImage: {error}");
+    }
+}
+
+/// Mark every descriptor above standard input, output and error close-on-exec,
+/// in the child between fork and exec (#907). The old AppImage runtime hands
+/// its children the write end of a pipe and stays mounted until every holder
+/// has exited, and few of the descriptors the app and its libraries open are
+/// close-on-exec: inherited, they kept the old image mounted for as long as
+/// the new version ran.
+#[cfg(target_os = "linux")]
+fn close_inherited_descriptors_on_exec() {
+    // SAFETY: plain system calls on descriptor numbers; a descriptor that is
+    // not open only makes its call fail.
+    unsafe {
+        let flag = libc::CLOSE_RANGE_CLOEXEC as libc::c_uint;
+        if libc::syscall(
+            libc::SYS_close_range,
+            3 as libc::c_uint,
+            libc::c_uint::MAX,
+            flag,
+        ) == 0
+        {
+            return;
+        }
+        // Kernels before 5.11: one descriptor at a time, up to the limit.
+        let mut limit = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
+        let last = if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) == 0 {
+            limit.rlim_cur.min(65536) as libc::c_int
+        } else {
+            1024
+        };
+        for fd in 3..last {
+            libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+        }
+    }
+}
+
+/// `vars` with every path into the AppImage mount `mount` taken out (#907). A
+/// value is a list of paths split by `:`; entries at or under `mount` go, a
+/// variable left with no entries goes, and a variable with none is untouched.
+#[cfg(all(unix, any(target_os = "linux", test)))]
+fn env_without_mount(
+    vars: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+    mount: &std::ffi::OsStr,
+) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let mount = mount.as_bytes();
+    let mount = mount.strip_suffix(b"/").unwrap_or(mount);
+    let inside = |entry: &[u8]| {
+        !mount.is_empty()
+            && entry
+                .strip_prefix(mount)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(b"/"))
+    };
+    vars.into_iter()
+        .filter_map(|(name, value)| {
+            let entries: Vec<&[u8]> = value.as_bytes().split(|byte| *byte == b':').collect();
+            if !entries.iter().any(|entry| inside(entry)) {
+                return Some((name, value));
+            }
+            let kept: Vec<&[u8]> = entries
+                .into_iter()
+                .filter(|entry| !entry.is_empty() && !inside(entry))
+                .collect();
+            if kept.is_empty() {
+                return None;
+            }
+            let value = OsStr::from_bytes(&kept.join(&b':')).to_os_string();
+            Some((name, value))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -495,5 +629,69 @@ mod tests {
     fn an_unreadable_version_never_announces_an_update() {
         assert!(!is_newer("nightly", "0.20.0"));
         assert!(!is_newer("0.21.0", "dev"));
+    }
+
+    /// An AppImage restarted after an update must not inherit paths into the old
+    /// copy's mount (#907): those entries go, the rest of each list stays, and a
+    /// variable that held only such paths goes.
+    #[cfg(unix)]
+    #[test]
+    fn the_restart_environment_drops_paths_into_the_old_mount() {
+        use super::env_without_mount;
+        use std::ffi::{OsStr, OsString};
+
+        let mount = "/tmp/.mount_TagRexNNEGMb";
+        let vars = [
+            (
+                "XDG_DATA_DIRS",
+                "/tmp/.mount_TagRexNNEGMb/usr/share/:/usr/local/share:/usr/share",
+            ),
+            (
+                "GSETTINGS_SCHEMA_DIR",
+                "/tmp/.mount_TagRexNNEGMb/usr/share/glib-2.0/schemas",
+            ),
+            ("OWD", "/tmp/.mount_TagRexNNEGMb/usr"),
+            ("APPDIR", "/tmp/.mount_TagRexNNEGMb"),
+            ("APPIMAGE", "/home/claude/TagRex.AppImage"),
+            ("PATH", "/usr/local/bin:/usr/bin"),
+            // Another mount whose name starts with this one's is not inside it.
+            ("OTHER", "/tmp/.mount_TagRexNNEGMbX/usr:/opt"),
+            ("EMPTY", ""),
+        ]
+        .map(|(name, value)| (OsString::from(name), OsString::from(value)));
+
+        let cleaned = env_without_mount(vars, OsStr::new(mount));
+        let get = |name: &str| {
+            cleaned
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.to_str().unwrap().to_string())
+        };
+        assert_eq!(
+            get("XDG_DATA_DIRS").as_deref(),
+            Some("/usr/local/share:/usr/share")
+        );
+        assert_eq!(get("GSETTINGS_SCHEMA_DIR"), None);
+        assert_eq!(get("OWD"), None);
+        assert_eq!(get("APPDIR"), None);
+        assert_eq!(
+            get("APPIMAGE").as_deref(),
+            Some("/home/claude/TagRex.AppImage")
+        );
+        assert_eq!(get("PATH").as_deref(), Some("/usr/local/bin:/usr/bin"));
+        assert_eq!(
+            get("OTHER").as_deref(),
+            Some("/tmp/.mount_TagRexNNEGMbX/usr:/opt")
+        );
+        assert_eq!(get("EMPTY").as_deref(), Some(""));
+        // A trailing slash on the mount changes nothing.
+        let again = env_without_mount(
+            [(
+                OsString::from("OWD"),
+                OsString::from(format!("{mount}/usr")),
+            )],
+            OsStr::new("/tmp/.mount_TagRexNNEGMb/"),
+        );
+        assert!(again.is_empty());
     }
 }

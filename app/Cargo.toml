@@ -115,6 +115,9 @@ objc2-media-player = { version = "0.3.2", default-features = false, features = [
 # crate that links libdbus or brings an older zbus.
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5"
+# Marks inherited descriptors close-on-exec when an updated AppImage is
+# started (#907). Already in the tree through the webview stack.
+libc = "0.2"
 
 # The system media session on Windows (#515): the System Media Transport
 # Controls behind the media keys and the media flyout. The `windows` crate the
