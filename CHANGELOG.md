@@ -64,6 +64,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   copy's open files, so the old image is let go at once instead of staying
   mounted until the app is quit
   ([#907](https://github.com/tagrex/tagrex/issues/907)).
+- The README and the Settings guide no longer say that every Linux update asks
+  for a password: that holds for the `.deb` and `.rpm` packages, while an
+  AppImage replaces its own file without asking
+  ([#908](https://github.com/tagrex/tagrex/issues/908)).
 - An MP3 whose chapter frame states a size past the end of its ID3v2 tag is
   refused as damaged when it is opened, the way a chapter nested in a chapter
   is. The tag library reads such a frame up to the end of the tag, so the

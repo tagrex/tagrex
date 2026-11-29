@@ -79,9 +79,10 @@ npm step is involved.
 
 **Updates.** Once installed, TagRex tells you when a newer release is out and
 can install it itself: it downloads the update, checks its signature, installs
-it and restarts. On Linux the system asks for your password to install the new
-package; on Windows, administrator rights are asked for only when TagRex sits
-in a folder you cannot write to, such as `Program Files`. See
+it and restarts. On Linux the system asks for your password to install a new
+`.deb` or `.rpm`, while an AppImage replaces its own file without asking; on
+Windows, administrator rights are asked for only when TagRex sits in a folder
+you cannot write to, such as `Program Files`. See
 [Settings](docs/guide/settings.md#network) to switch the check off.
 
 ## What it does
