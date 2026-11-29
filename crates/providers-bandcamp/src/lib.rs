@@ -437,10 +437,12 @@ fn release_format(ld: &Value) -> Option<String> {
 }
 
 /// The four-digit year out of a Bandcamp date string (`"04 Mar 2024 00:00:00
-/// GMT"` → `2024`). Tolerant: the first whitespace token that reads as a
-/// plausible year wins, so a leading day or a bare year both work.
+/// GMT"` → `2024`). Tolerant: the first token that reads as a plausible year
+/// wins, so a leading day or a bare year both work. Tokens are split at dashes
+/// and `T` too, for the ISO 8601 form (`"2024-03-04T00:00:00Z"`) a page's
+/// structured data can carry (#899).
 fn year_from_date(date: &str) -> Option<u16> {
-    date.split_whitespace()
+    date.split(|c: char| c.is_whitespace() || c == '-' || c == 'T')
         .filter_map(|token| token.parse::<u16>().ok())
         .find(|year| (1900..=2100).contains(year))
 }
@@ -631,5 +633,8 @@ mod tests {
         assert_eq!(year_from_date("04 Mar 2024 00:00:00 GMT"), Some(2024));
         assert_eq!(year_from_date("2019"), Some(2019));
         assert_eq!(year_from_date(""), None);
+        // #899: the ISO form of the page's structured data.
+        assert_eq!(year_from_date("2024-03-04T00:00:00Z"), Some(2024));
+        assert_eq!(year_from_date("2024-03-04"), Some(2024));
     }
 }

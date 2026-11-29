@@ -69,6 +69,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   a line of its own, read as a file path or a stray command; it is written as
   a space now
   ([#898](https://github.com/tagrex/tagrex/issues/898)).
+- A Bandcamp release whose only date is in ISO form, as in the page's
+  structured data, imports with its year. The year was read only from the
+  space-separated date the release data usually carries
+  ([#899](https://github.com/tagrex/tagrex/issues/899)).
 
 ## [1.12.0] - 2026-11-25
 
