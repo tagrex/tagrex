@@ -31,7 +31,7 @@
 
 ---
 
-> **Status: 1.12.x.** Stable for day-to-day use: table editing, rename masks
+> **Status: 1.13.x.** Stable for day-to-day use: table editing, rename masks
 > with a function language, tags read back out of file names and text lists,
 > text transforms, online lookups, BPM detection from the audio, cover art, tag
 > block conversion, duplicate detection, exports, a preview player, a
@@ -102,7 +102,9 @@ keyboard. Tag cells edit
 in place, offering the values the library already holds as you type, and a cell
 is written when you press Enter — a change of its own that undo takes back. The
 EDITOR panel does the same for a whole file: Write and next (⌘/Ctrl+Enter in a
-field) writes the fields you typed and moves on to the next file. A button
+field) writes the fields you typed and moves on to the next file. Blocks of
+values copy out to a spreadsheet as tab-separated text and paste back over the
+table from the cell you start in, staged as a preview like any other edit. A button
 beside the folder path re-reads what is open without losing your sort, filter or
 pending edits, and right-clicking a row opens the file menu: play it, edit its
 tags, look it up online, rename it, show it in the file manager, detect BPM or
@@ -203,8 +205,10 @@ file-name rules for RENAMER. So the underscore RENAMER wants never reaches the
 tags FROM NAME reads. EDITOR's set starts empty, so a value typed by hand comes
 out as typed until you tick a preset there.
 - **DEDUPLICATOR** — read-only scan for likely duplicates by a chosen criterion:
-  matching tags, length, size, identical bytes, or identical decoded audio
-  whatever the tags and covers.
+  matching tags, length, size, identical bytes, identical decoded audio
+  whatever the tags and covers, or likely the same recording by an acoustic
+  fingerprint taken on this machine (the FLAC and the MP3 of one track, a copy
+  at another bitrate).
 - **EXPORTER** — M3U playlists, CUE sheets, CSV, HTML, XML, and mask-based
   reports. A playlist can come out as one list, or one per folder or album with
   the file names rendered from a mask.
@@ -245,7 +249,8 @@ selection in Unicode through the usual preview.
 **Cover art** — fetch from a provider, embed, export, resize on embed, save
 `folder.jpg` next to the tracks, or drag an image onto the window. One click
 gives every selected track the image from its own folder, across a whole
-library, and a click on a thumbnail opens the cover at full size.
+library, a click on a thumbnail opens the cover at full size, and an image
+that came in on its side turns a quarter turn either way.
 
 **BPM from the audio.** Select files and the metronome on the table toolbar
 measures their tempo with a neural beat tracker that runs inside the app, then

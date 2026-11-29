@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-11-29
+
+Linux gets a self-contained AppImage, contributed by @sabinich, which updates
+itself from inside the app like the packages do. The file table now trades
+blocks of values with a spreadsheet, DEDUPLICATOR finds likely copies of one
+recording by an acoustic fingerprint whatever their format and tags, covers
+can be turned a quarter turn, and closing the app asks first while changes are
+staged or an operation runs. The rest is robustness: damaged chapter frames,
+failed writes and odd metadata from the sources.
+
 ### Added
 
 - Blocks of tag values travel between the file table and a spreadsheet.
