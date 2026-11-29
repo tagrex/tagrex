@@ -5540,14 +5540,11 @@ struct Id3v2Frame {
 }
 
 /// The id, the flags and the body size in the ten bytes of a frame header, or
-/// `None` at padding and at bytes that are not a header.
+/// `None` at padding. A header whose id is not a valid one still gives its size:
+/// the tag library steps over such a frame and reads on (#905), so the walk
+/// has to as well, or chapters behind it go unseen.
 fn id3v2_frame_header(header: &[u8], version: u8) -> Option<([u8; 4], [u8; 2], usize)> {
-    if header.len() < 10
-        || header[0] == 0
-        || !header[..4]
-            .iter()
-            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
-    {
+    if header.len() < 10 || header[0] == 0 {
         return None;
     }
     let size = if version == 4 {
@@ -5562,8 +5559,8 @@ fn id3v2_frame_header(header: &[u8], version: u8) -> Option<([u8; 4], [u8; 2], u
     ))
 }
 
-/// The frame whose header starts at `pos` in `data`, or `None` at padding and at
-/// a header that is not one. A frame whose size runs past the end of `data`
+/// The frame whose header starts at `pos` in `data`, or `None` at padding and
+/// past the end of `data`. A frame whose size runs past the end of `data`
 /// ends there, the way the tag library reads it (#889).
 fn id3v2_frame_at(data: &[u8], pos: usize, version: u8) -> Option<Id3v2Frame> {
     let (id, flags, size) = id3v2_frame_header(data.get(pos..pos.checked_add(10)?)?, version)?;

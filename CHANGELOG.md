@@ -61,6 +61,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   honest sizes and the file no longer opened, and thousands of chapter frames
   after it could still overflow the stack the check is there to prevent
   ([#889](https://github.com/tagrex/tagrex/issues/889)).
+- Chapter frames nested in one another behind a frame with a damaged id are
+  found too, and the file is refused as damaged when it is opened. The tag
+  library steps over a frame whose id it cannot read and goes on, so it still
+  met the nested chapters the check had stopped short of: a write then left
+  the file unopenable, and enough of them could overflow its stack
+  ([#905](https://github.com/tagrex/tagrex/issues/905)).
 - A tag write that fails on a WAV or AIFF file named as an MP3 leaves the
   file as it was. The copy that puts the bytes back after a failed write was
   kept only when the extension said WAV or AIFF, so such a file was left

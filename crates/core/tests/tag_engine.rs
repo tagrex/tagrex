@@ -6506,6 +6506,53 @@ fn a_chapter_frame_running_past_the_tag_holds_what_follows_it() {
     }
 }
 
+/// The tag library steps over a frame whose id it cannot parse and reads on, at
+/// the top of the tag and inside a chapter alike (#905), so nested chapters
+/// behind such a frame reach it. A fuzzed MP3 with a damaged title id ahead of
+/// them opened, and a write left it unopenable.
+#[test]
+fn nested_chapters_behind_a_frame_with_a_damaged_id_are_refused() {
+    for version in [3u8, 4] {
+        for depth in [2usize, 3000] {
+            for inside in [false, true] {
+                let path = std::env::temp_dir().join(format!(
+                    "tagrex-damaged-id-chapter-{version}-{depth}-{inside}-{}.mp3",
+                    std::process::id()
+                ));
+                let mut damaged = title_frame("Song", version);
+                damaged[..4].copy_from_slice(b"\xab\0T2");
+                let frames = if inside {
+                    // A chapter whose first inner frame is the damaged one.
+                    let mut inner = damaged;
+                    inner.extend(nested_chapters(depth - 1, version, true));
+                    id3v2_frame(b"CHAP", &chapter_body(&inner), version)
+                } else {
+                    let mut frames = damaged;
+                    frames.extend(nested_chapters(depth, version, true));
+                    frames
+                };
+                let bytes = mp3_with_id3v2_frames(&frames, version, 0);
+                std::fs::write(&path, &bytes).unwrap();
+
+                let case = format!("v2.{version}, depth {depth}, inside {inside}");
+                assert!(TagEngine::read(&path).is_err(), "read, {case}");
+                let file = TrackFile {
+                    path: path.clone(),
+                    format: AudioFormat::Mp3,
+                    tags: BTreeMap::from([(TagField::Artist, "New".to_string())]),
+                };
+                assert!(TagEngine::write(&file).is_err(), "write, {case}");
+                assert_eq!(
+                    std::fs::read(&path).unwrap(),
+                    bytes,
+                    "a refused write changed the file, {case}"
+                );
+                std::fs::remove_file(&path).ok();
+            }
+        }
+    }
+}
+
 /// Ordinary chapters, a title or a picture inside one, are not nested chapters
 /// and must read and write as before (#859).
 #[test]
