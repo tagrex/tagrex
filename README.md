@@ -50,7 +50,7 @@ Builds are on the [Releases](https://github.com/tagrex/tagrex/releases) page.
 | --- | --- | --- |
 | macOS | Apple Silicon, Intel | `.dmg` |
 | Windows | x86-64, ARM64 | `.exe` installer |
-| Linux | x86-64, ARM64 | `.deb`, `.rpm` |
+| Linux | x86-64, ARM64 | `.deb`, `.rpm`, `.AppImage` |
 
 The macOS download is one universal app that runs natively on both Apple Silicon
 and Intel Macs.
@@ -61,15 +61,21 @@ systems warn the first time. On macOS, open **System Settings › Privacy &
 Security** and choose **Open Anyway** next to the TagRex message. On Windows,
 in the SmartScreen window click **More info**, then **Run anyway**.
 
-**Linux.** Only `.deb` and `.rpm` packages are published for now — there is no
-Flatpak, AUR package or AppImage yet
+**Linux.** Native packages are published as `.deb` and `.rpm`, with a
+self-contained `.AppImage` alongside them. Flatpak and AUR packages are still
+under discussion
 ([#503](https://github.com/tagrex/tagrex/issues/503)). From the folder you
 downloaded to:
 
 ```sh
 sudo apt install ./TagRex_*_amd64.deb     # Debian, Ubuntu (arm64.deb on ARM)
 sudo dnf install ./TagRex-*.x86_64.rpm    # Fedora (aarch64.rpm on ARM)
+chmod +x TagRex_*_amd64.AppImage && ./TagRex_*_amd64.AppImage    # no install
 ```
+
+**Building an AppImage.** Run `bash build-appimage.sh` to build one in a Podman
+container (`Dockerfile.appimage`); the UI is static HTML/CSS/JS, so no Node or
+npm step is involved.
 
 **Updates.** Once installed, TagRex tells you when a newer release is out and
 can install it itself: it downloads the update, checks its signature, installs

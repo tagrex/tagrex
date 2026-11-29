@@ -46,14 +46,14 @@ jobs:
             bundles: nsis
           - name: linux-arm64
             runner: ubuntu-24.04-arm
-            bundles: deb,rpm
+            bundles: deb,rpm,appimage
           # x86-64
           - name: windows-x64
             runner: windows-latest
             bundles: nsis
           - name: linux-x64
             runner: ubuntu-22.04
-            bundles: deb,rpm
+            bundles: deb,rpm,appimage
     steps:
       - uses: actions/checkout@v7
 
@@ -82,7 +82,8 @@ jobs:
             libxdo-dev \
             libssl-dev \
             libasound2-dev \
-            patchelf
+            patchelf \
+            libfuse2
 
       - name: Install Tauri CLI
         run: cargo install tauri-cli --version "^2" --locked
@@ -117,6 +118,7 @@ jobs:
             target/**/release/bundle/**/*.exe
             target/**/release/bundle/**/*.deb
             target/**/release/bundle/**/*.rpm
+            target/**/release/bundle/**/*.AppImage
             target/**/release/bundle/**/*.sig
 
       # The release page's text is the changelog's own section for this version
@@ -162,6 +164,7 @@ jobs:
             target/**/release/bundle/**/*.exe
             target/**/release/bundle/**/*.deb
             target/**/release/bundle/**/*.rpm
+            target/**/release/bundle/**/*.AppImage
 
   # What the in-app updater reads (#601): one latest.json naming each platform's
   # update bundle and its signature. After every build, so a release whose build
