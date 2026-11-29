@@ -51,6 +51,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A Linux release attaches only TagRex's own AppImage, not the bundling tools
+  the build leaves next to it
+  ([#904](https://github.com/tagrex/tagrex/issues/904)).
 - An MP3 whose chapter frame states a size past the end of its ID3v2 tag is
   refused as damaged when it is opened, the way a chapter nested in a chapter
   is. The tag library reads such a frame up to the end of the tag, so the
