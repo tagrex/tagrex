@@ -37,3 +37,7 @@ anyhow = "1"
 # The duplicate scan's digest of the decoded audio (#821). Already in the
 # dependency tree through Tauri.
 sha2 = "0.10.9"
+# The duplicate scan's acoustic fingerprint, for files that likely hold the
+# same recording in another format, bitrate or rate (#894). A pure-Rust port of
+# the Chromaprint algorithm, computed locally: nothing is looked up online.
+rusty-chromaprint = "0.3.0"

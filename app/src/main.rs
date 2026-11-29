@@ -454,7 +454,9 @@ struct DuplicateControl(Arc<AtomicBool>);
 #[derive(Clone, serde::Serialize)]
 struct DuplicateProgressDto {
     /// `"quick"` while the start of each file is compared, `"full"` while the
-    /// likely copies are decoded in full.
+    /// likely copies are decoded in full; for the "likely the same recording"
+    /// scan (#894), `"print"` while files are fingerprinted and `"compare"`
+    /// while the fingerprints are compared.
     stage: &'static str,
     done: usize,
     total: usize,
@@ -503,6 +505,39 @@ fn digest_files(
     cache: &Mutex<DigestStore>,
     report: &(dyn Fn(usize, usize) + Sync),
 ) -> (Digests, usize) {
+    analyse_files(
+        files,
+        cancel,
+        cache,
+        DIGEST_CACHE_LIMIT,
+        &|file| (file.path.clone(), seconds),
+        &|path| tagrex_player::digest::audio_digest(path, seconds, cancel),
+        report,
+    )
+}
+
+/// One analysis of each file, on several threads, in the order given: the
+/// audio digest (#821) or the acoustic fingerprint (#894). `None` for a file
+/// not reached before a cancel. A result the `cache` holds for the file as it
+/// is now is used instead of decoding it (#823); the count of those comes back
+/// with the results. The cache starts over once it holds `limit` entries.
+#[allow(clippy::type_complexity)]
+fn analyse_files<K, T>(
+    files: &[DuplicateFileDto],
+    cancel: &AtomicBool,
+    cache: &Mutex<std::collections::HashMap<K, (tagrex_commands::FileFingerprint, T)>>,
+    limit: usize,
+    key_of: &(dyn Fn(&DuplicateFileDto) -> K + Sync),
+    analyse: &(dyn Fn(&Path) -> Result<T, tagrex_player::digest::DigestError> + Sync),
+    report: &(dyn Fn(usize, usize) + Sync),
+) -> (
+    Vec<Option<Result<T, tagrex_player::digest::DigestError>>>,
+    usize,
+)
+where
+    K: std::hash::Hash + Eq + Send,
+    T: Clone + Send,
+{
     use std::sync::atomic::AtomicUsize;
     let next = AtomicUsize::new(0);
     let done = AtomicUsize::new(0);
@@ -526,40 +561,40 @@ fn digest_files(
                     break;
                 };
                 let path = Path::new(&file.path);
-                let key = (file.path.clone(), seconds);
+                let key = key_of(file);
                 let stamp = tagrex_commands::FileFingerprint::of(path);
                 let cached = stamp.as_ref().and_then(|stamp| {
                     let cache = cache.lock().unwrap();
-                    let (kept, digest) = cache.get(&key)?;
-                    (kept == stamp).then_some(*digest)
+                    let (kept, value) = cache.get(&key)?;
+                    (kept == stamp).then(|| value.clone())
                 });
-                let digest = match cached {
-                    Some(digest) => {
+                let value = match cached {
+                    Some(value) => {
                         reused.fetch_add(1, Ordering::Relaxed);
-                        Ok(digest)
+                        Ok(value)
                     }
                     None => {
-                        let digest = tagrex_player::digest::audio_digest(path, seconds, cancel);
-                        if let (Ok(digest), Some(stamp)) = (&digest, stamp) {
+                        let value = analyse(path);
+                        if let (Ok(value), Some(stamp)) = (&value, stamp) {
                             let mut cache = cache.lock().unwrap();
-                            if cache.len() >= DIGEST_CACHE_LIMIT {
+                            if cache.len() >= limit {
                                 cache.clear();
                             }
-                            cache.insert(key, (stamp, *digest));
+                            cache.insert(key, (stamp, value.clone()));
                         }
-                        digest
+                        value
                     }
                 };
-                *results[index].lock().unwrap() = Some(digest);
+                *results[index].lock().unwrap() = Some(value);
                 report(done.fetch_add(1, Ordering::Relaxed) + 1, files.len());
             });
         }
     });
-    let digests = results
+    let values = results
         .into_iter()
         .map(|slot| slot.into_inner().unwrap())
         .collect();
-    (digests, reused.into_inner())
+    (values, reused.into_inner())
 }
 
 /// The identical-audio scan over `candidates` (#821): the opening seconds of
@@ -612,6 +647,150 @@ fn audio_duplicates(
         cancelled: cancel.load(Ordering::SeqCst),
         reused,
     }
+}
+
+/// Acoustic fingerprints kept between "likely the same recording" scans for
+/// the session (#894), by path, each with the fingerprint the file had when it
+/// was decoded, like [`DigestStore`].
+type PrintStore = std::collections::HashMap<
+    String,
+    (
+        tagrex_commands::FileFingerprint,
+        tagrex_player::acoustic::SoundPrint,
+    ),
+>;
+
+#[derive(Default)]
+struct PrintCache(Arc<Mutex<PrintStore>>);
+
+/// Prints the cache holds before it starts over: a few kilobytes each, so a
+/// few tens of megabytes at most.
+const PRINT_CACHE_LIMIT: usize = 10_000;
+
+/// The "likely the same recording" scan over `candidates` (#894), which come
+/// sorted by length: the opening minutes of each file are fingerprinted, then
+/// each file is compared with the files that follow it within
+/// [`tagrex_commands::SOUND_LENGTH_SLACK_SECS`] of its length. `report` hears
+/// `(stage, done, total)`: `"print"` per file fingerprinted, `"compare"` per
+/// file compared with its neighbours.
+fn sound_duplicates(
+    candidates: Vec<DuplicateFileDto>,
+    cancel: &AtomicBool,
+    cache: &Mutex<PrintStore>,
+    report: &(dyn Fn(&'static str, usize, usize) + Sync),
+) -> AudioDuplicatesDto {
+    use std::sync::atomic::AtomicUsize;
+    use tagrex_player::digest::DigestError;
+
+    let (prints, reused) = analyse_files(
+        &candidates,
+        cancel,
+        cache,
+        PRINT_CACHE_LIMIT,
+        &|file| file.path.clone(),
+        &|path| tagrex_player::acoustic::sound_print(path, cancel),
+        &|done, total| report("print", done, total),
+    );
+    let mut failed = Vec::new();
+    let mut files = Vec::new();
+    let mut heard = Vec::new();
+    for (file, print) in candidates.into_iter().zip(prints) {
+        match print {
+            Some(Ok(print)) => {
+                files.push(file);
+                heard.push(print);
+            }
+            Some(Err(DigestError::Failed(_))) => failed.push(file.path),
+            Some(Err(DigestError::Cancelled)) | None => {}
+        }
+    }
+    failed.sort();
+
+    let mut groups = Vec::new();
+    if !cancel.load(Ordering::SeqCst) {
+        let next = AtomicUsize::new(0);
+        let done = AtomicUsize::new(0);
+        let alike = Mutex::new(Vec::new());
+        let workers = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(2)
+            .saturating_sub(1)
+            .clamp(1, 8)
+            .min(files.len().max(1));
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                scope.spawn(|| loop {
+                    if cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    if i >= files.len() {
+                        break;
+                    }
+                    let mut found = Vec::new();
+                    for j in i + 1..files.len() {
+                        if files[j].duration_secs - files[i].duration_secs
+                            > tagrex_commands::SOUND_LENGTH_SLACK_SECS
+                        {
+                            break;
+                        }
+                        if tagrex_player::acoustic::sounds_alike(&heard[i], &heard[j]) {
+                            found.push((i, j));
+                        }
+                    }
+                    alike.lock().unwrap().extend(found);
+                    report(
+                        "compare",
+                        done.fetch_add(1, Ordering::Relaxed) + 1,
+                        files.len(),
+                    );
+                });
+            }
+        });
+        let alike = alike.into_inner().unwrap();
+        groups = tagrex_commands::group_alike(files, &alike, "likely the same recording");
+    }
+    AudioDuplicatesDto {
+        groups,
+        failed,
+        cancelled: cancel.load(Ordering::SeqCst),
+        reused,
+    }
+}
+
+/// Find files that likely hold the same recording, by a local acoustic
+/// fingerprint of their opening minutes (#894): another format, bitrate,
+/// sample rate or channel count, or another master. Read-only, like
+/// [`find_duplicates`]. Only files near another file in length are decoded;
+/// fingerprints of files unchanged since an earlier scan in the session are
+/// reused; a cancel during the comparison keeps nothing, as groups are only
+/// known once every pair is compared.
+#[tauri::command]
+async fn find_sound_duplicates(
+    app_handle: tauri::AppHandle,
+    state: State<'_, AppState>,
+    control: State<'_, DuplicateControl>,
+    cache: State<'_, PrintCache>,
+) -> Result<AudioDuplicatesDto, ErrorDto> {
+    control.0.store(false, Ordering::SeqCst);
+    let cancel = control.0.clone();
+    let cache = cache.0.clone();
+    let session = state.inner().clone();
+    let candidates = SESSION_QUEUE
+        .run(move || with_app(&session, |app| Ok(app.sound_duplicate_candidates())))
+        .await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let report = |stage: &'static str, done: usize, total: usize| {
+            let _ = tauri::Emitter::emit(
+                &app_handle,
+                DUPLICATE_PROGRESS_EVENT,
+                DuplicateProgressDto { stage, done, total },
+            );
+        };
+        sound_duplicates(candidates, &cancel, &cache, &report)
+    })
+    .await
+    .map_err(shell_error)
 }
 
 /// Find files holding identical decoded audio, whatever their tags and covers
@@ -2694,6 +2873,7 @@ fn main() {
         .manage(BpmControl::default())
         .manage(DuplicateControl::default())
         .manage(DigestCache::default())
+        .manage(PrintCache::default())
         .manage(update::PendingUpdate::default())
         .manage(SettingsNotice::default())
         .manage(mcp::McpState::default())
@@ -2740,6 +2920,7 @@ fn main() {
             locked_fields,
             find_duplicates,
             find_audio_duplicates,
+            find_sound_duplicates,
             cancel_find_duplicates,
             open_release_page,
             open_mask_guide,
@@ -3241,6 +3422,107 @@ mod tests {
         // A scan stopped before it starts confirms nothing and says so.
         let stopped = audio_duplicates(
             vec![found.groups[0].files[0].clone()],
+            &AtomicBool::new(true),
+            &Mutex::new(Default::default()),
+            &|_, _, _| {},
+        );
+        assert!(stopped.cancelled && stopped.groups.is_empty() && stopped.failed.is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // #894: the same music stored another way (quieter, with a little noise)
+    // sounds alike and makes a group; another melody and silence do not; a
+    // file that will not decode is reported. A second scan reuses the prints.
+    #[test]
+    fn files_that_sound_alike_are_grouped() {
+        use super::{sound_duplicates, DuplicateFileDto};
+        use std::sync::atomic::AtomicBool;
+        use std::sync::Mutex;
+
+        let dir = std::env::temp_dir().join(format!("tagrex-sound-dups-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Twenty seconds of notes of changing pitch; `seed` picks the tune.
+        let melody = |seed: u32, gain: f32, noise: f32| -> Vec<i16> {
+            let notes = [220.0f32, 262.0, 294.0, 330.0, 392.0, 440.0, 523.0];
+            (0..8_000u32 * 20)
+                .map(|i| {
+                    let n = i / 2_000;
+                    let pick =
+                        (n.wrapping_mul(2_654_435_761).wrapping_add(seed * 97) >> 7) as usize;
+                    let f = notes[pick % notes.len()];
+                    let fade = 1.0 - (i % 2_000) as f32 / 2_000.0;
+                    let t = i as f32 / 8_000.0;
+                    let hiss = noise * (((i * 7_919) % 200) as f32 / 100.0 - 1.0);
+                    let s = gain * fade * (2.0 * std::f32::consts::PI * f * t).sin() + hiss;
+                    (s * 32_767.0) as i16
+                })
+                .collect()
+        };
+        let files = [
+            ("a.wav", wav(&melody(1, 0.5, 0.0), &[])),
+            ("b.wav", wav(&melody(1, 0.3, 0.01), &[])),
+            ("other.wav", wav(&melody(2, 0.5, 0.0), &[])),
+            ("silence.wav", wav(&vec![0; 8_000 * 20], &[])),
+            ("broken.wav", b"RIFF\x04\x00\x00\x00WAVE".to_vec()),
+        ];
+        for (name, bytes) in &files {
+            std::fs::write(dir.join(name), bytes).unwrap();
+        }
+        let candidates = || -> Vec<DuplicateFileDto> {
+            files
+                .iter()
+                .map(|(name, bytes)| DuplicateFileDto {
+                    path: dir.join(name).to_string_lossy().into_owned(),
+                    artist: String::new(),
+                    title: String::new(),
+                    album: String::new(),
+                    duration_secs: 20,
+                    size_bytes: bytes.len() as u64,
+                    bitrate_kbps: None,
+                })
+                .collect()
+        };
+
+        let heard = Mutex::new(Vec::new());
+        let cache = Mutex::new(Default::default());
+        let found = sound_duplicates(
+            candidates(),
+            &AtomicBool::new(false),
+            &cache,
+            &|stage, done, total| heard.lock().unwrap().push((stage, done, total)),
+        );
+        let names: Vec<Vec<String>> = found
+            .groups
+            .iter()
+            .map(|group| {
+                group
+                    .files
+                    .iter()
+                    .map(|file| {
+                        file.path
+                            .rsplit(std::path::MAIN_SEPARATOR)
+                            .next()
+                            .unwrap()
+                            .to_string()
+                    })
+                    .collect()
+            })
+            .collect();
+        assert_eq!(names, [["a.wav", "b.wav"]]);
+        assert_eq!(found.failed.len(), 1);
+        assert!(found.failed[0].ends_with("broken.wav"));
+        assert!(!found.cancelled);
+        let heard = heard.into_inner().unwrap();
+        assert!(heard.contains(&("print", 5, 5)));
+        assert!(heard.contains(&("compare", 4, 4)));
+        assert_eq!(found.reused, 0);
+
+        let again = sound_duplicates(candidates(), &AtomicBool::new(false), &cache, &|_, _, _| {});
+        assert_eq!(again.groups, found.groups);
+        assert_eq!(again.reused, 4);
+
+        let stopped = sound_duplicates(
+            candidates(),
             &AtomicBool::new(true),
             &Mutex::new(Default::default()),
             &|_, _, _| {},

@@ -1362,6 +1362,86 @@ pub fn group_by_digest<D: Ord>(
     groups
 }
 
+/// How far apart, in whole seconds, two files' stated lengths may be and still
+/// hold the same recording (#894): a rip with a second more silence at either
+/// end, or a lossy copy whose length is estimated.
+pub const SOUND_LENGTH_SLACK_SECS: u64 = 2;
+
+/// Group files where every pair sounds alike (#894). `files` are the files
+/// compared and `alike` the pairs of their indices found to sound alike. A
+/// group is built only of files that all sound like each other, so one file
+/// halfway between two recordings cannot chain them together; files are taken
+/// in path order and join the first group they fit. The same shape and order
+/// as [`group_by_digest`] gives.
+pub fn group_alike(
+    files: Vec<DuplicateFileDto>,
+    alike: &[(usize, usize)],
+    key: &str,
+) -> Vec<DuplicateGroupDto> {
+    let mut neighbours: Vec<std::collections::BTreeSet<usize>> =
+        vec![std::collections::BTreeSet::new(); files.len()];
+    for &(a, b) in alike {
+        if a != b && a < files.len() && b < files.len() {
+            neighbours[a].insert(b);
+            neighbours[b].insert(a);
+        }
+    }
+    let mut order: Vec<usize> = (0..files.len()).collect();
+    order.sort_by(|&a, &b| natural_cmp(&files[a].path, &files[b].path));
+    let rank: Vec<usize> = {
+        let mut rank = vec![0; files.len()];
+        for (place, &index) in order.iter().enumerate() {
+            rank[index] = place;
+        }
+        rank
+    };
+    let mut taken = vec![false; files.len()];
+    let mut members: Vec<Vec<usize>> = Vec::new();
+    for &first in &order {
+        if taken[first] || neighbours[first].is_empty() {
+            continue;
+        }
+        let mut group = vec![first];
+        let mut candidates: Vec<usize> = neighbours[first]
+            .iter()
+            .copied()
+            .filter(|&n| !taken[n])
+            .collect();
+        candidates.sort_by_key(|&n| rank[n]);
+        for candidate in candidates {
+            if group.iter().all(|m| neighbours[candidate].contains(m)) {
+                group.push(candidate);
+            }
+        }
+        if group.len() >= 2 {
+            for &m in &group {
+                taken[m] = true;
+            }
+            members.push(group);
+        }
+    }
+    let mut slots: Vec<Option<DuplicateFileDto>> = files.into_iter().map(Some).collect();
+    let mut groups: Vec<DuplicateGroupDto> = members
+        .into_iter()
+        .map(|group| {
+            let mut files: Vec<DuplicateFileDto> =
+                group.into_iter().filter_map(|m| slots[m].take()).collect();
+            files.sort_by(|a, b| a.path.cmp(&b.path));
+            DuplicateGroupDto {
+                key: key.to_string(),
+                files,
+            }
+        })
+        .collect();
+    groups.sort_by(|a, b| {
+        b.files
+            .len()
+            .cmp(&a.files.len())
+            .then_with(|| a.files[0].path.cmp(&b.files[0].path))
+    });
+    groups
+}
+
 /// App-wide preferences (Settings, #79), persisted as JSON in the config dir.
 /// Every field has a serde default so an older/partial file still loads.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -3138,6 +3218,55 @@ impl App {
         }
         candidates.sort_by(|a, b| natural_cmp(&a.path, &b.path));
         candidates
+    }
+
+    /// The files worth fingerprinting for the "likely the same recording" scan
+    /// (#894): those within [`SOUND_LENGTH_SLACK_SECS`] of another file's
+    /// length, whatever their sample rate, channel count or format, as the same
+    /// recording can be stored in any of them. Sorted by length, then path, so
+    /// the files a file is to be compared with follow it. Unreadable files and
+    /// files with no length are left out, as in [`Self::find_duplicates`].
+    pub fn sound_duplicate_candidates(&self) -> Vec<DuplicateFileDto> {
+        let mut files = Vec::new();
+        for path in self.source_paths() {
+            let Ok(read) = self.read_snapshot(&path) else {
+                continue;
+            };
+            if read.props.duration_secs == 0 {
+                continue;
+            }
+            let field = |key| read.file.tags.get(key).cloned().unwrap_or_default();
+            files.push(DuplicateFileDto {
+                path: path.to_string_lossy().into_owned(),
+                artist: field(&TagField::Artist),
+                title: field(&TagField::Title),
+                album: field(&TagField::Album),
+                duration_secs: read.props.duration_secs,
+                size_bytes: std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0),
+                bitrate_kbps: read.props.bitrate_kbps,
+            });
+        }
+        files.sort_by(|a, b| {
+            a.duration_secs
+                .cmp(&b.duration_secs)
+                .then_with(|| natural_cmp(&a.path, &b.path))
+        });
+        let near = |a: &DuplicateFileDto, b: &DuplicateFileDto| {
+            a.duration_secs.abs_diff(b.duration_secs) <= SOUND_LENGTH_SLACK_SECS
+        };
+        // Sorted by length, a file has a near neighbour only next to it.
+        let keep: Vec<bool> = (0..files.len())
+            .map(|i| {
+                (i > 0 && near(&files[i - 1], &files[i]))
+                    || (i + 1 < files.len() && near(&files[i], &files[i + 1]))
+            })
+            .collect();
+        files
+            .into_iter()
+            .zip(keep)
+            .filter(|(_, k)| *k)
+            .map(|(f, _)| f)
+            .collect()
     }
 
     /// Build a rename plan from a mask over the given files, without writing.
@@ -14477,6 +14606,72 @@ mod tests {
             ]
         );
         assert!(groups.iter().all(|g| g.key == "identical audio"));
+    }
+
+    // #894: any sample rate or channel count may hold the same recording, so
+    // only the length narrows what is fingerprinted, within two seconds.
+    #[test]
+    fn sound_candidates_lie_near_another_file_in_length() {
+        let dir = TempDir::new("sound-candidates");
+        for (name, rate, secs) in [
+            ("a.wav", 8_000, 2),
+            ("rate.wav", 11_025, 4),
+            ("far.wav", 8_000, 7),
+            ("none.wav", 8_000, 0),
+        ] {
+            std::fs::write(dir.0.join(name), silent_wav(rate, secs)).unwrap();
+        }
+        let app = open_app(&dir);
+        let names: Vec<String> = app
+            .sound_duplicate_candidates()
+            .iter()
+            .map(|f| {
+                f.path
+                    .rsplit(std::path::MAIN_SEPARATOR)
+                    .next()
+                    .unwrap()
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(names, ["a.wav", "rate.wav"]);
+    }
+
+    // #894: every pair in a group sounds alike; a file that sounds like two
+    // others that do not sound like each other joins only the first of them.
+    #[test]
+    fn files_that_all_sound_alike_make_a_group() {
+        let file = |path: &str| DuplicateFileDto {
+            path: path.to_string(),
+            artist: String::new(),
+            title: String::new(),
+            album: String::new(),
+            duration_secs: 1,
+            size_bytes: 1,
+            bitrate_kbps: None,
+        };
+        let files = vec![
+            file("/m/b.mp3"),
+            file("/m/a.flac"),
+            file("/m/c.wav"),
+            file("/m/x.mp3"),
+            file("/m/y.mp3"),
+            file("/m/z.mp3"),
+            file("/m/lone.mp3"),
+        ];
+        // a, b and c all alike; x is like y and like z, but y and z are not.
+        let alike = [(0, 1), (1, 2), (0, 2), (3, 4), (3, 5), (6, 6)];
+        let groups = group_alike(files, &alike, "");
+        let paths: Vec<Vec<&str>> = groups
+            .iter()
+            .map(|g| g.files.iter().map(|f| f.path.as_str()).collect())
+            .collect();
+        assert_eq!(
+            paths,
+            [
+                vec!["/m/a.flac", "/m/b.mp3", "/m/c.wav"],
+                vec!["/m/x.mp3", "/m/y.mp3"]
+            ]
+        );
     }
 
     #[test]

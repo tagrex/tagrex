@@ -33,9 +33,25 @@ function paintScanButton() {
   button.disabled = audioStopping;
 }
 
+// The activity title for each stage a decoding scan reports: identical audio
+// (#821) compares openings, then confirms in full; likely the same recording
+// (#894) fingerprints, then compares the fingerprints.
+const STAGE_TITLES = {
+  quick: "activity.dedupQuick",
+  full: "activity.dedupFull",
+  print: "activity.dedupPrint",
+  compare: "activity.dedupCompare",
+};
+
+// The command each decoding criterion runs, and the stage it starts with.
+const DECODING_SCANS = {
+  audio: { command: "find_audio_duplicates", first: "quick" },
+  sound: { command: "find_sound_duplicates", first: "print" },
+};
+
 function paintAudioProgress(stage, done, total) {
   activity.progress({
-    title: t(stage === "full" ? "activity.dedupFull" : "activity.dedupQuick"),
+    title: t(STAGE_TITLES[stage] || "activity.dedupQuick"),
     percent: total ? (done / total) * 100 : null,
     detail: total ? t("activity.countOf", { done, total }) : "",
   });
@@ -49,21 +65,23 @@ function stopAudioScan() {
   invoke("cancel_find_duplicates", {});
 }
 
-// Identical decoded audio (#821): decoding takes a while on a big library, so
-// it reports progress on the activity card (#843) and can be stopped there or
-// from the Scan button, keeping the groups confirmed so far.
-async function runAudioScan() {
+// Identical decoded audio (#821) and likely the same recording (#894):
+// decoding takes a while on a big library, so it reports progress on the
+// activity card (#843) and can be stopped there or from the Scan button,
+// keeping the groups confirmed so far.
+async function runAudioScan(criterion) {
+  const scan = DECODING_SCANS[criterion];
   audioRunning = true;
   audioStopping = false;
   paintScanButton();
-  activity = beginActivity({ title: t("activity.dedupQuick"), stop: stopAudioScan });
+  activity = beginActivity({ title: t(STAGE_TITLES[scan.first]), stop: stopAudioScan });
   const events = window.__TAURI__ && window.__TAURI__.event;
   const unlisten = events
     ? await events.listen(AUDIO_EVENT, (e) => paintAudioProgress(e.payload.stage, e.payload.done, e.payload.total))
     : null;
   try {
-    const result = await invoke("find_audio_duplicates", {});
-    last = { criterion: "audio", groups: result.groups, cancelled: result.cancelled, failed: result.failed.length };
+    const result = await invoke(scan.command, {});
+    last = { criterion, groups: result.groups, cancelled: result.cancelled, failed: result.failed.length };
     scanning = false;
     paintResults();
   } catch (e) {
@@ -79,9 +97,17 @@ async function runAudioScan() {
   }
 }
 
-// What the identical-audio criterion costs, under the picker.
+// What a decoding criterion costs, under the picker. The data-i18n key is
+// swapped along with the text, so a language change keeps the right one (#287).
+const CRITERION_HINTS = { audio: "dedup.audioHint", sound: "dedup.soundHint" };
+
 function paintCriterionHint() {
-  el("dup-audio-hint").hidden = el("dup-criterion").value !== "audio";
+  const hint = el("dup-audio-hint");
+  const key = CRITERION_HINTS[el("dup-criterion").value];
+  hint.hidden = !key;
+  if (!key) return;
+  hint.dataset.i18n = key;
+  hint.textContent = t(key);
 }
 
 async function runDuplicateScan() {
@@ -92,10 +118,10 @@ async function runDuplicateScan() {
   const criterion = el("dup-criterion").value;
   el("dup-summary").textContent = t("dedup.scanning");
   scanning = true;
-  if (criterion === "audio") {
+  if (DECODING_SCANS[criterion]) {
     el("dup-results").innerHTML = "";
     try {
-      await runAudioScan();
+      await runAudioScan(criterion);
     } finally {
       scanning = false;
     }
@@ -125,6 +151,8 @@ function groupLabel(group, criterion) {
       return t("dedup.key.identicalBytes");
     case "audio":
       return t("dedup.key.identicalAudio");
+    case "sound":
+      return t("dedup.key.soundsAlike");
     case "size":
       return t("dedup.key.size", { size: first.size_bytes.toLocaleString(currentLang()) });
     case "duration":

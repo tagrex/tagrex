@@ -16,8 +16,10 @@
 //!
 //! The same decoder feeds the two analyses of the audio: the waveform drawn in
 //! the player bar, and the tempo detection in [`tempo`] (#536). The duplicate
-//! scan compares files by a digest of the same samples, in [`digest`] (#821).
+//! scan compares files by a digest of the same samples, in [`digest`] (#821),
+//! and by how they sound, in [`acoustic`] (#894).
 
+pub mod acoustic;
 mod aiff;
 pub mod digest;
 mod mp4;

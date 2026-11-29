@@ -1367,6 +1367,23 @@ function mockInvoke(cmd, args) {
         }));
         return { groups, failed: ["/music/broken.mp3"], cancelled: false };
       })();
+    // #894: the same recording as an MP3 and a FLAC, under other tags.
+    case "find_sound_duplicates":
+      mockDupCancel = false;
+      return (async () => {
+        for (let step = 0; step < 15 && !mockDupCancel; step += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        if (mockDupCancel) return { groups: [], failed: [], cancelled: true };
+        const groups = (mockInvoke.state?.tracks || []).slice(2, 3).map((t) => ({
+          key: "likely the same recording",
+          files: [
+            { path: t.path, artist: t.tags.artist, title: t.tags.title, album: t.tags.album || "", duration_secs: 401, size_bytes: 9123456, bitrate_kbps: 320 },
+            { path: `/music/lossless/${fileName(t.path).replace(/\.[^.]+$/, ".flac")}`, artist: t.tags.artist, title: `${t.tags.title} (Original Mix)`, album: "", duration_secs: 402, size_bytes: 48187001, bitrate_kbps: 1011 },
+          ],
+        }));
+        return { groups, failed: [], cancelled: false };
+      })();
     case "cancel_find_duplicates":
       mockDupCancel = true;
       return Promise.resolve();

@@ -18,6 +18,7 @@ Pick a criterion and press **Scan library**:
 | Duration | They are the same length |
 | File size | The files are the same size in bytes |
 | Identical bytes | The file contents are byte-for-byte identical |
+| Likely the same recording | Their first two minutes sound alike and their lengths are within two seconds |
 
 They form a rough ladder from loosest to strictest. **Artist + Title** finds the
 same song ripped twice at different bitrates — the case worth finding, and the
@@ -25,6 +26,14 @@ one with the most false positives, since a live version and a studio version
 share both tags. **Identical bytes** has no false positives at all but only finds
 literal copies: the same file downloaded twice, or a backup folder that got
 merged back in.
+
+**Likely the same recording** listens instead of reading tags. It takes an
+acoustic fingerprint of the first two minutes of each file, on your machine with
+nothing looked up online, and groups files that sound alike: the FLAC and the MP3
+of one track, a copy at another bitrate or sample rate, a mono fold-down, even
+when their tags disagree. Two mixes of the same song do not sound alike to it. It
+decodes audio, so it is the slowest criterion; it shows its progress and can be
+stopped. Treat its groups as candidates and listen before deciding.
 
 The results take over the main area, grouped, with a summary of what was found.
 Nothing here changes anything — act on it yourself, in the file table.

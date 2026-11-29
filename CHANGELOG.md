@@ -32,6 +32,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   cover panel or ONLINE is staged, the image list shows the staged images and
   edits build on them, so a new cover can be turned before it is embedded
   ([#893](https://github.com/tagrex/tagrex/issues/893)).
+- DEDUPLICATOR can find files that likely hold the same recording: the FLAC
+  and the MP3 of one track, a copy at another bitrate or sample rate, a mono
+  fold-down, whatever their tags say. It compares an acoustic fingerprint of
+  each file's first two minutes, taken on this machine with nothing looked up
+  online, among files within two seconds of each other's length; every file in
+  a group sounds like every other, and two mixes of one song are kept apart.
+  The scan shows its progress, can be stopped, and reuses the fingerprints of
+  unchanged files for the rest of the session
+  ([#894](https://github.com/tagrex/tagrex/issues/894)).
 
 ### Fixed
 
