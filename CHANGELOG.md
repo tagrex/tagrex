@@ -48,6 +48,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - A copy run from the AppImage installs updates from inside the app like the
   packaged ones: the update replaces the AppImage file in place
   ([#903](https://github.com/tagrex/tagrex/issues/903)).
+- Closing the window or quitting while changes are staged in the preview, or
+  while an apply, undo, redo, BPM detection or duplicate scan is running, asks
+  first and says what would be lost. With nothing staged and nothing running
+  the app closes at once, as before
+  ([#906](https://github.com/tagrex/tagrex/issues/906)).
 
 ### Fixed
 

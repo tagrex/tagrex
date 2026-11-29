@@ -31,6 +31,7 @@ import {
   finishingApplyProgress,
 } from "./js/applyprogress.js";
 import { setDraftVisible } from "./js/activity.js";
+import { closeGuard } from "./js/closeguard.js";
 import {
   activeHealthLabel,
   clearHealth,
@@ -4532,6 +4533,44 @@ initShortcuts({
     if (paths.length) trashFiles(paths);
   },
 });
+// The close question (#906). The backend holds a close of the window, or the
+// macOS Quit item, only while the guard says closing would lose something, and
+// then asks here: a staged plan would be thrown away, a running operation
+// stopped part-way. With nothing to lose the window closes with no question.
+let askingToClose = false;
+async function askToClose() {
+  if (askingToClose || !el("confirm-modal").hidden) return;
+  askingToClose = true;
+  try {
+    const running = closeGuard.has("activity");
+    if (!running && !closeGuard.has("plan")) {
+      await invoke("quit_app");
+      return;
+    }
+    const files = previewPlan ? new Set(previewPlan.changes.map((c) => c.path)).size : 0;
+    const quit = running
+      ? await confirmDialog(msg("close.running"), msg("close.quit"), {
+          detail: msg("close.runningDetail", { operation: el("act-title").textContent }),
+          danger: true,
+        })
+      : await confirmDialog(msg("close.staged"), msg("close.quit"), {
+          detail: msg("close.stagedDetail", { files: tn("unit.file", files) }),
+          danger: true,
+        });
+    if (quit) await invoke("quit_app");
+  } catch (e) {
+    toast(String(e), true);
+  } finally {
+    askingToClose = false;
+  }
+}
+
+function initCloseQuestion() {
+  closeGuard.connect((on) => invoke("set_close_guard", { on }));
+  const events = window.__TAURI__ && window.__TAURI__.event;
+  if (events) events.listen("tagrex://close-requested", askToClose);
+}
+
 initHealth(() => {
   renderTracks();
   updateStatus();
@@ -4539,6 +4578,7 @@ initHealth(() => {
 initUpdateCheck();
 initAbout();
 initCoverView();
+initCloseQuestion();
 // A damaged settings file was set aside at startup (#808): say so, and where.
 // The red line keeps the report up until it is dismissed.
 invoke("take_settings_notice", {})

@@ -11,6 +11,8 @@
 // than `tracks = ...`. Values that are only ever mutated in place (the
 // selection set, the edit buffer) need no setter and are plain exports.
 
+import { closeGuard } from "./closeguard.js";
+
 // The open library's tracks, in mapping order (never reordered by grouping),
 // with a path index kept beside them (#184). Nothing should scan the array to
 // find one file: on a library of a few thousand, the tag-field grid did exactly
@@ -35,6 +37,8 @@ export function reindexTracks() {
 export let previewPlan = null;
 export function setPreviewPlan(value) {
   previewPlan = value;
+  // A staged plan is what closing the window would throw away (#906).
+  closeGuard.set("plan", Boolean(value && value.changes && value.changes.length));
 }
 // The release cover an import wants written alongside its tags (#207), waiting
 // for the staging call that turns the pending edits into a plan. One plan means

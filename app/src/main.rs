@@ -2537,12 +2537,52 @@ impl AboutLink {
     }
 }
 
+/// Whether closing now would lose something (#906): a plan staged in the
+/// preview, or an operation running. The frontend keeps it current. The main
+/// window's close and the macOS Quit item are held only while it is set, so a
+/// frontend that never says anything closes exactly as before.
+static CLOSE_GUARD: AtomicBool = AtomicBool::new(false);
+
+/// Asks the main window whether to close after all (#906).
+const CLOSE_REQUEST_EVENT: &str = "tagrex://close-requested";
+
+#[tauri::command]
+fn set_close_guard(on: bool) {
+    CLOSE_GUARD.store(on, Ordering::SeqCst);
+}
+
+/// The close question was answered with Quit (#906).
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    CLOSE_GUARD.store(false, Ordering::SeqCst);
+    app.exit(0);
+}
+
+/// A close or quit the user asked for (#906): held, and put to the window, only
+/// when closing would lose something. Returns whether it was held.
+fn hold_close(app: &tauri::AppHandle) -> bool {
+    if !CLOSE_GUARD.load(Ordering::SeqCst) {
+        return false;
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+    let _ = tauri::Emitter::emit_to(app, "main", CLOSE_REQUEST_EVENT, ());
+    true
+}
+
 /// The menu item and the event that open the About dialog from the macOS app
 /// menu (#805), in place of the stock About window that showed only the version.
 #[cfg(target_os = "macos")]
 const ABOUT_MENU_ID: &str = "about";
 #[cfg(target_os = "macos")]
 const ABOUT_EVENT: &str = "tagrex://about";
+/// The app menu's own Quit (#906): the stock item ends the app with no event
+/// that can be held, so a staged plan would go without a question.
+#[cfg(target_os = "macos")]
+const QUIT_MENU_ID: &str = "quit";
 
 /// The macOS menu bar (#805): the stock one cut down to what the app uses. The
 /// app menu's About opens the app's own dialog; Edit stays whole, since the
@@ -2560,6 +2600,13 @@ fn app_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wr
         true,
         None::<&str>,
     )?;
+    let quit = MenuItem::with_id(
+        app,
+        QUIT_MENU_ID,
+        format!("Quit {name}"),
+        true,
+        Some("CmdOrCtrl+Q"),
+    )?;
     let app_submenu = Submenu::with_items(
         app,
         &name,
@@ -2573,7 +2620,7 @@ fn app_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wr
             &PredefinedMenuItem::hide_others(app, None)?,
             &PredefinedMenuItem::show_all(app, None)?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::quit(app, None)?,
+            &quit,
         ],
     )?;
     let edit = Submenu::with_items(
@@ -2853,10 +2900,20 @@ fn main() {
     let builder = builder.menu(app_menu).on_menu_event(|app, event| {
         if event.id() == ABOUT_MENU_ID {
             let _ = tauri::Emitter::emit(app, ABOUT_EVENT, ());
+        } else if event.id() == QUIT_MENU_ID && !hold_close(app) {
+            app.exit(0);
         }
     });
 
     builder
+        // The close button, Alt+F4 and the like (#906).
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" && hold_close(window.app_handle()) {
+                    api.prevent_close();
+                }
+            }
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         // Installing a newer release in place (#602); the key and the address of
@@ -3021,6 +3078,8 @@ fn main() {
             player_status,
             media_session_update,
             take_launch_paths,
+            set_close_guard,
+            quit_app,
             mcp::mcp_clients,
             mcp::mcp_pair,
             mcp::mcp_revoke,

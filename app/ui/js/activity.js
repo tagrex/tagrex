@@ -10,6 +10,7 @@
 // nor animation frames, so every state change happens on its own and on
 // timers, never on an animation finishing.
 import { el } from "./dom.js";
+import { closeGuard } from "./closeguard.js";
 
 const HOLD_MS = 1400;
 const LEAVE_MS = 200;
@@ -135,6 +136,7 @@ function queue(update) {
 // The card goes; the pill comes back if a plan is still staged.
 function close() {
   if (state === "idle") return;
+  closeGuard.set("activity", false);
   const from = boxOf();
   clearTimers();
   cancelAnimations();
@@ -189,6 +191,7 @@ export function beginActivity({ title, detail = "", stop = null, foreground = fa
   onStop = stop;
   state = "running";
   bar.dataset.activity = state;
+  closeGuard.set("activity", true); // closing now would stop it part-way (#906)
   el("act-title").textContent = title;
   el("act-meter").setAttribute("aria-label", title);
   el("act-detail").textContent = detail;
@@ -214,6 +217,7 @@ export function beginActivity({ title, detail = "", stop = null, foreground = fa
     /// outcome: "success" | "cancelled" | "error" | null (just close).
     finish(outcome = null, outcomeTitle = "", outcomeDetail = "") {
       if (owner !== me) return;
+      closeGuard.set("activity", false);
       if (frame !== null) cancelAnimationFrame(frame);
       frame = null;
       latest = null;

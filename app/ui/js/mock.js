@@ -548,6 +548,11 @@ function mockInvoke(cmd, args) {
       return Promise.resolve();
     // The About dialog (#805): no system browser here, so echo the link to
     // keep the click testable, and a fixed version.
+    case "set_close_guard":
+      return Promise.resolve();
+    case "quit_app":
+      console.log("[mock] quit_app");
+      return Promise.resolve();
     case "open_about_link":
       console.log(`[mock] open_about_link ${args.link}`);
       return Promise.resolve();
