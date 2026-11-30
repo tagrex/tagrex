@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- On macOS the wordmark and the mode switcher sit on the traffic lights' centre
+  line again, with as much room above the switcher as below it; they had been
+  about 4pt above the lights
+  ([#911](https://github.com/tagrex/tagrex/issues/911)).
+
 ## [1.13.1] - 2026-11-30
 
 A fix for moving files onto another drive. A rename that also moved files into

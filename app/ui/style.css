@@ -474,7 +474,10 @@ body.edition-next .about-link:focus-visible .about-link-ico {
    trafficLightPosition's x. macOS only (see the body-class gate in
    app.js). */
 body.mac-overlay-titlebar .topbar {
-  padding-top: 6px;
+  /* The same 8px as the gap below the pill to the path row, so the pill sits
+     evenly in its band; its centre (28pt) is where trafficLightPosition puts
+     the lights' centre (#911). */
+  padding-top: 8px;
 }
 body.mac-overlay-titlebar .brand {
   /* Cluster right edge (measured via accessibility: 16px inset + 62px wide,
@@ -492,9 +495,14 @@ body.mac-overlay-titlebar .brand {
      WebKit snaps a positioned box to the device pixel (half a point on a 2x
      screen), so -0.25px rendered exactly like 0 and -0.5px a quarter point
      high. A transform isn't snapped — the outlines are drawn antialiased at
-     the fractional offset. The lights' centre is the 40px row's centre, 26pt
-     (trafficLightPosition y 28, #879), and measured on a capture of the app's
-     own window 1.25px puts the middle of the slashes on it too. The -3px of
+     the fractional offset. The lights' centre is the 40px row's centre, 28pt
+     (trafficLightPosition y 26, #911), and measured on a capture of the app's
+     own window 1.25px puts the middle of the slashes on it too. AppKit draws
+     the lights by the SDK the app was linked against: the release is built on
+     the macos-15 runner and gets the 12pt lights, a local build against a newer
+     SDK gets larger ones placed 4pt higher for the same y. #879 was measured on
+     such a local build and shipped 4pt off; measure on a release build, or on a
+     local one with `vtool -set-build-version macos 11.0 15.5`. The -3px of
      #379/#381 was tuned for the old text line box and sat the wordmark ~2px
      high. */
   transform: translateY(1.25px);
