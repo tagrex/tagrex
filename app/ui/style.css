@@ -449,7 +449,10 @@ body.edition-next .about-link:focus-visible .about-link-ico {
   flex: none;
   align-self: center;
   margin-inline-start: calc(var(--space-1) * -1);
-  padding: 1px 6px;
+  /* Half a point less above than below (#916): in a 14px line the caps of the
+     bundled mono face sit half a point low, so the word was off the badge's
+     centre, and with it off the lights' centre line the badge is on. */
+  padding: 0.5px 6px 1.5px;
   border: 1px solid var(--edition-ink);
   border-radius: 999px;
   color: var(--edition-ink);

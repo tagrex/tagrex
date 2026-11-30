@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The word in a TagRex Next build's NEXT badge is centred in the badge; it sat
+  half a point low, so the badge looked below the traffic lights' line
+  ([#916](https://github.com/tagrex/tagrex/issues/916)).
+
 ## [1.14.0] - 2026-11-30
 
 A tidier window. The file table and the release cards drop their grid lines,
