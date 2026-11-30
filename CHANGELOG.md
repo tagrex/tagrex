@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The wordmark in the top bar is larger, sized to sit with the mode switcher
+  rather than under it, and still centred on the macOS traffic lights
+  ([#917](https://github.com/tagrex/tagrex/issues/917)).
+
 ### Fixed
 
 - The word in a TagRex Next build's NEXT badge is centred in the badge; it sat

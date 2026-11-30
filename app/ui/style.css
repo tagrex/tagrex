@@ -400,9 +400,10 @@ select,
 
 /* The wordmark (#401) is the repo's own outlines, not text in the UI font: it
    always inherited whatever the UI sans was, so the app's logo drifted from the
-   one on GitHub. Sized as the 20px text it replaces — the outlines are drawn at
-   100 units per em and cropped to the glyphs, 93.61 units from the top of the
-   slash to the bottom of the g. */
+   one on GitHub. Sized as 24px text (#917; 20px, the text it replaced, read
+   small beside the 40px mode pill) — the outlines are drawn at 100 units per
+   em and cropped to the glyphs, 93.61 units from the top of the slash to the
+   bottom of the g. */
 .brand {
   flex: none;
   display: flex;
@@ -410,7 +411,7 @@ select,
 }
 .brand svg {
   display: block;
-  height: calc(20px * 0.9361);
+  height: calc(24px * 0.9361);
   width: auto;
 }
 /* The wordmark opens the About dialog (#805), the only way to it on Linux and
@@ -500,7 +501,8 @@ body.mac-overlay-titlebar .brand {
      high. A transform isn't snapped — the outlines are drawn antialiased at
      the fractional offset. The lights' centre is the 40px row's centre, 28pt
      (trafficLightPosition y 30, #911/#912), and measured on a capture of the
-     app's own window 1.25px puts the middle of the slashes on it too. AppKit
+     app's own window 1.125px puts the middle of the slashes on it too (1.25px
+     at the 20px size before #917). AppKit
      draws the lights by the SDK the app was linked against: SDK 26 and later
      give the current 14pt lights, older ones 12pt lights placed 4pt lower for
      the same y. The release is built on the macos-26 runner (#912), so a local
@@ -508,7 +510,7 @@ body.mac-overlay-titlebar .brand {
      still linked against SDK 15. The -3px of
      #379/#381 was tuned for the old text line box and sat the wordmark ~2px
      high. */
-  transform: translateY(1.25px);
+  transform: translateY(1.125px);
 }
 
 .lib {
