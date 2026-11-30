@@ -989,6 +989,8 @@ export const it = {
   "settings.accent.slate": "Ardesia",
   "settings.checkboxCol": "Colonna checkbox selezione",
   "settings.checkboxColHint": "Mostra una colonna checkbox nella tabella file. Disattivata per impostazione predefinita — clicca una riga per selezionare, Cmd/Shift-clic per un intervallo o per attivare/disattivare.",
+  "settings.zebraRows": "Ombreggia una riga su due",
+  "settings.zebraRowsHint": "Strisce nella tabella file e nella tracklist di una release, per seguire una riga lunga in una finestra ampia.",
   "settings.resumeSession": "Riapri l’ultima cartella",
   "settings.resumeSessionHint": "All’avvio, apri la cartella aperta l’ultima volta, nella stessa modalità e scheda, con ordinamento, filtro, selezione e posizione di scorrimento. Le modifiche preparate ma non applicate non tornano. Una cartella passata all’app all’avvio (con Apri con o sulla sua icona) viene aperta al suo posto.",
   "settings.lab": "Lab",

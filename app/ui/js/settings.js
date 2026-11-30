@@ -32,6 +32,7 @@ import {
   clampTableFont,
   clampTracklistFont,
   applyCheckboxCol,
+  applyZebraRows,
   applyModeTabsStyle,
   MODE_TABS_STYLE_DEFAULT,
   modeTabsStyle,
@@ -45,6 +46,7 @@ import {
   applyValueFont,
   badgeFont,
   checkboxColEnabled,
+  zebraRowsEnabled,
   tableFontPx,
   langMode,
   mediaGlyphSet,
@@ -439,6 +441,7 @@ async function openSettings() {
   reflectAccentChoice();
   setLanguageChoice(langMode());
   el("set-checkbox-col").checked = checkboxColEnabled();
+  el("set-zebra-rows").checked = zebraRowsEnabled();
   el("set-resume-session").checked = resumeEnabled();
   setModeTabsChoice(modeTabsStyle());
   setValueFontChoice(valueFont());
@@ -608,6 +611,7 @@ async function saveSettings() {
     // round-trip. (Table font size already applies live on input; persisted
     // here too.)
     applyCheckboxCol(el("set-checkbox-col").checked);
+    applyZebraRows(el("set-zebra-rows").checked);
     setResumeEnabled(el("set-resume-session").checked);
     // (Value font, like the theme, is a live control — already applied on click.)
     applyTableFont(parseInt(el("set-table-font").value, 10));
@@ -784,6 +788,7 @@ initGroupResets([
       accentColor() === null &&
       modeTabsStyle() === MODE_TABS_STYLE_DEFAULT &&
       !el("set-checkbox-col").checked &&
+      !el("set-zebra-rows").checked &&
       el("set-resume-session").checked &&
       el("set-check-updates").checked &&
       panelWidthIsDefault(),
@@ -793,6 +798,7 @@ initGroupResets([
       setAccentChoice(null);
       setModeTabsChoice(MODE_TABS_STYLE_DEFAULT);
       el("set-checkbox-col").checked = false;
+      el("set-zebra-rows").checked = false;
       el("set-resume-session").checked = true;
       el("set-check-updates").checked = true;
       resetPanelWidth();

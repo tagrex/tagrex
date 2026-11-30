@@ -163,6 +163,8 @@ import {
   applyValueFont,
   checkboxColEnabled,
   applyCheckboxCol,
+  zebraRowsEnabled,
+  applyZebraRows,
   modeTabsStyle,
   applyModeTabsStyle,
   regexModeEnabled,
@@ -1041,8 +1043,16 @@ function buildViewModel() {
   viewPathIndex = new Map(viewPaths.map((p, i) => [p, i]));
   navPathIndex = new Map(navPaths.map((p, i) => [p, i]));
   itemIndexByPath = new Map();
+  // Zebra rows (#915): every second row of a group, counted from its
+  // heading, so the stripes stay put while the window scrolls.
+  let stripe = 0;
   viewItems.forEach((item, i) => {
-    if (item.kind === "track") itemIndexByPath.set(item.track.path, i);
+    if (item.kind === "group") stripe = 0;
+    if (item.kind === "track") {
+      itemIndexByPath.set(item.track.path, i);
+      item.even = stripe % 2 === 1;
+      stripe += 1;
+    }
   });
   itemHeights = new Array(viewItems.length).fill(null);
   recomputeItemTops();
@@ -1119,6 +1129,7 @@ function buildItemRow(i) {
   const item = viewItems[i];
   if (item.kind === "group") return buildGroupHeader(item.key, item.count);
   const tr = buildTrackRow(item.track, item.groupKey);
+  if (item.even) tr.classList.add("even");
   tr.tabIndex = item.track.path === activeRowPath ? 0 : -1;
   renderedRows.set(item.track.path, tr);
   return tr;
@@ -4454,6 +4465,7 @@ loadColumnWidths();
 renderTableHead();
 applyValueFont(valueFont());
 applyCheckboxCol(checkboxColEnabled());
+applyZebraRows(zebraRowsEnabled());
 applyModeTabsStyle(modeTabsStyle());
 // --panel-inset (#374) is the right padding every mode-panel and TAGGER/
 // ONLINE's own head/scroll use — 14px, matching the topbar's own right

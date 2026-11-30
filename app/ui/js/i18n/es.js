@@ -987,6 +987,8 @@ export const es = {
   "settings.accent.slate": "Pizarra",
   "settings.checkboxCol": "Columna de casillas de selección",
   "settings.checkboxColHint": "Mostrar una columna de casillas en la tabla de archivos. Desactivada por defecto — haz clic en una fila para seleccionarla, Cmd/Mayús-clic para un rango o para alternar.",
+  "settings.zebraRows": "Sombrear filas alternas",
+  "settings.zebraRowsHint": "Franjas en la tabla de archivos y en la lista de pistas de un lanzamiento, para seguir una fila larga en una ventana ancha.",
   "settings.resumeSession": "Reabrir la última carpeta",
   "settings.resumeSessionHint": "Al iniciar, abrir la carpeta que estaba abierta la última vez, en el mismo modo y pestaña, con su orden, filtro, selección y posición de desplazamiento. Los cambios preparados que no se aplicaron no vuelven. Si al iniciar se entrega una carpeta a la app (con Abrir con o sobre su icono), se abre esa.",
   "settings.lab": "Laboratorio",

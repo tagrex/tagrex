@@ -9043,3 +9043,15 @@ body.resizing .col-splitter::after {
 #tracks tbody tr.selected:hover td.editable[contenteditable="true"]:focus {
   background: var(--bg);
 }
+
+/* Zebra rows (#915, Settings › General, off by default): a faint wash on every
+   second row of a group in the file table, on the row itself, so hover,
+   selection and a changed cell still paint over it; in a release card's
+   tracklist mixed into the cells' own opaque fill instead, since the pinned
+   number and length cells must stay opaque. */
+body.zebra-rows #tracks tbody tr.even:not(:hover) {
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+body.zebra-rows .release-tracklist tr.even:not(:hover) td {
+  background: color-mix(in srgb, var(--text) 4%, var(--bg));
+}

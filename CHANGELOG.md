@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- A setting to shade every second row of the file table and of a release
+  card's tracklist (Settings › Display, off by default), for following a long
+  row across a wide window now that the rows have no grid lines. The stripes
+  start again under each folder heading and tracklist section, and stay put
+  while the lists scroll
+  ([#915](https://github.com/tagrex/tagrex/issues/915)).
+
 ### Changed
 
 - The file table and a release card's tracklist no longer draw a grid: no

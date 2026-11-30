@@ -163,6 +163,12 @@ current theme. The green of confirmed states and the red of errors do not change
 select-all checkbox in its header. Off by default, since rows select on click.
 Unlike the two controls above it, this one takes effect on **Save**.
 
+**Shade every second row** — stripes in the file table and in a release card's
+tracklist, for following a long row across a wide window. The rows have no grid
+lines, so this is the aid if you want one. The count starts again under each
+folder heading and each tracklist section, so a group's first row is never
+shaded. Off by default; takes effect on **Save**.
+
 ## AI assistants
 
 Lets an AI assistant read the library that is open in TagRex, over the Model

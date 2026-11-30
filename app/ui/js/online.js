@@ -1075,14 +1075,14 @@ const tracklistState = new WeakMap(); // card element -> { release, rows, checke
 const WINDOW_MARGIN_PX = 1000; // drawn beyond each edge of the view
 const WINDOW_CHUNK = 32; // the window moves this many rows at a time
 
-function trackRowHtml(state, i) {
+function trackRowHtml(state, i, even = false) {
   const { release } = state;
   const t = release.tracks[i];
   // Show the per-track artist only when it differs from the album artist —
   // otherwise it's noise on every row; it truncates before the title.
   const differs = t.artist && t.artist !== release.artist;
   const artistEl = differs ? `<span class="tk-a">${escapeHtml(t.artist)}</span>` : "";
-  return `<tr class="tk-row">
+  return `<tr class="tk-row${even ? " even" : ""}">
     <td class="tk-lead"><span class="tk-lead-inner"><input type="checkbox"${state.checked[i] ? " checked" : ""} data-i="${i}" /><span class="tk-num">${escapeHtml(t.position)}</span></span></td>
     <td class="tk-track"><span class="tk-track-inner"><span class="tk-t" title="${escapeHtml(t.title)}">${escapeHtml(t.title)}</span>${artistEl}</span></td>
     <td class="tk-dur">${durationCell(t, state.pairs.get(i))}</td>
@@ -1225,7 +1225,7 @@ function rowsHtml(state, from, to) {
   let html = "";
   for (let k = from; k < to; k++) {
     const row = state.rows[k];
-    html += row.section !== undefined ? sectionRowHtml(row.section, k) : trackRowHtml(state, row.i);
+    html += row.section !== undefined ? sectionRowHtml(row.section, k) : trackRowHtml(state, row.i, row.even);
   }
   return html;
 }
@@ -1351,11 +1351,18 @@ function renderTracklist(card, release) {
   // checkbox and no duration, and stands in the list of rows to draw on its own.
   const rows = [];
   let lastSection = null;
+  // Zebra rows (#915): every second track under a heading, counted from
+  // it, so the stripes stay put while the window moves.
+  let stripe = 0;
   release.tracks.forEach((t, i) => {
     const section = t.section || null;
-    if (section && section !== lastSection) rows.push({ section });
+    if (section && section !== lastSection) {
+      rows.push({ section });
+      stripe = 0;
+    }
     lastSection = section;
-    rows.push({ i });
+    rows.push({ i, even: stripe % 2 === 1 });
+    stripe += 1;
   });
   tracklistState.set(card, {
     release,

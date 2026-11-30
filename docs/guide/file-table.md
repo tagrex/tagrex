@@ -37,7 +37,9 @@ that acts on it repeats the count in its own heading.
 
 **A checkbox column** can be turned on in **Settings › Display** if you prefer
 ticking to clicking. It is off by default, and it brings a select-all checkbox in
-the table header with it.
+the table header with it. In the same place, **Shade every second row** stripes
+the table (and a release card's tracklist) for anyone who finds a long row easy
+to lose without grid lines.
 
 ### Selecting a whole folder
 

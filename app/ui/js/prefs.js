@@ -65,6 +65,26 @@ function applyCheckboxCol(on) {
   }
 }
 
+// Zebra rows (#915): every second row of the file table and of a release
+// card's tracklist shaded, to follow a long row across a wide window. Off by
+// default, since the rows carry no grid lines either (#913).
+const ZEBRA_ROWS_STORAGE_KEY = "tagrex.zebraRows";
+function zebraRowsEnabled() {
+  try {
+    return localStorage.getItem(ZEBRA_ROWS_STORAGE_KEY) === "1";
+  } catch (e) {
+    return false;
+  }
+}
+function applyZebraRows(on) {
+  document.body.classList.toggle("zebra-rows", on);
+  try {
+    localStorage.setItem(ZEBRA_ROWS_STORAGE_KEY, on ? "1" : "0");
+  } catch (e) {
+    /* localStorage unavailable — preference just won't persist */
+  }
+}
+
 // How the mode switcher in the top bar looks: "pill" (one segmented control,
 // the default) or "classic" (flat tabs with an accent underline). The two have
 // different widths, so a change announces itself and app.js re-runs the
@@ -484,6 +504,8 @@ export {
   applyValueFont,
   checkboxColEnabled,
   applyCheckboxCol,
+  zebraRowsEnabled,
+  applyZebraRows,
   MODE_TABS_STYLE_DEFAULT,
   modeTabsStyle,
   applyModeTabsStyle,
