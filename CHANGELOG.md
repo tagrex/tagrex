@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.13.1] - 2026-11-30
+
+A fix for moving files onto another drive. A rename that also moved files into
+a folder on a different volume, such as a USB stick, failed with "Cross-device
+link"; such a move now copies each file across and removes the original only
+once the copy is complete, and undo brings it back the same way.
+
 ### Changed
 
 - The README's screenshots, demo animation and hero image are shot anew from the current app, in a maximized window at full Retina resolution and in both themes, and a social preview image for the repository is added ([#909](https://github.com/tagrex/tagrex/issues/909)).
