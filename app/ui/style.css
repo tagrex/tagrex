@@ -496,13 +496,13 @@ body.mac-overlay-titlebar .brand {
      screen), so -0.25px rendered exactly like 0 and -0.5px a quarter point
      high. A transform isn't snapped — the outlines are drawn antialiased at
      the fractional offset. The lights' centre is the 40px row's centre, 28pt
-     (trafficLightPosition y 26, #911), and measured on a capture of the app's
-     own window 1.25px puts the middle of the slashes on it too. AppKit draws
-     the lights by the SDK the app was linked against: the release is built on
-     the macos-15 runner and gets the 12pt lights, a local build against a newer
-     SDK gets larger ones placed 4pt higher for the same y. #879 was measured on
-     such a local build and shipped 4pt off; measure on a release build, or on a
-     local one with `vtool -set-build-version macos 11.0 15.5`. The -3px of
+     (trafficLightPosition y 30, #911/#912), and measured on a capture of the
+     app's own window 1.25px puts the middle of the slashes on it too. AppKit
+     draws the lights by the SDK the app was linked against: SDK 26 and later
+     give the current 14pt lights, older ones 12pt lights placed 4pt lower for
+     the same y. The release is built on the macos-26 runner (#912), so a local
+     build shows what users get; #879 shipped 4pt off because the release was
+     still linked against SDK 15. The -3px of
      #379/#381 was tuned for the old text line box and sat the wordmark ~2px
      high. */
   transform: translateY(1.25px);

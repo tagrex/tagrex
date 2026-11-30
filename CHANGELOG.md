@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The macOS app is built against the current macOS SDK, so its window has the
+  same traffic lights and controls as the system's own apps instead of the
+  smaller ones of an older macOS; it still runs on macOS 11 and later
+  ([#912](https://github.com/tagrex/tagrex/issues/912)).
+
 ### Fixed
 
 - On macOS the wordmark and the mode switcher sit on the traffic lights' centre

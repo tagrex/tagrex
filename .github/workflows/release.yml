@@ -30,12 +30,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macos-15, pinned (#508): macos-14 is retired on 2026-11-02, and
-          # macos-latest would move to a new image without a commit saying so.
+          # Pinned by name (#508): macos-latest would move to a new image
+          # without a commit saying so. macos-26 since #912: the SDK comes with
+          # the runner's Xcode, and AppKit draws an app linked against an older
+          # SDK in the older style (smaller traffic lights than every system
+          # app). The deployment target stays macOS 11.
           # One universal app (#509): the Apple Silicon runner builds the Intel
           # half too, so Intel Macs need no runner of their own.
           - name: macos-universal
-            runner: macos-15
+            runner: macos-26
             # `app` too: the in-app updater installs the app bundle itself, as a
             # signed .app.tar.gz (#601).
             bundles: app,dmg
