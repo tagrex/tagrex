@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - The README's screenshots, demo animation and hero image are shot anew from the current app, in a maximized window at full Retina resolution and in both themes, and a social preview image for the repository is added ([#909](https://github.com/tagrex/tagrex/issues/909)).
 
+### Fixed
+
+- Moving files into a folder on another volume, such as a USB drive, no longer fails with "Cross-device link": the file is copied there under a temporary name, keeps its modification time, and the original is removed only once the copy is in place. Undo moves it back the same way ([#910](https://github.com/tagrex/tagrex/issues/910)).
+
 ## [1.13.0] - 2026-11-29
 
 Linux gets a self-contained AppImage, contributed by @sabinich, which updates

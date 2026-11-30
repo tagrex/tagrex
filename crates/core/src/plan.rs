@@ -1281,8 +1281,67 @@ fn transfer(from: &Path, to: &Path, copy: bool) -> Result<(), PlanError> {
     if copy {
         std::fs::copy(from, to).map(|_| ()).map_err(PlanError::Io)
     } else {
-        std::fs::rename(from, to).map_err(PlanError::Io)
+        move_file(from, to)
     }
+}
+
+/// Move one file: a rename, or where `to` is on another volume, which a rename
+/// cannot reach, a copy followed by removing the original (#910).
+fn move_file(from: &Path, to: &Path) -> Result<(), PlanError> {
+    match std::fs::rename(from, to) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::CrossesDevices => {
+            move_across_volumes(from, to).map_err(PlanError::Io)
+        }
+        Err(error) => Err(PlanError::Io(error)),
+    }
+}
+
+/// The copy-then-remove half of [`move_file`]. The copy is written under a
+/// temporary name next to `to` and renamed into place only once complete, so an
+/// interruption never leaves a half-written file under the real name. It keeps
+/// the original's modification time, as a rename would. The original is removed
+/// last; where that fails, the copy is taken away again, so the file is in one
+/// place, not two.
+fn move_across_volumes(from: &Path, to: &Path) -> std::io::Result<()> {
+    let name = to
+        .file_name()
+        .ok_or_else(|| std::io::Error::other("move target has no file name"))?;
+    let mut part_name = std::ffi::OsString::from(".");
+    part_name.push(name);
+    part_name.push(format!(".{}.tagrex-part", std::process::id()));
+    let part = to.with_file_name(part_name);
+    if std::fs::symlink_metadata(&part).is_ok() {
+        return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists));
+    }
+    let copied = (|| {
+        std::fs::copy(from, &part)?;
+        let source = std::fs::metadata(from)?;
+        let mut times = std::fs::FileTimes::new().set_modified(source.modified()?);
+        if let Ok(accessed) = source.accessed() {
+            times = times.set_accessed(accessed);
+        }
+        // A read-only original gives a read-only copy, which cannot be opened
+        // for writing; the times can still be set through a read handle where
+        // the platform allows, and a copy without them is still the file.
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&part)
+            .or_else(|_| std::fs::File::open(&part))?;
+        let _ = file.set_times(times);
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&part, to)
+    })();
+    if let Err(error) = copied {
+        let _ = std::fs::remove_file(&part);
+        return Err(error);
+    }
+    if let Err(error) = std::fs::remove_file(from) {
+        let _ = std::fs::remove_file(to);
+        return Err(error);
+    }
+    Ok(())
 }
 
 /// Reverse one [`transfer`]: a move goes back, a copy is removed.
@@ -1296,7 +1355,7 @@ fn untransfer(target: &Path, original: &Path, copy: bool) -> Result<(), PlanErro
             Err(error) => Err(PlanError::Io(error)),
         }
     } else {
-        std::fs::rename(target, original).map_err(PlanError::Io)
+        move_file(target, original)
     }
 }
 
@@ -1772,6 +1831,57 @@ mod tests {
         let error = written.roll_back_after(&plan, &[], PlanError::Io(std::io::Error::other("x")));
 
         assert!(matches!(error, PlanError::Io(_)));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A move to another volume copies the file under its final name, keeps its
+    /// modification time, removes the original and leaves no temporary file
+    /// behind (#910).
+    #[test]
+    fn a_move_across_volumes_copies_then_removes_the_original() {
+        let dir = temp_dir("across-volumes");
+        let from = dir.join("track.mp3");
+        let into = dir.join("Tagged");
+        std::fs::create_dir_all(&into).unwrap();
+        let to = into.join("Artist - Title.mp3");
+        std::fs::write(&from, b"audio bytes").unwrap();
+        let modified = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        std::fs::File::options()
+            .write(true)
+            .open(&from)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+
+        move_across_volumes(&from, &to).unwrap();
+
+        assert!(!from.exists());
+        assert_eq!(std::fs::read(&to).unwrap(), b"audio bytes");
+        assert_eq!(
+            std::fs::metadata(&to).unwrap().modified().unwrap(),
+            modified
+        );
+        let left: Vec<_> = std::fs::read_dir(&into)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(left, vec![std::ffi::OsString::from("Artist - Title.mp3")]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A copy that cannot be made leaves the original where it was and nothing
+    /// at the target (#910).
+    #[test]
+    fn a_failed_move_across_volumes_keeps_the_original() {
+        let dir = temp_dir("across-volumes-failed");
+        let from = dir.join("track.mp3");
+        std::fs::write(&from, b"audio bytes").unwrap();
+        let to = dir.join("missing-folder").join("track.mp3");
+
+        assert!(move_across_volumes(&from, &to).is_err());
+
+        assert_eq!(std::fs::read(&from).unwrap(), b"audio bytes");
+        assert!(!to.exists());
         std::fs::remove_dir_all(&dir).ok();
     }
 
