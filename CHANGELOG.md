@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.14.1] - 2026-11-30
+
+A small polish of the top bar: the wordmark is larger, so it sits with the
+mode switcher instead of under it, and stays centred on the macOS traffic
+lights.
+
 ### Changed
 
 - The wordmark in the top bar is larger, sized to sit with the mode switcher
