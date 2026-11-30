@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-11-30
+
+A tidier window. The file table and the release cards drop their grid lines,
+with stripes on every second row as a setting for anyone who wants them, and a
+cell being edited on a selected row now stands out. On macOS the app is built
+against the current SDK, so its window has the same traffic lights as the
+system's own apps, with the logo and the mode switcher centred on them.
+
 ### Added
 
 - A setting to shade every second row of the file table and of a release
