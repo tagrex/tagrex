@@ -9008,3 +9008,30 @@ body.resizing .col-splitter::after {
   border-radius: var(--radius-lg);
   background: var(--bg);
 }
+
+/* ---- No grid lines (#913) ----
+   The file table and a release card's tracklist draw no rules between rows or
+   columns, and the card none between its head and its actions: hover and
+   selection tell the rows apart, and the rules cut a selection band into
+   strips. The header rows keep theirs. The tracklist keeps its borders as
+   transparent colours, so every row keeps the height its windowed rendering
+   counts on. The file table collapses its borders, and there a cell's fill
+   stops short of the border, so a transparent rule showed as a dark stripe
+   between selected rows: the rule goes and its pixel moves into the padding. */
+#tracks tbody td {
+  border-bottom: 0;
+  padding-bottom: 3px;
+}
+.release-tracklist {
+  border-top-color: transparent;
+}
+.release-tracklist tbody tr:not(:first-child) td,
+.release-tracklist tbody td {
+  border-top-color: transparent;
+  border-bottom-color: transparent;
+}
+.release-tracklist td.tk-lead,
+.release-tracklist td.tk-dur,
+.tk-head th.tk-lead {
+  box-shadow: none;
+}

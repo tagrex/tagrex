@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The file table and a release card's tracklist no longer draw a grid: no
+  rules between the rows, around the track column or between the card's head
+  and its buttons. Hover and selection tell the rows apart, and a selection of
+  many rows reads as one band instead of strips
+  ([#913](https://github.com/tagrex/tagrex/issues/913)).
 - The macOS app is built against the current macOS SDK, so its window has the
   same traffic lights and controls as the system's own apps instead of the
   smaller ones of an older macOS; it still runs on macOS 11 and later
