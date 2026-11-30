@@ -9035,3 +9035,11 @@ body.resizing .col-splitter::after {
 .tk-head th.tk-lead {
   box-shadow: none;
 }
+
+/* A cell being edited keeps the table's own fill on a selected or hovered row
+   too, so the field being typed into stands out from the band around it
+   (#914): the selected-row fill outranked `td.editable:focus`. */
+#tracks tbody tr td.editable[contenteditable="true"]:focus,
+#tracks tbody tr.selected:hover td.editable[contenteditable="true"]:focus {
+  background: var(--bg);
+}

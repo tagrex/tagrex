@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A cell being edited on a selected row of the file table takes the table's
+  own dark fill with its focus ring, instead of staying in the row's green
+  band where it was hard to tell which cell was taking the typing
+  ([#914](https://github.com/tagrex/tagrex/issues/914)).
 - On macOS the wordmark and the mode switcher sit on the traffic lights' centre
   line again, with as much room above the switcher as below it; they had been
   about 4pt above the lights
