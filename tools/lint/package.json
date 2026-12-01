@@ -7,7 +7,7 @@
     "lint": "node check.js"
   },
   "devDependencies": {
-    "eslint": "10.14.0",
+    "eslint": "10.16.0",
     "globals": "17.14.0"
   }
 }
