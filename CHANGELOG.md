@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   can be kept while the rest goes back. A batch applied before this update is
   undone as before
   ([#922](https://github.com/tagrex/tagrex/issues/922)).
+- The report of what an undo kept as it found it stays on screen until it is
+  closed, instead of closing the moment it opened
+  ([#923](https://github.com/tagrex/tagrex/issues/923)).
 
 ## [1.14.1] - 2026-11-30
 

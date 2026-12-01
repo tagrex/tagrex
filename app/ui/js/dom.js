@@ -17,8 +17,10 @@ export function toast(message, isError) {
 export function report(title, parts) {
   showToast(String(title), parts.filter(Boolean), false);
   // A report shown with a plan staged is about that plan (#562): it closes
-  // when the plan is applied or discarded.
-  reportBound = barShown();
+  // when the plan is applied or discarded. Staged means the table's diff
+  // state, not the bar being up: the bar also carries the activity card, and
+  // an undo's report taken for a plan's was closed as soon as it opened (#923).
+  reportBound = document.body.classList.contains("diffing");
 }
 
 // Whether the toast on screen is a report tied to the staged plan.
