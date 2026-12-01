@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - The report of what an undo kept as it found it stays on screen until it is
   closed, instead of closing the moment it opened
   ([#923](https://github.com/tagrex/tagrex/issues/923)).
+- The cover well in EDITOR no longer shows "Use folder image" twice right
+  after an apply or an undo
+  ([#924](https://github.com/tagrex/tagrex/issues/924)).
 
 ## [1.14.1] - 2026-11-30
 

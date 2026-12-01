@@ -220,7 +220,15 @@ async function previewClearTags() {
 // ---- cover well (#editor design pass) ----
 // A thumbnail + state + actions that replaces the two bare Embed/Export buttons.
 // Reflects the selection's cover state: none / one shared / mixed.
+//
+// Refreshes are numbered (#924): an apply starts two in a row, and one that
+// finishes after a newer one has started must draw nothing, or both add their
+// folder-image button to the newer drawing and an older read paints over a
+// newer one.
+let wellRefresh = 0;
 async function refreshCoverWell() {
+  const mine = ++wellRefresh;
+  const latest = () => mine === wellRefresh;
   const paths = selectedPaths();
   if (paths.length === 0) {
     coverWell.className = "cover-well empty";
@@ -233,11 +241,12 @@ async function refreshCoverWell() {
   }
   try {
     const summary = await invoke("read_cover_summary", { paths });
+    if (!latest()) return;
     renderCoverWell(summary);
     // Any cover shown in the well opens at full size (#811).
     coverWell.querySelectorAll("img.cover-thumb").forEach(makeViewable);
     renderCoverSet(summary);
-    await showExternalCoverAction(paths);
+    await showExternalCoverAction(paths, latest);
   } catch (e) {
     toast(String(e), true);
   }
@@ -246,14 +255,14 @@ async function refreshCoverWell() {
 // An image in the tracks' folders (cover.jpg, folder.jpg, one named like the
 // track or the album), when there is one, offered as a one-click embed under
 // the well (#41). Each track gets the image from its own folder (#824).
-async function showExternalCoverAction(paths) {
+async function showExternalCoverAction(paths, latest) {
   let found;
   try {
     found = await invoke("has_folder_cover", { paths });
   } catch (e) {
     return; // best-effort; the well already rendered
   }
-  if (!found) return;
+  if (!found || !latest()) return;
   // Join the action row so it flows with Replace…/Remove/Export as an equal
   // button (#134), not a full-width slab. Falls back to the body in the no-cover
   // state, which has no action row.
