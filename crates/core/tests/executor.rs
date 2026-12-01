@@ -1966,3 +1966,134 @@ fn a_write_of_another_field_keeps_one_value_that_holds_the_separator() {
     assert_eq!(vorbis_values(&track, "GENRE"), ["House; Techno"]);
     assert_eq!(vorbis_values(&track, "ARTIST"), ["A", "B"]);
 }
+
+fn png(byte: u8) -> tagrex_core::model::CoverArt {
+    tagrex_core::model::CoverArt {
+        mime: "image/png".to_string(),
+        data: vec![0x89, 0x50, 0x4e, 0x47, byte],
+        ..tagrex_core::model::CoverArt::default()
+    }
+}
+
+/// #922: images changed after a batch are held to the same rule as fields. Asked
+/// first, the undo is refused; kept, they stay as found while the rest goes
+/// back; overwritten, the old set returns. The journal is reopened in between,
+/// so the fingerprint is what was saved, not what stayed in memory.
+#[test]
+fn images_changed_after_a_batch_are_kept_or_refused_like_fields() {
+    use tagrex_core::journal::SqliteJournal;
+    use tagrex_core::plan::CoverChange;
+
+    for mode in [UndoMode::Strict, UndoMode::KeepChanged, UndoMode::Overwrite] {
+        let dir = TempDir::new(&format!("later-cover-{mode:?}"));
+        let track = dir.flac("track.flac");
+        let database = dir.path().join("journal.sqlite");
+        let mut plan = set_artist(&track, None, Some("Applied"));
+        plan.changes[0].cover_change = Some(CoverChange {
+            old: Vec::new(),
+            new: vec![png(1)],
+        });
+        let batch_id = Executor::apply(
+            &plan,
+            &mut SqliteJournal::open(&database).unwrap(),
+            &roots(dir.path()),
+        )
+        .unwrap()
+        .id;
+
+        // Another program puts a different image in afterwards.
+        TagEngine::write_covers(&track, &[png(2)]).unwrap();
+        let mut journal = SqliteJournal::open(&database).unwrap();
+        let before_refusal = std::fs::read(&track).unwrap();
+        assert!(matches!(
+            Executor::undo(&mut journal, batch_id, &roots(dir.path())),
+            Err(PlanError::ChangedSinceApplied(path)) if path == track
+        ));
+        assert_eq!(std::fs::read(&track).unwrap(), before_refusal, "{mode:?}");
+        if mode == UndoMode::Strict {
+            continue;
+        }
+
+        let report = Executor::undo_with_mode(
+            &mut journal,
+            batch_id,
+            &roots(dir.path()),
+            mode,
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(
+            TagEngine::read(&track).unwrap().tags.get(&TagField::Artist),
+            None,
+            "{mode:?}: artist undone"
+        );
+        assert!(journal.batches().unwrap().is_empty(), "{mode:?}");
+        let covers = TagEngine::read_covers(&track).unwrap();
+        if mode == UndoMode::KeepChanged {
+            assert_eq!(covers, vec![png(2)]);
+            assert_eq!(report.kept_covers, vec![track.clone()]);
+            assert!(report.kept.is_empty());
+        } else {
+            assert!(covers.is_empty(), "overwritten: {covers:?}");
+            assert!(report.kept_covers.is_empty());
+        }
+    }
+}
+
+/// #922: the check compares what the file reads as with what it read as right
+/// after the batch, never with the set the plan asked for. Two identical
+/// pictures written to an MP3 read back as one, and an untouched file must
+/// still undo without a question.
+#[test]
+fn images_that_read_back_differently_from_the_plan_still_undo() {
+    use tagrex_core::plan::CoverChange;
+
+    let dir = TempDir::new("cover-read-back");
+    let track = dir.path().join("track.mp3");
+    let mut audio = Vec::new();
+    for _ in 0..20 {
+        let mut frame = vec![0u8; 417];
+        frame[..4].copy_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
+        audio.extend_from_slice(&frame);
+    }
+    std::fs::write(&track, audio).unwrap();
+    let mut journal = VecJournal::new();
+    let plan = ChangePlan {
+        description: "two identical images".to_string(),
+        changes: vec![FileChange {
+            path: track.clone(),
+            cover_change: Some(CoverChange {
+                old: Vec::new(),
+                new: vec![png(3), png(3)],
+            }),
+            ..FileChange::default()
+        }],
+        ..ChangePlan::default()
+    };
+    let batch = Executor::apply(&plan, &mut journal, &roots(dir.path())).unwrap();
+    Executor::undo(&mut journal, batch.id, &roots(dir.path())).unwrap();
+    assert!(TagEngine::read_covers(&track).unwrap().is_empty());
+}
+
+/// #922: undoing a batch that stopped part-way, so the images already read as
+/// their old set, is not taken for a later change.
+#[test]
+fn images_already_back_to_their_old_set_are_no_later_change() {
+    use tagrex_core::plan::CoverChange;
+
+    let dir = TempDir::new("cover-already-old");
+    let track = dir.flac("track.flac");
+    let mut journal = VecJournal::new();
+    let mut plan = set_artist(&track, None, Some("Applied"));
+    plan.changes[0].cover_change = Some(CoverChange {
+        old: Vec::new(),
+        new: vec![png(4)],
+    });
+    let batch = Executor::apply(&plan, &mut journal, &roots(dir.path())).unwrap();
+    TagEngine::write_covers(&track, &[]).unwrap();
+    Executor::undo(&mut journal, batch.id, &roots(dir.path())).unwrap();
+    assert_eq!(
+        TagEngine::read(&track).unwrap().tags.get(&TagField::Artist),
+        None
+    );
+}

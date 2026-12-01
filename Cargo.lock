@@ -4727,6 +4727,7 @@ dependencies = [
  "regex",
  "rusqlite",
  "same-file",
+ "sha2",
  "thiserror 2.0.21",
  "walkdir",
 ]

@@ -16,8 +16,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
 use crate::journal::{
-    AppliedBatch, AppliedValue, BatchId, CopyStamp, FileRevision, JournalError, StoredItems,
-    UndoJournal,
+    AppliedBatch, AppliedCovers, AppliedValue, BatchId, CopyStamp, FileRevision, JournalError,
+    StoredItems, UndoJournal,
 };
 use crate::model::{
     is_storable_custom_name_at, CoverArt, Id3v2Revision, TagBlockContent, TagBlockKind, TagEngine,
@@ -335,6 +335,7 @@ impl Executor {
             allowed_roots: roots.clone(),
             copy_stamps: Vec::new(),
             applied_values: Vec::new(),
+            applied_covers: Vec::new(),
             interrupted: true,
             id3v2_revisions: id3v2_revisions(plan),
             stored_items: stored_items(plan),
@@ -355,6 +356,7 @@ impl Executor {
                 } else {
                     batch.created_dirs.clone_from(&written.created_dirs);
                     batch.applied_values = applied_values(plan);
+                    batch.applied_covers = applied_covers(plan);
                     batch.copy_stamps = copy_stamps(plan);
                     let _ = journal.retain_interrupted(batch.id, &batch);
                 }
@@ -365,6 +367,7 @@ impl Executor {
         batch.removed_dirs = removed_dirs;
         batch.copy_stamps = copy_stamps(plan);
         batch.applied_values = applied_values(plan);
+        batch.applied_covers = applied_covers(plan);
         batch.interrupted = false;
         if let Err(error) = journal.finish(batch.id, &batch) {
             written.created_dirs.clone_from(&batch.created_dirs);
@@ -374,6 +377,7 @@ impl Executor {
             } else {
                 batch.interrupted = true;
                 batch.applied_values = applied_values(plan);
+                batch.applied_covers = applied_covers(plan);
                 batch.copy_stamps = copy_stamps(plan);
                 let _ = journal.retain_interrupted(batch.id, &batch);
             }
@@ -439,6 +443,7 @@ impl Executor {
             allowed_roots: roots.to_vec(),
             copy_stamps: Vec::new(),
             applied_values: Vec::new(),
+            applied_covers: Vec::new(),
             interrupted: true,
             id3v2_revisions: Vec::new(),
             stored_items: Vec::new(),
@@ -679,18 +684,25 @@ impl Executor {
         let changed = changed_since_applied(&batch)?;
         match mode {
             UndoMode::Strict => {
-                if let Some((_, first)) = changed.first() {
-                    return Err(PlanError::ChangedSinceApplied(first.path.clone()));
+                let first = changed.fields.first().map(|(_, kept)| &kept.path);
+                if let Some(path) = first.or(changed.covers.first().map(|(_, path)| path)) {
+                    return Err(PlanError::ChangedSinceApplied(path.clone()));
                 }
             }
             UndoMode::KeepChanged => {
                 // Named where the file is once undone: a rename goes back first.
                 report.kept = changed
+                    .fields
                     .iter()
                     .map(|(index, kept)| KeptField {
                         path: batch.plan.changes[*index].path.clone(),
                         field: kept.field.clone(),
                     })
+                    .collect();
+                report.kept_covers = changed
+                    .covers
+                    .iter()
+                    .map(|(index, _)| batch.plan.changes[*index].path.clone())
                     .collect();
             }
             UndoMode::Overwrite => {}
@@ -729,10 +741,15 @@ impl Executor {
             // stripped is the one the app reads from: put it back first and the
             // restoring writes land on the same block they were taken from.
             write_blocks(&change.path, change, Direction::Undo)?;
-            let restorable = without_kept_fields(change, index, &changed, mode);
+            let restorable = without_kept_fields(change, index, &changed.fields, mode);
             write_tag_changes(&change.path, &restorable, Direction::Undo)?;
             restore_stored_items(&change.path, &restorable, &batch.stored_items)?;
-            apply_cover_change(&change.path, change, Direction::Undo)?;
+            // Images changed since are kept like fields (#922).
+            let keep_covers =
+                mode == UndoMode::KeepChanged && changed.covers.iter().any(|(at, _)| *at == index);
+            if !keep_covers {
+                apply_cover_change(&change.path, change, Direction::Undo)?;
+            }
             restore_revision(&change.path, &batch.id3v2_revisions)?;
             steps.done();
         }
@@ -770,6 +787,9 @@ pub enum UndoMode {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UndoReport {
     pub kept: Vec<KeptField>,
+    /// Files whose images an undo kept as it found them (#922), where the file
+    /// is once undone.
+    pub kept_covers: Vec<PathBuf>,
 }
 
 /// One field an undo kept: where the file was when the undo looked, and which
@@ -1215,30 +1235,103 @@ fn applied_values(plan: &ChangePlan) -> Vec<AppliedValue> {
     values
 }
 
+/// The images each file of `plan` holds once it is written (#922), for the
+/// changes that set them. A file that cannot be read gets none, and is undone
+/// unchecked.
+fn applied_covers(plan: &ChangePlan) -> Vec<AppliedCovers> {
+    let mut covers = Vec::new();
+    for change in &plan.changes {
+        if change.copy || change.cover_change.is_none() {
+            continue;
+        }
+        let path = effective_rename(change).unwrap_or(&change.path);
+        let Ok(current) = TagEngine::read_covers(path) else {
+            continue;
+        };
+        covers.push(AppliedCovers {
+            path: path.to_path_buf(),
+            digest: covers_digest(&current),
+        });
+    }
+    covers
+}
+
+/// A fingerprint of a set of images in order (#922): kind, type, description
+/// and bytes of each, every part prefixed with its length so no two sets share
+/// one. Stable across builds, since it is kept in the journal.
+fn covers_digest(covers: &[CoverArt]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    let mut part = |bytes: &[u8]| {
+        hasher.update((bytes.len() as u64).to_le_bytes());
+        hasher.update(bytes);
+    };
+    for cover in covers {
+        part(cover.kind.to_storage_key().as_bytes());
+        part(cover.mime.as_bytes());
+        part(cover.description.as_bytes());
+        part(&cover.data);
+    }
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// What of a batch no longer reads as the batch left it: fields with the index
+/// of their change (#658), and the index and current path of each file whose
+/// images changed (#922).
+#[derive(Default)]
+struct Changed {
+    fields: Vec<(usize, KeptField)>,
+    covers: Vec<(usize, PathBuf)>,
+}
+
 /// Every field of `batch` that no longer reads as the batch left it (#658),
 /// with the index of its change in the plan: a field must still read as the
 /// batch wrote it, or as its `old` value already, where an earlier undo stopped
-/// part-way (#604). Read for every file before any is touched, so a refusal
-/// built on it writes nothing.
-fn changed_since_applied(batch: &AppliedBatch) -> Result<Vec<(usize, KeptField)>, PlanError> {
-    let mut changed = Vec::new();
+/// part-way (#604). The images a change set are held to the same rule (#922).
+/// Read for every file before any is touched, so a refusal built on it writes
+/// nothing.
+fn changed_since_applied(batch: &AppliedBatch) -> Result<Changed, PlanError> {
+    let mut changed = Changed::default();
     let mut recorded: HashMap<&Path, Vec<&AppliedValue>> = HashMap::new();
     for applied in &batch.applied_values {
         recorded.entry(&applied.path).or_default().push(applied);
     }
+    let recorded_covers: HashMap<&Path, &str> = batch
+        .applied_covers
+        .iter()
+        .map(|applied| (applied.path.as_path(), applied.digest.as_str()))
+        .collect();
     for (index, change) in batch.plan.changes.iter().enumerate() {
         if change.copy {
             continue;
         }
         let path = effective_rename(change).unwrap_or(&change.path);
-        let Some(values) = recorded.get(path) else {
+        let values = recorded.get(path);
+        let covers = change
+            .cover_change
+            .as_ref()
+            .zip(recorded_covers.get(path).copied());
+        if values.is_none() && covers.is_none() {
             continue;
-        };
+        }
         // Where the file is now: back at its own path when an earlier undo
         // already moved it there.
         let now_at = match effective_rename(change) {
             Some(target) if is_untransferred(target, &change.path, false) => &change.path,
             _ => path,
+        };
+        if let Some((cover_change, digest)) = covers {
+            let now = TagEngine::read_covers(now_at)?;
+            if covers_digest(&now) != digest && now != cover_change.old {
+                changed.covers.push((index, now_at.to_path_buf()));
+            }
+        }
+        let Some(values) = values else {
+            continue;
         };
         let current = TagEngine::read(now_at)?;
         for applied in values {
@@ -1249,7 +1342,7 @@ fn changed_since_applied(batch: &AppliedBatch) -> Result<Vec<(usize, KeptField)>
                 .find(|field_change| field_change.field == applied.field)
                 .and_then(|field_change| field_change.old.as_ref());
             if now != applied.value.as_ref() && now != old {
-                changed.push((
+                changed.fields.push((
                     index,
                     KeptField {
                         path: now_at.to_path_buf(),

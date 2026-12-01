@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Undo no longer writes the old images over ones changed after the batch:
+  like a field edited since, a changed image makes the undo ask first, and it
+  can be kept while the rest goes back. A batch applied before this update is
+  undone as before
+  ([#922](https://github.com/tagrex/tagrex/issues/922)).
+
 ## [1.14.1] - 2026-11-30
 
 A small polish of the top bar: the wordmark is larger, so it sits with the

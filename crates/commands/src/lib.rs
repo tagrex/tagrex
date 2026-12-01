@@ -1659,6 +1659,11 @@ impl From<&UndoReport> for UndoReportDto {
                     path: kept.path.to_string_lossy().into_owned(),
                     field: kept.field.to_storage_key(),
                 })
+                // A file's images kept as found (#922) read as its cover.
+                .chain(report.kept_covers.iter().map(|path| KeptFieldDto {
+                    path: path.to_string_lossy().into_owned(),
+                    field: "cover".to_string(),
+                }))
                 .collect(),
         }
     }
@@ -6113,7 +6118,9 @@ impl App {
         // batch found them nor as it left them: there is nothing exact to redo,
         // and what was stacked before it no longer follows on.
         match plan {
-            Some(plan) if report.kept.is_empty() => self.redo_plans.push(plan),
+            Some(plan) if report.kept.is_empty() && report.kept_covers.is_empty() => {
+                self.redo_plans.push(plan)
+            }
             _ => self.redo_plans.clear(),
         }
         Ok(UndoReportDto::from(&report))
@@ -8398,6 +8405,7 @@ mod tests {
             allowed_roots: Vec::new(),
             copy_stamps: Vec::new(),
             applied_values: Vec::new(),
+            applied_covers: Vec::new(),
             interrupted: false,
             id3v2_revisions: Vec::new(),
             stored_items: Vec::new(),
@@ -15789,6 +15797,29 @@ mod tests {
                     .to_string_lossy()
                     .as_ref()
             )
+        );
+    }
+
+    /// A file's images an undo kept as found (#922) reach the report as its
+    /// cover, beside the fields it kept.
+    #[test]
+    fn kept_images_are_reported_as_the_cover() {
+        let report = UndoReport {
+            kept: vec![tagrex_core::plan::KeptField {
+                path: PathBuf::from("/music/a.flac"),
+                field: TagField::Genre,
+            }],
+            kept_covers: vec![PathBuf::from("/music/b.flac")],
+        };
+        let dto = UndoReportDto::from(&report);
+        let kept: Vec<_> = dto
+            .kept
+            .iter()
+            .map(|kept| (kept.path.as_str(), kept.field.as_str()))
+            .collect();
+        assert_eq!(
+            kept,
+            [("/music/a.flac", "genre"), ("/music/b.flac", "cover")]
         );
     }
 

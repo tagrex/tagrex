@@ -33,6 +33,9 @@ httpdate = "1.0.3"
 # Drop it once a release handles it.
 lofty = "0.25.5"
 regex = "1.13.1"
+# Fingerprints the images a batch left in a file (#922), so undo can tell a
+# later change to them. Already in the tree via the player.
+sha2 = "0.10.9"
 # Reads an oversized PNG cover row by row, so shrinking it never holds the full
 # decoded image (#622). Already in the tree via image.
 png = "0.18.1"

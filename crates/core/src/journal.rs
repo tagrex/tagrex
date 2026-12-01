@@ -73,6 +73,11 @@ pub struct AppliedBatch {
     /// old values over somebody's later edit. Empty for a batch recorded before
     /// this existed; it is undone without the check, as it always was.
     pub applied_values: Vec<AppliedValue>,
+    /// The images each file it changed them in held once the batch was written
+    /// (#922), as a fingerprint. Undo refuses a file whose images have changed
+    /// since, as it does for fields. Empty for a batch recorded before this
+    /// existed; its images are put back without the check, as they always were.
+    pub applied_covers: Vec<AppliedCovers>,
     /// Recorded before its first write and never finished (#659): the process
     /// stopped part-way through the apply. Undoing it puts back what it reached.
     pub interrupted: bool,
@@ -112,6 +117,16 @@ pub struct AppliedValue {
     pub field: TagField,
     /// `None` when the field read as absent.
     pub value: Option<String>,
+}
+
+/// The images of one file as a batch left them (#922): a fingerprint of the
+/// set as read back, in order, so it compares like for like with a later read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppliedCovers {
+    /// Where the file was once the batch was written: its rename target if the
+    /// batch moved it.
+    pub path: PathBuf,
+    pub digest: String,
 }
 
 /// A file's size and modification time (#604): enough to tell the copy a batch
@@ -514,6 +529,12 @@ impl SqliteJournal {
                  field    TEXT NOT NULL,
                  value    TEXT
              );
+             CREATE TABLE IF NOT EXISTS applied_covers (
+                 id       INTEGER PRIMARY KEY AUTOINCREMENT,
+                 batch_id INTEGER NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
+                 path     TEXT NOT NULL,
+                 digest   TEXT NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS id3v2_revisions (
                  id       INTEGER PRIMARY KEY AUTOINCREMENT,
                  batch_id INTEGER NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
@@ -588,6 +609,7 @@ impl SqliteJournal {
              CREATE INDEX IF NOT EXISTS idx_allowed_roots_batch ON allowed_roots(batch_id);
              CREATE INDEX IF NOT EXISTS idx_copy_stamps_batch ON copy_stamps(batch_id);
              CREATE INDEX IF NOT EXISTS idx_applied_values_batch ON applied_values(batch_id);
+             CREATE INDEX IF NOT EXISTS idx_applied_covers_batch ON applied_covers(batch_id);
              CREATE INDEX IF NOT EXISTS idx_id3v2_revisions_batch ON id3v2_revisions(batch_id);
              CREATE INDEX IF NOT EXISTS idx_stored_items_batch ON stored_items(batch_id);
              CREATE INDEX IF NOT EXISTS idx_folder_renames_batch ON folder_renames(batch_id);",
@@ -861,6 +883,7 @@ impl UndoJournal for SqliteJournal {
             "allowed_roots",
             "copy_stamps",
             "applied_values",
+            "applied_covers",
         ] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE batch_id = ?1"),
@@ -885,7 +908,8 @@ impl UndoJournal for SqliteJournal {
 }
 
 /// The rows only the end of a batch's write knows (#659): the folders it
-/// created and removed, its copy stamps (#604) and the values it left (#658).
+/// created and removed, its copy stamps (#604), the values it left (#658) and
+/// the images it left (#922).
 fn insert_outcome(
     tx: &rusqlite::Transaction<'_>,
     batch_id: i64,
@@ -932,6 +956,12 @@ fn insert_outcome(
                 applied.field.to_storage_key(),
                 applied.value,
             ],
+        )?;
+    }
+    for applied in &batch.applied_covers {
+        tx.execute(
+            "INSERT INTO applied_covers (batch_id, path, digest) VALUES (?1, ?2, ?3)",
+            rusqlite::params![batch_id, applied.path.to_string_lossy(), applied.digest],
         )?;
     }
     Ok(())
@@ -1029,6 +1059,7 @@ impl SqliteJournal {
             allowed_roots: self.load_paths("allowed_roots", id)?,
             copy_stamps: self.load_copy_stamps(id)?,
             applied_values: self.load_applied_values(id)?,
+            applied_covers: self.load_applied_covers(id)?,
             id3v2_revisions: self.load_id3v2_revisions(id)?,
             stored_items: self.load_stored_items(id)?,
             // Set by the caller, which read the batch row.
@@ -1079,6 +1110,19 @@ impl SqliteJournal {
                 path: PathBuf::from(row.get::<_, String>(0)?),
                 field: TagField::from_storage_key(&row.get::<_, String>(1)?),
                 value: row.get::<_, Option<String>>(2)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    fn load_applied_covers(&self, batch_id: i64) -> Result<Vec<AppliedCovers>, JournalError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT path, digest FROM applied_covers WHERE batch_id = ?1 ORDER BY id")?;
+        let rows = stmt.query_map(rusqlite::params![batch_id], |row| {
+            Ok(AppliedCovers {
+                path: PathBuf::from(row.get::<_, String>(0)?),
+                digest: row.get::<_, String>(1)?,
             })
         })?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
