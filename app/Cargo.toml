@@ -69,7 +69,7 @@ trash = { version = "5.3.0", default-features = false, features = [
 # these are tokio features rather than another crate; the secrets are random
 # bytes kept only as their SHA-256.
 tokio = { version = "1.53", features = ["net", "io-util", "time", "sync"] }
-getrandom = "0.3.4"
+getrandom = "0.4.3"
 sha2 = "0.10.9"
 
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]

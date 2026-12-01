@@ -4663,7 +4663,7 @@ name = "tagrex"
 version = "1.14.1"
 dependencies = [
  "block2",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "libc",
  "objc2",
  "objc2-app-kit",
