@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Updated `eslint`, which the interface lint check runs on, to 10.16.0
+  ([#918](https://github.com/tagrex/tagrex/pull/918)).
+- Updated `regex` to 1.13.2, `walkdir` to 2.5.1, `trash` to 5.4.0, `anyhow` to
+  1.0.105, `ureq` to 3.5.2 and `tokio` to 1.54.1, minor and patch releases
+  ([#919](https://github.com/tagrex/tagrex/pull/919)).
+- Updated `sha2` to 0.11.1. The hashes are the same as before, so stored ones
+  stay valid; the framework still uses 0.10, so both are built for now
+  ([#920](https://github.com/tagrex/tagrex/pull/920)).
+- Updated `getrandom` to 0.4.3, the version the rest of the dependency tree
+  already brings in ([#921](https://github.com/tagrex/tagrex/pull/921)).
+
 ### Fixed
 
 - Undo no longer writes the old images over ones changed after the batch:
