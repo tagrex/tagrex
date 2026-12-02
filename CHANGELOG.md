@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.14.2] - 2026-12-02
+
+A fix release for undo: undoing a batch no longer writes the old images over
+covers changed after it, but asks first, as it already did for fields. It also
+brings two small cover and undo display fixes and routine dependency updates.
+
 ### Changed
 
 - Updated `eslint`, which the interface lint check runs on, to 10.16.0
