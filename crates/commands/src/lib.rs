@@ -2559,6 +2559,42 @@ pub enum ListProgress {
     Reading { done: usize, total: usize },
 }
 
+/// How many files a listing reads at once (#927). Reading tags is waiting on
+/// the disk, not work for the processor, so this is not tied to the core
+/// count; kept small so a single spinning disk is not made to seek back and
+/// forth between too many files.
+const LISTING_READERS: usize = 6;
+
+/// What a listing's reader found for one file (#927).
+enum ListedRead {
+    /// Unchanged since the session cache took it: the cached snapshot stands.
+    Kept(FileFingerprint),
+    /// Read afresh, with the fingerprint to cache it under when it held still.
+    Fresh(
+        Result<tagrex_core::model::TrackRead, tagrex_core::model::TagIoError>,
+        Option<FileFingerprint>,
+    ),
+}
+
+/// A table row from one probe of `path`: tags, playing time (#172) and tag
+/// blocks (#47), or the unreadable placeholder (#83). Length and Tags columns
+/// reuse that read, so they remain free rather than probing the file again.
+fn track_dto_of(
+    path: &Path,
+    read: Result<tagrex_core::model::TrackRead, tagrex_core::model::TagIoError>,
+) -> TrackDto {
+    match read {
+        Ok(read) => TrackDto {
+            duration_secs: Some(read.props.duration_secs),
+            tag_blocks: read.blocks.iter().map(TagBlockDto::from).collect(),
+            compilation_field: read.compilation_field().map(|field| field.to_storage_key()),
+            has_cover: read.has_cover,
+            ..TrackDto::from(read.file)
+        },
+        Err(_) => TrackDto::unreadable(path),
+    }
+}
+
 /// A tagging session rooted at one library directory. The root doubles as the
 /// [`Executor`] `allowed_root`, so every write is confined to the opened
 /// library.
@@ -2682,22 +2718,6 @@ impl App {
         path: &Path,
     ) -> Result<tagrex_core::model::TrackFile, tagrex_core::model::TagIoError> {
         self.read_snapshot(path).map(|read| read.file)
-    }
-
-    /// Build a table row from one probe: tags, playing time (#172) and tag
-    /// blocks (#47). Length and Tags columns must reuse that read, so they
-    /// remain free rather than probing the file again.
-    fn track_dto(&self, path: &Path) -> TrackDto {
-        match self.read_snapshot(path) {
-            Ok(read) => TrackDto {
-                duration_secs: Some(read.props.duration_secs),
-                tag_blocks: read.blocks.iter().map(TagBlockDto::from).collect(),
-                compilation_field: read.compilation_field().map(|field| field.to_storage_key()),
-                has_cover: read.has_cover,
-                ..TrackDto::from(read.file)
-            },
-            Err(_) => TrackDto::unreadable(path),
-        }
     }
 
     /// Gather only the file properties a mask needs, reusing cached audio
@@ -3090,16 +3110,83 @@ impl App {
             }
         };
         let total = paths.len();
-        let mut tracks = Vec::with_capacity(total);
-        for (done, path) in paths.iter().enumerate() {
-            if !progress(ListProgress::Reading { done, total }) {
-                return None;
-            }
-            tracks.push(self.track_dto(path));
-        }
-        if !progress(ListProgress::Reading { done: total, total }) {
+        if !progress(ListProgress::Reading { done: 0, total }) {
             return None;
         }
+        let mut rows: Vec<Option<TrackDto>> = (0..total).map(|_| None).collect();
+        // Several files are read at once (#927): a read spends nearly all its
+        // time waiting on the disk, and one at a time a large library on a slow
+        // or network volume took hours. The readers only read; the session's
+        // cache and the rows stay on this thread, which also counts progress.
+        // What the cache already holds is handed to them as fingerprints, so an
+        // unchanged file is not read again.
+        let stamps: Vec<Option<FileFingerprint>> = {
+            let cache = self.read_cache.borrow();
+            paths.iter().map(|path| cache.stamp(path)).collect()
+        };
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let (sender, receiver) = std::sync::mpsc::channel::<(usize, ListedRead)>();
+        let readers = LISTING_READERS.min(total).max(1);
+        let finished = std::thread::scope(|scope| {
+            for _ in 0..readers {
+                let (paths, stamps, stop, next) = (&paths, &stamps, &stop, &next);
+                let sender = sender.clone();
+                scope.spawn(move || loop {
+                    if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        break;
+                    }
+                    let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(path) = paths.get(index) else {
+                        break;
+                    };
+                    let now = FileFingerprint::of(path);
+                    let outcome = match now {
+                        Some(now) if Some(&now) == stamps[index].as_ref() => ListedRead::Kept(now),
+                        now => {
+                            let (read, stamp) = read_cache::read_fresh(path, now);
+                            ListedRead::Fresh(read, stamp)
+                        }
+                    };
+                    if sender.send((index, outcome)).is_err() {
+                        break;
+                    }
+                });
+            }
+            drop(sender);
+            for (done, (index, outcome)) in receiver.into_iter().enumerate() {
+                let path = &paths[index];
+                let read = match outcome {
+                    // Kept unless the cache was cleared to stay in its bounds
+                    // meanwhile; then it is read here after all.
+                    ListedRead::Kept(now) => {
+                        let kept = self.read_cache.borrow_mut().hit(path, Some(&now));
+                        kept.map_or_else(|| self.read_snapshot(path), Ok)
+                    }
+                    ListedRead::Fresh(read, stamp) => {
+                        let mut cache = self.read_cache.borrow_mut();
+                        match (&read, stamp) {
+                            (Ok(read), Some(stamp)) => cache.store(path, stamp, read),
+                            _ => cache.forget(path),
+                        }
+                        read
+                    }
+                };
+                rows[index] = Some(track_dto_of(path, read));
+                if !progress(ListProgress::Reading {
+                    done: done + 1,
+                    total,
+                }) {
+                    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                    return false;
+                }
+            }
+            true
+        });
+        if !finished {
+            return None;
+        }
+        let mut tracks: Vec<TrackDto> = rows.into_iter().flatten().collect();
         tracks.sort_by(|a, b| natural_cmp(&a.path, &b.path));
         Some(tracks)
     }
@@ -13132,7 +13219,8 @@ mod tests {
         let app = open_app(&dir);
         // Stopped while walking.
         assert!(app.list_tracks_with_progress(&mut |_| false).is_none());
-        // Stopped part-way through reading: the second file is never read.
+        // Stopped part-way through reading, after the first file is counted:
+        // no list, whatever the other readers had already read.
         let mut reads = 0;
         let stopped = app.list_tracks_with_progress(&mut |step| match step {
             ListProgress::Finding { .. } => true,
@@ -13143,6 +13231,60 @@ mod tests {
         });
         assert!(stopped.is_none());
         assert_eq!(reads, 2);
+    }
+
+    // ---- reading a listing in parallel (#927) ----
+
+    #[test]
+    fn a_parallel_listing_reads_every_file_once_in_path_order() {
+        let dir = TempDir::new("list-parallel");
+        for folder in 0..5 {
+            std::fs::create_dir_all(dir.0.join(format!("d{folder}"))).unwrap();
+            for track in 0..8 {
+                dir.tagged_flac(
+                    &format!("d{folder}/t{track}.flac"),
+                    "Artist",
+                    &format!("Title {folder}-{track}"),
+                );
+            }
+        }
+        // Not audio inside: kept in the list as its unreadable placeholder.
+        std::fs::write(dir.0.join("d2/broken.flac"), b"not audio").unwrap();
+        let app = open_app(&dir);
+        let mut counted = Vec::new();
+        let tracks = app
+            .list_tracks_with_progress(&mut |step| {
+                if let ListProgress::Reading { done, .. } = step {
+                    counted.push(done);
+                }
+                true
+            })
+            .unwrap();
+        assert_eq!(tracks.len(), 41);
+        // Every file counted once, in order, up to the total.
+        assert_eq!(counted, (0..=41).collect::<Vec<_>>());
+        let paths: Vec<&String> = tracks.iter().map(|t| &t.path).collect();
+        let mut sorted = paths.clone();
+        sorted.sort_by(|a, b| natural_cmp(a, b));
+        assert_eq!(paths, sorted);
+        let broken: Vec<&TrackDto> = tracks.iter().filter(|t| t.unreadable).collect();
+        assert_eq!(broken.len(), 1);
+        assert!(broken[0].path.ends_with("broken.flac"));
+        let title = tracks
+            .iter()
+            .find(|t| t.path.ends_with("d3/t5.flac"))
+            .and_then(|t| t.tags.get("title").cloned());
+        assert_eq!(title.as_deref(), Some("Title 3-5"));
+        // A second listing finds every readable file unchanged in the cache.
+        let again = app.list_tracks();
+        assert_eq!(
+            again.iter().map(|t| (&t.path, &t.tags)).collect::<Vec<_>>(),
+            tracks
+                .iter()
+                .map(|t| (&t.path, &t.tags))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(app.read_cache.borrow().len(), 40);
     }
 
     // ---- moving files to the Trash (#213) ----

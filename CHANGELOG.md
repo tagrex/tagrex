@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   folder open, a stopped re-read leaves the table as it was
   ([#926](https://github.com/tagrex/tagrex/issues/926)).
 
+### Changed
+
+- Opening or re-reading a folder reads up to six files at once instead of one
+  after another. How much that saves depends on the disk: on a USB drive with
+  an NTFS driver a library of 47,000 files read about a fifth faster, while
+  volumes that serve several reads in parallel gain more
+  ([#927](https://github.com/tagrex/tagrex/issues/927)).
+
 ### Fixed
 
 - The hover fill of the folder path in the path row sits 2px inside the

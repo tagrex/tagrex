@@ -102,21 +102,57 @@ impl ReadCache {
     /// Failed or visibly concurrent reads are never added to the cache.
     pub fn read(&mut self, path: &Path) -> Result<TrackRead, TagIoError> {
         let before = Fingerprint::of(path);
+        if let Some(read) = self.hit(path, before.as_ref()) {
+            return Ok(read);
+        }
+        let (read, stamp) = read_fresh(path, before);
+        let read = read?;
+        if let Some(stamp) = stamp {
+            self.store(path, stamp, &read);
+        }
+        Ok(read)
+    }
+
+    /// The fingerprint the snapshot of `path` was taken at, if one is kept:
+    /// a reader on another thread compares it with the file's own (#927).
+    pub fn stamp(&self, path: &Path) -> Option<Fingerprint> {
+        self.entries.get(path).map(|entry| entry.stamp.clone())
+    }
+
+    /// The kept snapshot of `path` while `now` still matches it; otherwise the
+    /// stale one, if any, is dropped.
+    pub fn hit(&mut self, path: &Path, now: Option<&Fingerprint>) -> Option<TrackRead> {
         if let Some(entry) = self.entries.get(path) {
-            if before.as_ref() == Some(&entry.stamp) {
-                return Ok(entry.read.clone());
+            if now == Some(&entry.stamp) {
+                return Some(entry.read.clone());
             }
         }
         if let Some(old) = self.entries.remove(path) {
             self.bytes -= old.bytes;
         }
-        let read = TagEngine::read_with_props(path)?;
-        // Cache only when the observed fingerprint is unchanged across the read.
-        // This does not detect every concurrent or same-size external edit: on
-        // Windows volumes without a change time (FAT, exFAT), length + mtime can
-        // collide on their coarse timestamps.
-        // Executor staleness checks always re-read the file independently.
-        if let Some(stamp) = before.filter(|s| Some(s) == Fingerprint::of(path).as_ref()) {
+        None
+    }
+
+    /// How many snapshots are kept.
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Drop the snapshot of `path`, if one is kept: a fresh read of it failed
+    /// or did not hold still.
+    pub fn forget(&mut self, path: &Path) {
+        if let Some(old) = self.entries.remove(path) {
+            self.bytes -= old.bytes;
+        }
+    }
+
+    /// Keep `read`, taken at `stamp`, within the cache's bounds.
+    pub fn store(&mut self, path: &Path, stamp: Fingerprint, read: &TrackRead) {
+        if let Some(old) = self.entries.remove(path) {
+            self.bytes -= old.bytes;
+        }
+        {
             let bytes = 512
                 + path.as_os_str().len()
                 + read
@@ -141,6 +177,25 @@ impl ReadCache {
                 );
             }
         }
-        Ok(read)
     }
+}
+
+/// Read `path` afresh, given its fingerprint `before` the read. Also returns
+/// the fingerprint to keep the snapshot under: only when it is unchanged
+/// across the read. Needs no cache, so it runs on any thread (#927).
+pub(crate) fn read_fresh(
+    path: &Path,
+    before: Option<Fingerprint>,
+) -> (Result<TrackRead, TagIoError>, Option<Fingerprint>) {
+    let read = TagEngine::read_with_props(path);
+    // Cache only when the observed fingerprint is unchanged across the read.
+    // This does not detect every concurrent or same-size external edit: on
+    // Windows volumes without a change time (FAT, exFAT), length + mtime can
+    // collide on their coarse timestamps.
+    // Executor staleness checks always re-read the file independently.
+    let stamp = match &read {
+        Ok(_) => before.filter(|s| Some(s) == Fingerprint::of(path).as_ref()),
+        Err(_) => None,
+    };
+    (read, stamp)
 }
