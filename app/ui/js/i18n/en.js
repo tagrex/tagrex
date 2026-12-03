@@ -489,6 +489,7 @@ export const en = {
   "listing.reading": "Reading tags in {folder}…",
   "listing.stopping": "Stopping…",
   "listing.openStopped": "Stopped opening {folder}. No folder is open.",
+  "listing.openPartial": "Stopped opening {folder}: {done} of {total} read and listed. Re-read the folder to list the rest.",
   "listing.rereadStopped": "Re-read stopped. The list is as it was.",
   "bpm.stopping": "Stopping…",
   "ctx.removeN": "Remove {files} from the list",

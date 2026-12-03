@@ -483,6 +483,7 @@ export const de = {
   "listing.reading": "Lese Tags in {folder}…",
   "listing.stopping": "Wird angehalten…",
   "listing.openStopped": "Öffnen von {folder} angehalten. Kein Ordner ist geöffnet.",
+  "listing.openPartial": "Öffnen von {folder} angehalten: {done} von {total} gelesen und angezeigt. Lies den Ordner neu ein, um den Rest anzuzeigen.",
   "listing.rereadStopped": "Neu einlesen angehalten. Die Liste ist unverändert.",
   "bpm.stopping": "Wird gestoppt…",
   "ctx.removeN": "{files} aus der Liste entfernen",

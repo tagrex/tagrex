@@ -487,6 +487,7 @@ export const fr = {
   "listing.reading": "Lecture des tags dans {folder}…",
   "listing.stopping": "Arrêt en cours…",
   "listing.openStopped": "Ouverture de {folder} arrêtée. Aucun dossier n’est ouvert.",
+  "listing.openPartial": "Ouverture de {folder} arrêtée : {done} sur {total} lus et affichés. Relisez le dossier pour afficher le reste.",
   "listing.rereadStopped": "Relecture arrêtée. La liste est inchangée.",
   "bpm.stopping": "Arrêt en cours…",
   "ctx.removeN": "Retirer {files} de la liste",

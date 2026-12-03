@@ -487,6 +487,7 @@ export const it = {
   "listing.reading": "Leggo i tag in {folder}…",
   "listing.stopping": "Interruzione…",
   "listing.openStopped": "Apertura di {folder} interrotta. Nessuna cartella è aperta.",
+  "listing.openPartial": "Apertura di {folder} interrotta: {done} di {total} letti e mostrati. Rileggi la cartella per mostrare il resto.",
   "listing.rereadStopped": "Rilettura interrotta. L’elenco è rimasto com’era.",
   "bpm.stopping": "Interruzione…",
   "ctx.removeN": "Rimuovi {files} dalla lista",

@@ -22,8 +22,8 @@ use tagrex_commands::{
     ActionGroupDto, AddFolderDto, AlignMatchDto, App, AppError, BatchDto, BlockTargetsDto,
     CandidateDto, CoverArtDto, CoverExportDto, CoverSummaryDto, DropResultDto, DuplicateFileDto,
     DuplicateGroupDto, ErrorDto, ImportFieldDto, ImportSelectionDto, ImportTrackDto, ListProgress,
-    NameProbeDto, NameProbesDto, PlaceholderDto, PlanDto, ProviderHub, ReleaseDto, SaveImagesDto,
-    SearchQueryDto, SettingsDto, TagEditDto, TextLinesDto, TextProbeDto, TrackDto,
+    ListingDto, NameProbeDto, NameProbesDto, PlaceholderDto, PlanDto, ProviderHub, ReleaseDto,
+    SaveImagesDto, SearchQueryDto, SettingsDto, TagEditDto, TextLinesDto, TextProbeDto, TrackDto,
     TransformRuleDto, UndoReportDto,
 };
 use tagrex_core::plan::UndoMode;
@@ -302,13 +302,13 @@ struct ListProgressDto {
 
 /// [`list_tracks`] for an open or a re-read (#926): it says how far it has got
 /// on [`LIST_PROGRESS_EVENT`] and can be stopped with [`stop_listing`], which
-/// gives `None` instead of a list. A large library takes hours to read.
+/// gives the rows read so far (#930). A large library takes hours to read.
 #[tauri::command]
 async fn list_tracks_watched(
     app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
     control: State<'_, ListingControl>,
-) -> Result<Option<Vec<TrackDto>>, ErrorDto> {
+) -> Result<ListingDto, ErrorDto> {
     control.0.store(false, Ordering::SeqCst);
     let stop = control.0.clone();
     let state = state.inner().clone();

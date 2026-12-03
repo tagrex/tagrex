@@ -592,17 +592,21 @@ function mockInvoke(cmd, args) {
         const total = s.tracks.length;
         const listMs = window.mockListMs || 0;
         const steps = Math.max(1, Math.round(listMs / 100));
+        const half = steps / 2;
         for (let step = 1; step <= steps && listMs; step += 1) {
-          if (mockListStop) return null;
-          const half = steps / 2;
+          // Stopped: the files read so far (#930), none while still finding.
+          if (mockListStop) {
+            const read = step <= half + 1 ? 0 : Math.max(1, Math.round((total * (step - 1 - half)) / half));
+            return { tracks: s.tracks.slice(0, read), complete: false, total: read ? total : 0 };
+          }
           const payload =
             step <= half
-              ? { stage: "finding", done: Math.round((total * 40 * step) / half), total: null }
-              : { stage: "reading", done: Math.round((total * 40 * (step - half)) / half), total: total * 40 };
+              ? { stage: "finding", done: Math.round((total * step) / half), total: null }
+              : { stage: "reading", done: Math.round((total * (step - half)) / half), total };
           emitMockEvent("tagrex://list-progress", payload);
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
-        return mockListStop ? null : s.tracks;
+        return { tracks: s.tracks, complete: !mockListStop, total };
       })();
     case "stop_listing":
       mockListStop = true;

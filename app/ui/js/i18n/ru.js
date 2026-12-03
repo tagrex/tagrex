@@ -487,6 +487,7 @@ export const ru = {
   "listing.reading": "Читаю теги в {folder}…",
   "listing.stopping": "Останавливаю…",
   "listing.openStopped": "Открытие {folder} остановлено. Папка не открыта.",
+  "listing.openPartial": "Открытие {folder} остановлено: прочитано и показано {done} из {total}. Перечитайте папку, чтобы показать остальное.",
   "listing.rereadStopped": "Перечитывание остановлено. Список остался прежним.",
   "bpm.stopping": "Останавливаю…",
   "ctx.removeN": "Убрать из списка: {files}",

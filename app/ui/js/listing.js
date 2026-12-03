@@ -47,7 +47,8 @@ export function stopListing() {
 }
 
 /// List the open files, showing the progress for `folder` (a name, not a
-/// path). Resolves to the list, or to null when it was stopped.
+/// path). Resolves to `{ tracks, complete, total }`: stopped, `complete` is
+/// false and `tracks` holds the files read before the stop (#930).
 export async function listTracksWatched(folder) {
   let activity = null;
   let latest = null;

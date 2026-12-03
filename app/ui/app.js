@@ -2006,11 +2006,14 @@ async function refreshLibrary() {
     if (await libraryRootGone(true)) return;
     // With progress and Stop, as an open lists (#926); stopped, the table
     // stays as it was.
-    const fresh = await listTracksWatched(folderName(openedRoot));
-    if (!fresh) {
+    const listing = await listTracksWatched(folderName(openedRoot));
+    // The table already lists every file, so a part of them is not shown in
+    // its place (#930).
+    if (!listing.complete) {
       toast(msg("listing.rereadStopped"));
       return;
     }
+    const fresh = listing.tracks;
     const present = new Set(fresh.map((track) => track.path));
     const goneFromSelection = [...selection].filter((path) => !present.has(path));
     const goneFromEdits = [...edits.keys()].filter((path) => !present.has(path));
@@ -2170,10 +2173,14 @@ async function afterOpen(label) {
   // so they are handed to it again (#48).
   await pushFieldLocks();
   // A large library takes long to list, so the listing shows its progress and
-  // can be stopped (#926). Stopped, the folder is not opened at all: the
-  // session is closed and the window goes back to having nothing open.
-  const listed = await listTracksWatched(folderName(label));
-  const stopped = listed === null;
+  // can be stopped (#926). Stopped after some files were read, the folder is
+  // open with those files listed, and Re-read lists the rest (#930). Stopped
+  // before any was read, the folder is not opened at all: the session is
+  // closed and the window goes back to having nothing open.
+  const listing = await listTracksWatched(folderName(label));
+  const listed = listing.tracks;
+  const partial = !listing.complete && listed.length > 0;
+  const stopped = !listing.complete && !partial;
   if (stopped) {
     await invoke("close_library", {});
     setDropFolders(null);
@@ -2182,7 +2189,7 @@ async function afterOpen(label) {
     rootInput.value = "";
     renderRootDisplay();
   }
-  setTracks(listed || []);
+  setTracks(listed);
   // The scanner lists names as text (`1, 10, 2`); the header's sort is what the
   // table shows, here as after an apply (#196, #526).
   sortTracks();
@@ -2231,7 +2238,10 @@ async function afterOpen(label) {
   // The folder's own name, not the path to it: the path field above the table
   // is already showing that, and spelling it out again is most of the toast
   // (#267).
-  const opened = msg("toast.opened", { folder: folderName(label), tracks: tn("unit.track", tracks.length) });
+  // Stopped part-way, the toast says how much of the folder is listed (#930).
+  const opened = partial
+    ? msg("listing.openPartial", { folder: folderName(label), done: listed.length, total: listing.total })
+    : msg("toast.opened", { folder: folderName(label), tracks: tn("unit.track", tracks.length) });
   // A damaged undo journal was set aside on open (#676): say so, and where it went.
   let setAside = null;
   try {

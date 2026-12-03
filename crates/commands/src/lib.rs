@@ -2560,6 +2560,18 @@ pub enum ListProgress {
     Reading { done: usize, total: usize },
 }
 
+/// What a listing gave: the rows it read, sorted by path, and whether that is
+/// every file (#930). A listing stopped part-way gives the rows it read before
+/// the stop, so they can be shown rather than thrown away.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ListingDto {
+    pub tracks: Vec<TrackDto>,
+    /// Every file was read; false when the listing was stopped.
+    pub complete: bool,
+    /// How many audio files were found; 0 when stopped while still walking.
+    pub total: usize,
+}
+
 /// How many files a listing reads at once (#927). Reading tags is waiting on
 /// the disk, not work for the processor, so this is not tied to the core
 /// count; kept small so a single spinning disk is not made to seek back and
@@ -3114,19 +3126,23 @@ impl App {
     /// this order is also what mapping-by-position (rename masks, release
     /// import) lines up against.
     pub fn list_tracks(&self) -> Vec<TrackDto> {
-        self.list_tracks_with_progress(&mut |_| true)
-            .unwrap_or_default()
+        self.list_tracks_with_progress(&mut |_| true).tracks
     }
 
     /// [`list_tracks`](Self::list_tracks), telling `progress` how far it has got
     /// (#926): once for every file found while the folders are walked, then
     /// before every file it reads, and once more when all are read. A large
     /// library takes long enough to need saying so. `progress` returning false
-    /// stops the listing, and then there is no list (`None`).
+    /// stops the listing, which then gives the rows read so far (#930).
     pub fn list_tracks_with_progress(
         &self,
         progress: &mut dyn FnMut(ListProgress) -> bool,
-    ) -> Option<Vec<TrackDto>> {
+    ) -> ListingDto {
+        let stopped = |total| ListingDto {
+            tracks: Vec::new(),
+            complete: false,
+            total,
+        };
         let paths = match &self.file_filter {
             Some(files) => files.clone(),
             None => {
@@ -3136,7 +3152,7 @@ impl App {
                 {
                     found.push(path);
                     if !progress(ListProgress::Finding { found: found.len() }) {
-                        return None;
+                        return stopped(0);
                     }
                 }
                 found
@@ -3144,7 +3160,7 @@ impl App {
         };
         let total = paths.len();
         if !progress(ListProgress::Reading { done: 0, total }) {
-            return None;
+            return stopped(total);
         }
         let mut rows: Vec<Option<TrackDto>> = (0..total).map(|_| None).collect();
         // Several files are read at once (#927): a read spends nearly all its
@@ -3259,12 +3275,14 @@ impl App {
         // Kept even when stopped: an open stopped part-way through a large
         // library need not read again what it already read.
         self.listing_store.save(&fresh_rows, &gone);
-        if !finished {
-            return None;
-        }
+        // Stopped, the rows read before the stop (#930).
         let mut tracks: Vec<TrackDto> = rows.into_iter().flatten().collect();
         tracks.sort_by(|a, b| natural_cmp(&a.path, &b.path));
-        Some(tracks)
+        ListingDto {
+            tracks,
+            complete: finished,
+            total,
+        }
     }
 
     /// Find likely duplicate files across the opened library (#40), by
@@ -13260,12 +13278,13 @@ mod tests {
         dir.tagged_flac("sub/b.flac", "Autechre", "Second Bad Vilbel");
         let app = open_app(&dir);
         let mut seen = Vec::new();
-        let tracks = app
-            .list_tracks_with_progress(&mut |step| {
-                seen.push(step);
-                true
-            })
-            .unwrap();
+        let listing = app.list_tracks_with_progress(&mut |step| {
+            seen.push(step);
+            true
+        });
+        assert!(listing.complete);
+        assert_eq!(listing.total, 2);
+        let tracks = listing.tracks;
         assert_eq!(tracks.len(), 2);
         assert_eq!(
             seen,
@@ -13288,15 +13307,18 @@ mod tests {
     }
 
     #[test]
-    fn a_listing_told_to_stop_gives_no_list() {
+    fn a_listing_told_to_stop_gives_what_it_read() {
         let dir = TempDir::new("list-stop");
         dir.tagged_flac("a.flac", "Autechre", "Rain");
         dir.tagged_flac("b.flac", "Autechre", "Second Bad Vilbel");
         let app = open_app(&dir);
-        // Stopped while walking.
-        assert!(app.list_tracks_with_progress(&mut |_| false).is_none());
+        // Stopped while walking: nothing read, the total not known.
+        let walking = app.list_tracks_with_progress(&mut |_| false);
+        assert!(!walking.complete);
+        assert!(walking.tracks.is_empty());
+        assert_eq!(walking.total, 0);
         // Stopped part-way through reading, after the first file is counted:
-        // no list, whatever the other readers had already read.
+        // that file is listed (#930), whatever the other readers had read.
         let mut reads = 0;
         let stopped = app.list_tracks_with_progress(&mut |step| match step {
             ListProgress::Finding { .. } => true,
@@ -13305,7 +13327,10 @@ mod tests {
                 done < 1
             }
         });
-        assert!(stopped.is_none());
+        assert!(!stopped.complete);
+        assert_eq!(stopped.total, 2);
+        assert_eq!(stopped.tracks.len(), 1);
+        assert!(!stopped.tracks[0].unreadable);
         assert_eq!(reads, 2);
     }
 
@@ -13335,7 +13360,7 @@ mod tests {
                 }
                 true
             })
-            .unwrap();
+            .tracks;
         assert_eq!(tracks.len(), 41);
         // Every file counted once, in order, up to the total.
         assert_eq!(counted, (0..=41).collect::<Vec<_>>());
@@ -13500,7 +13525,7 @@ mod tests {
             ListProgress::Finding { .. } => true,
             ListProgress::Reading { done, .. } => done < 1,
         });
-        assert!(stopped.is_none());
+        assert!(!stopped.complete);
         drop(app);
         // The one file counted before the stop is not read again.
         let app = open_app(&dir);

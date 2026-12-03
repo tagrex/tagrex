@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Esc stops opening or re-reading a folder, as the card's **Stop** does, even
   while the focus is still in the path field
   ([#929](https://github.com/tagrex/tagrex/issues/929)).
+- An open stopped while reading tags lists the files it has already read and
+  says how many of how many that is, instead of leaving no folder open;
+  **Re-read** lists the rest without reading those files again
+  ([#930](https://github.com/tagrex/tagrex/issues/930)).
 
 ### Changed
 

@@ -485,6 +485,7 @@ export const es = {
   "listing.reading": "Leyendo etiquetas en {folder}…",
   "listing.stopping": "Deteniendo…",
   "listing.openStopped": "Se detuvo la apertura de {folder}. No hay ninguna carpeta abierta.",
+  "listing.openPartial": "Se detuvo la apertura de {folder}: {done} de {total} leídos y mostrados. Vuelve a leer la carpeta para mostrar el resto.",
   "listing.rereadStopped": "Relectura detenida. La lista sigue como estaba.",
   "bpm.stopping": "Deteniendo…",
   "ctx.removeN": "Quitar {files} de la lista",

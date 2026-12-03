@@ -488,6 +488,7 @@ export const uk = {
   "listing.reading": "Читаю теги в {folder}…",
   "listing.stopping": "Зупиняю…",
   "listing.openStopped": "Відкриття {folder} зупинено. Теку не відкрито.",
+  "listing.openPartial": "Відкриття {folder} зупинено: прочитано й показано {done} з {total}. Перечитайте теку, щоб показати решту.",
   "listing.rereadStopped": "Перечитування зупинено. Список залишився як був.",
   "bpm.stopping": "Зупиняю…",
   "ctx.removeN": "Прибрати зі списку: {files}",
