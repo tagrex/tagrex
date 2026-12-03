@@ -26,8 +26,8 @@ two have in common. A folder whose files are all open already adds nothing.
 A large library takes a while to open, since every file's tags are read. Once it
 takes more than a moment, a card at the bottom of the table says how far it has
 got: first how many audio files have been found, then how many of them have been
-read. **Stop** on the card gives up: a stopped open leaves no folder open, and a
-stopped **Re-read** leaves the table as it was.
+read. **Stop** on the card, or Esc, gives up: a stopped open leaves no folder
+open, and a stopped **Re-read** leaves the table as it was.
 
 TagRex remembers what it read, so the next time the library is opened, even
 after a restart, only the files that have changed since are read again, along

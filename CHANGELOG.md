@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   many of them have been read. **Stop** gives up: a stopped open leaves no
   folder open, a stopped re-read leaves the table as it was
   ([#926](https://github.com/tagrex/tagrex/issues/926)).
+- Esc stops opening or re-reading a folder, as the card's **Stop** does, even
+  while the focus is still in the path field
+  ([#929](https://github.com/tagrex/tagrex/issues/929)).
 
 ### Changed
 

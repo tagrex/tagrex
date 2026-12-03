@@ -32,6 +32,20 @@ function view(folder, step) {
   };
 }
 
+// The Stop of the listing on the card, while there is one to press: Escape
+// presses it too (#929).
+let stopCurrent = null;
+
+/// Whether a listing is on the card and can still be stopped.
+export function listingStoppable() {
+  return stopCurrent !== null;
+}
+
+/// Stop the listing on the card, as its Stop does (#929).
+export function stopListing() {
+  if (stopCurrent) stopCurrent();
+}
+
 /// List the open files, showing the progress for `folder` (a name, not a
 /// path). Resolves to the list, or to null when it was stopped.
 export async function listTracksWatched(folder) {
@@ -41,6 +55,7 @@ export async function listTracksWatched(folder) {
   const stop = () => {
     if (stopping || !activity) return;
     stopping = true;
+    stopCurrent = null;
     activity.stopping(t("listing.stopping"));
     invoke("stop_listing", {});
   };
@@ -50,6 +65,7 @@ export async function listTracksWatched(folder) {
   };
   const timer = setTimeout(() => {
     activity = beginActivity({ title: t("listing.finding", { folder }), stop });
+    stopCurrent = stop;
     if (latest) activity.progress(view(folder, latest));
   }, SHOW_AFTER_MS);
   // The native event bus, or the document event the browser mock sends.
@@ -61,6 +77,7 @@ export async function listTracksWatched(folder) {
     return await invoke("list_tracks_watched", {});
   } finally {
     clearTimeout(timer);
+    if (stopCurrent === stop) stopCurrent = null;
     if (unlisten) unlisten();
     else document.removeEventListener(EVENT, onDocument);
     if (activity) activity.finish();

@@ -31,7 +31,7 @@ import {
   finishingApplyProgress,
 } from "./js/applyprogress.js";
 import { setDraftVisible } from "./js/activity.js";
-import { listTracksWatched } from "./js/listing.js";
+import { listTracksWatched, listingStoppable, stopListing } from "./js/listing.js";
 import { closeGuard } from "./js/closeguard.js";
 import {
   activeHealthLabel,
@@ -3388,6 +3388,10 @@ document.addEventListener("keydown", (e) => {
 // While BPM detection runs, Esc stops it instead, as its Stop does (#539), and
 // leaves alone any plan already staged: the run stages its own when it ends,
 // and the next Esc lets go of that.
+//
+// While a folder is opened or re-read, Esc stops that, as the card's Stop does
+// (#929), even from the path field the folder was opened from: nothing else
+// in the window is worth Esc while the whole table waits on the listing.
 const ESC_POPUPS = [
   "file-ctx",
   "edit-ctx",
@@ -3403,10 +3407,11 @@ window.addEventListener(
   (e) => {
     if (e.key !== "Escape" || e.isComposing) return;
     const detecting = bpmRunning();
+    const listing = listingStoppable();
     // A report or error waiting to be dismissed closes first (#562), so the
     // plan it describes isn't thrown away under it.
     const sticky = !el("toast").hidden && !el("toast-close").hidden;
-    if (!diffByPath && !detecting && !sticky) return;
+    if (!diffByPath && !detecting && !sticky && !listing) return;
     const active = document.activeElement;
     const typing =
       active && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName));
@@ -3414,7 +3419,15 @@ window.addEventListener(
       ESC_POPUPS.some((id) => el(id) && !el(id).hidden) ||
       !!document.querySelector(".sg-menu:not([hidden]), .modal-backdrop:not([hidden])") ||
       !el("settings").hidden;
-    if (typing || popupOpen || searchBusy()) return;
+    if (popupOpen) return;
+    if (listing) {
+      e.preventDefault();
+      // The path field's own Esc puts back what is open, mid-open.
+      e.stopPropagation();
+      stopListing();
+      return;
+    }
+    if (typing || searchBusy()) return;
     if (sticky) {
       e.preventDefault();
       dismissStickyToast();
