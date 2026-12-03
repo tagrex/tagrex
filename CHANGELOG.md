@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The hover fill of the folder path in the path row sits 2px inside the
+  field, like the fills of the tools beside it, instead of running into the
+  field's border on the left
+  ([#925](https://github.com/tagrex/tagrex/issues/925)).
+
 ## [1.14.2] - 2026-12-02
 
 A fix release for undo: undoing a batch no longer writes the old images over

@@ -562,7 +562,12 @@ body.mac-overlay-titlebar .brand {
   flex: 1;
   display: flex;
   align-items: stretch;
+  align-self: stretch;
   min-width: 0;
+  /* The hover fill sits 2px inside the border, like the tools' fills beside
+     it, instead of running into the border on the left (#925). No right
+     padding: the tools' own 2px leaves the same gap as between the tools. */
+  padding: 2px 0 2px 2px;
 }
 .lib .path-open {
   flex: 1;
@@ -572,8 +577,10 @@ body.mac-overlay-titlebar .brand {
   /* Clip whatever is inside: without this a name too long for the button spills
      out of it and carries on underneath the caret beside it (#182). */
   overflow: hidden;
-  padding: 0 9px;
+  /* 7px plus the box's 2px keeps the text 9px in, as before (#925). */
+  padding: 0 7px;
   border: none;
+  border-radius: var(--radius-sm);
   /* No border and no fill means the shared button shadow has nothing to sit
      under and paints a hairline along the bottom edge instead (#228). */
   box-shadow: none;
