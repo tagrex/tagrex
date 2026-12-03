@@ -13,6 +13,7 @@
 //! keys use [`TagField`]'s lossless storage-key codec.
 
 mod field_rules;
+mod listing_store;
 mod output;
 mod read_cache;
 pub use field_rules::FieldRuleError;
@@ -2569,11 +2570,26 @@ const LISTING_READERS: usize = 6;
 enum ListedRead {
     /// Unchanged since the session cache took it: the cached snapshot stands.
     Kept(FileFingerprint),
+    /// Unchanged since an earlier launch read it (#928): the kept row stands.
+    Stored,
     /// Read afresh, with the fingerprint to cache it under when it held still.
     Fresh(
         Result<tagrex_core::model::TrackRead, tagrex_core::model::TagIoError>,
         Option<FileFingerprint>,
     ),
+}
+
+/// What decides how a file reads into its table row (#928): the app version,
+/// whose reading may change from one release to the next, and the read
+/// settings. Rows kept under another signature are not reused.
+fn read_signature(settings: &SettingsDto) -> String {
+    format!(
+        "{}|{}|{}|{}",
+        env!("CARGO_PKG_VERSION"),
+        settings.read_priority.join(","),
+        settings.multi_value_separator,
+        settings.legacy_code_page
+    )
 }
 
 /// A table row from one probe of `path`: tags, playing time (#172) and tag
@@ -2600,6 +2616,10 @@ fn track_dto_of(
 /// library.
 pub struct App {
     read_cache: RefCell<read_cache::ReadCache>,
+    /// What listings read, kept between launches (#928), and the read
+    /// settings it was read under: a row read under other ones is not reused.
+    listing_store: listing_store::ListingStore,
+    read_signature: RefCell<String>,
     library_root: PathBuf,
     /// When set, the session operates on this explicit list of files (a
     /// drag-and-drop of files and/or several folders, #127) instead of scanning
@@ -2680,8 +2700,15 @@ impl App {
             ));
         }
         let (journal, journal_set_aside) = SqliteJournal::open_or_recover(journal_path)?;
+        // Beside the journal, in the app's own data folder (#928).
+        let listing_store = match journal_path.parent() {
+            Some(folder) => listing_store::ListingStore::open(&folder.join("listing.sqlite")),
+            None => listing_store::ListingStore::none(),
+        };
         Ok(Self {
             read_cache: RefCell::default(),
+            listing_store,
+            read_signature: RefCell::new(read_signature(&SettingsDto::default())),
             library_root,
             file_filter: None,
             journal,
@@ -2718,6 +2745,11 @@ impl App {
         path: &Path,
     ) -> Result<tagrex_core::model::TrackFile, tagrex_core::model::TagIoError> {
         self.read_snapshot(path).map(|read| read.file)
+    }
+
+    /// The table row of `path`, through the session cache.
+    fn track_row(&self, path: &Path) -> TrackDto {
+        track_dto_of(path, self.read_snapshot(path))
     }
 
     /// Gather only the file properties a mask needs, reusing cached audio
@@ -2860,6 +2892,7 @@ impl App {
     /// (#166).
     pub fn apply_settings(&self, settings: &SettingsDto) {
         self.read_cache.borrow_mut().clear();
+        *self.read_signature.borrow_mut() = read_signature(settings);
         tagrex_core::model::set_write_id3v23(settings.id3_v23);
         tagrex_core::model::set_read_priority(&settings.read_priority);
         tagrex_core::model::set_multi_value_separator(&settings.multi_value_separator);
@@ -3124,13 +3157,26 @@ impl App {
             let cache = self.read_cache.borrow();
             paths.iter().map(|path| cache.stamp(path)).collect()
         };
+        // What earlier launches read (#928): a file whose fingerprint has not
+        // moved since is not read at all. Rows left over belong to files under
+        // the root that are gone, unless only some of its files are open.
+        let mut kept_rows = self
+            .listing_store
+            .load_under(&self.library_root, &self.read_signature.borrow());
+        let stored: Vec<Option<(String, TrackDto)>> =
+            paths.iter().map(|path| kept_rows.remove(path)).collect();
+        let mut gone: Vec<PathBuf> = match self.file_filter {
+            None => kept_rows.into_keys().collect(),
+            Some(_) => Vec::new(),
+        };
+        let mut fresh_rows: Vec<listing_store::StoredRow> = Vec::new();
         let stop = std::sync::atomic::AtomicBool::new(false);
         let next = std::sync::atomic::AtomicUsize::new(0);
         let (sender, receiver) = std::sync::mpsc::channel::<(usize, ListedRead)>();
         let readers = LISTING_READERS.min(total).max(1);
         let finished = std::thread::scope(|scope| {
             for _ in 0..readers {
-                let (paths, stamps, stop, next) = (&paths, &stamps, &stop, &next);
+                let (paths, stamps, stored, stop, next) = (&paths, &stamps, &stored, &stop, &next);
                 let sender = sender.clone();
                 scope.spawn(move || loop {
                     if stop.load(std::sync::atomic::Ordering::Relaxed) {
@@ -3141,8 +3187,14 @@ impl App {
                         break;
                     };
                     let now = FileFingerprint::of(path);
+                    let unmoved = |now: &FileFingerprint| {
+                        stored[index].as_ref().is_some_and(|(token, _)| {
+                            now.token().as_deref() == Some(token.as_str())
+                        })
+                    };
                     let outcome = match now {
                         Some(now) if Some(&now) == stamps[index].as_ref() => ListedRead::Kept(now),
+                        Some(now) if unmoved(&now) => ListedRead::Stored,
                         now => {
                             let (read, stamp) = read_cache::read_fresh(path, now);
                             ListedRead::Fresh(read, stamp)
@@ -3156,23 +3208,44 @@ impl App {
             drop(sender);
             for (done, (index, outcome)) in receiver.into_iter().enumerate() {
                 let path = &paths[index];
-                let read = match outcome {
+                // The row, and the fingerprint to keep it under between launches.
+                let (row, token) = match outcome {
                     // Kept unless the cache was cleared to stay in its bounds
                     // meanwhile; then it is read here after all.
                     ListedRead::Kept(now) => {
                         let kept = self.read_cache.borrow_mut().hit(path, Some(&now));
-                        kept.map_or_else(|| self.read_snapshot(path), Ok)
+                        let read = kept.map_or_else(|| self.read_snapshot(path), Ok);
+                        (track_dto_of(path, read), now.token())
+                    }
+                    ListedRead::Stored => {
+                        let row = stored[index].as_ref().map(|(_, row)| row.clone());
+                        (row.unwrap_or_else(|| self.track_row(path)), None)
                     }
                     ListedRead::Fresh(read, stamp) => {
+                        let token = stamp.as_ref().and_then(FileFingerprint::token);
                         let mut cache = self.read_cache.borrow_mut();
                         match (&read, stamp) {
                             (Ok(read), Some(stamp)) => cache.store(path, stamp, read),
                             _ => cache.forget(path),
                         }
-                        read
+                        drop(cache);
+                        (track_dto_of(path, read), token)
                     }
                 };
-                rows[index] = Some(track_dto_of(path, read));
+                let known = stored[index].as_ref().map(|(token, _)| token.as_str());
+                match token {
+                    // A file that does not read is read again next time.
+                    _ if row.unreadable => {
+                        if known.is_some() {
+                            gone.push(path.clone());
+                        }
+                    }
+                    Some(token) if known != Some(token.as_str()) => {
+                        fresh_rows.push((path.clone(), token, row.clone()));
+                    }
+                    _ => {}
+                }
+                rows[index] = Some(row);
                 if !progress(ListProgress::Reading {
                     done: done + 1,
                     total,
@@ -3183,6 +3256,9 @@ impl App {
             }
             true
         });
+        // Kept even when stopped: an open stopped part-way through a large
+        // library need not read again what it already read.
+        self.listing_store.save(&fresh_rows, &gone);
         if !finished {
             return None;
         }
@@ -13285,6 +13361,151 @@ mod tests {
                 .collect::<Vec<_>>()
         );
         assert_eq!(app.read_cache.borrow().len(), 40);
+    }
+
+    // ---- keeping what a listing read between launches (#928) ----
+
+    /// The titles of a listing, by file name.
+    fn titles_of(tracks: &[TrackDto]) -> Vec<(String, Option<String>)> {
+        tracks
+            .iter()
+            .map(|t| {
+                let name = Path::new(&t.path).file_name().unwrap();
+                (
+                    name.to_string_lossy().into_owned(),
+                    t.tags.get("title").cloned(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_second_launch_reads_only_the_files_that_changed() {
+        let dir = TempDir::new("list-store-second");
+        dir.tagged_flac("a.flac", "Autechre", "Rain");
+        dir.tagged_flac("b.flac", "Autechre", "Second Bad Vilbel");
+        dir.tagged_flac("c.flac", "Autechre", "Gantz Graf");
+        let first = open_app(&dir).list_tracks();
+        assert_eq!(first.len(), 3);
+
+        // Another launch, nothing changed: every row comes from the store and
+        // no file is read.
+        let app = open_app(&dir);
+        let again = app.list_tracks();
+        assert_eq!(titles_of(&again), titles_of(&first));
+        assert_eq!(app.read_cache.borrow().len(), 0);
+        drop(app);
+
+        // One file rewritten by another program: only that one is read, and
+        // its new title shows.
+        dir.tagged_flac("b.flac", "Autechre", "Bike");
+        let app = open_app(&dir);
+        let after = app.list_tracks();
+        assert_eq!(app.read_cache.borrow().len(), 1);
+        assert_eq!(
+            titles_of(&after),
+            vec![
+                ("a.flac".to_string(), Some("Rain".to_string())),
+                ("b.flac".to_string(), Some("Bike".to_string())),
+                ("c.flac".to_string(), Some("Gantz Graf".to_string())),
+            ]
+        );
+        drop(app);
+
+        // And the launch after that reads nothing again.
+        let app = open_app(&dir);
+        assert_eq!(titles_of(&app.list_tracks()), titles_of(&after));
+        assert_eq!(app.read_cache.borrow().len(), 0);
+    }
+
+    #[test]
+    fn other_read_settings_read_every_file_again() {
+        let dir = TempDir::new("list-store-signature");
+        dir.tagged_flac("a.flac", "Autechre", "Rain");
+        dir.tagged_flac("b.flac", "Autechre", "Bike");
+        open_app(&dir).list_tracks();
+        // The read settings are global to the process, so the test changes the
+        // signature they make rather than the settings themselves.
+        let app = open_app(&dir);
+        *app.read_signature.borrow_mut() = "other settings".to_string();
+        assert_eq!(app.list_tracks().len(), 2);
+        assert_eq!(app.read_cache.borrow().len(), 2);
+        drop(app);
+        // The rows are kept under the new signature from then on.
+        let app = open_app(&dir);
+        *app.read_signature.borrow_mut() = "other settings".to_string();
+        app.list_tracks();
+        assert_eq!(app.read_cache.borrow().len(), 0);
+    }
+
+    #[test]
+    fn a_file_gone_leaves_the_store_and_a_new_one_is_read() {
+        let dir = TempDir::new("list-store-gone");
+        let a = dir.tagged_flac("a.flac", "Autechre", "Rain");
+        dir.tagged_flac("b.flac", "Autechre", "Bike");
+        open_app(&dir).list_tracks();
+        std::fs::remove_file(&a).unwrap();
+        dir.tagged_flac("c.flac", "Autechre", "Gantz Graf");
+        let app = open_app(&dir);
+        let tracks = app.list_tracks();
+        assert_eq!(
+            titles_of(&tracks),
+            vec![
+                ("b.flac".to_string(), Some("Bike".to_string())),
+                ("c.flac".to_string(), Some("Gantz Graf".to_string())),
+            ]
+        );
+        // Only the new file was read.
+        assert_eq!(app.read_cache.borrow().len(), 1);
+        let kept = app
+            .listing_store
+            .load_under(&dir.0, &app.read_signature.borrow());
+        let mut names: Vec<String> = kept
+            .keys()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, vec!["b.flac", "c.flac"]);
+    }
+
+    #[test]
+    fn a_damaged_store_is_rebuilt_without_failing_the_open() {
+        let dir = TempDir::new("list-store-damaged");
+        dir.tagged_flac("a.flac", "Autechre", "Rain");
+        std::fs::write(
+            dir.0.join("listing.sqlite"),
+            b"this is not a database at all",
+        )
+        .unwrap();
+        let app = open_app(&dir);
+        assert_eq!(
+            titles_of(&app.list_tracks()),
+            vec![("a.flac".to_string(), Some("Rain".to_string()))]
+        );
+        drop(app);
+        // The rebuilt store works: the next launch reads nothing.
+        let app = open_app(&dir);
+        app.list_tracks();
+        assert_eq!(app.read_cache.borrow().len(), 0);
+    }
+
+    #[test]
+    fn a_stopped_listing_keeps_what_it_read() {
+        let dir = TempDir::new("list-store-stopped");
+        for name in ["a", "b", "c", "d"] {
+            dir.tagged_flac(&format!("{name}.flac"), "Autechre", name);
+        }
+        let app = open_app(&dir);
+        let stopped = app.list_tracks_with_progress(&mut |step| match step {
+            ListProgress::Finding { .. } => true,
+            ListProgress::Reading { done, .. } => done < 1,
+        });
+        assert!(stopped.is_none());
+        drop(app);
+        // The one file counted before the stop is not read again.
+        let app = open_app(&dir);
+        assert_eq!(app.list_tracks().len(), 4);
+        assert_eq!(app.read_cache.borrow().len(), 3);
     }
 
     // ---- moving files to the Trash (#213) ----

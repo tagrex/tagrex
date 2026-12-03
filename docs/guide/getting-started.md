@@ -29,6 +29,12 @@ got: first how many audio files have been found, then how many of them have been
 read. **Stop** on the card gives up: a stopped open leaves no folder open, and a
 stopped **Re-read** leaves the table as it was.
 
+TagRex remembers what it read, so the next time the library is opened, even
+after a restart, only the files that have changed since are read again, along
+with any new ones. Changing how tags are read in Settings (the read priority,
+the multi-value separator, the code page for old tags) reads everything once
+more.
+
 If the open folder is renamed, moved or deleted outside TagRex, the window says
 so as soon as you come back to it, and **Re-read** says the same: open the
 folder again from its new place.

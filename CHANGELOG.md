@@ -22,6 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   an NTFS driver a library of 47,000 files read about a fifth faster, while
   volumes that serve several reads in parallel gain more
   ([#927](https://github.com/tagrex/tagrex/issues/927)).
+- What opening a folder read is kept between launches, so the next open, even
+  after a restart, reads only the files that changed since and the new ones.
+  A second open of an unchanged library of 47,000 files on a USB drive took
+  13 seconds instead of nearly four minutes, almost all of it walking the
+  folders. Changing how tags are read in Settings reads everything once more
+  ([#928](https://github.com/tagrex/tagrex/issues/928)).
 
 ### Fixed
 

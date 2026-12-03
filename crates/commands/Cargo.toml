@@ -19,6 +19,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror.workspace = true
 base64 = "0.23.1"
+# What a listing read, kept between launches (#928). The same SQLite the
+# core's undo journal is built on, so the build gains no second copy.
+rusqlite = { version = "0.42.0", features = ["bundled"] }
 # Reading the shape of a pasted tracklist to suggest a FROM TEXT mask (#522).
 # The same regex the core's mask engine is built on.
 regex = "1.13.1"

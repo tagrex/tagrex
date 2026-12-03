@@ -4765,6 +4765,7 @@ dependencies = [
  "base64 0.23.1",
  "image",
  "regex",
+ "rusqlite",
  "rustix",
  "serde",
  "serde_json",

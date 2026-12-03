@@ -39,6 +39,36 @@ impl Fingerprint {
             changed: windows_change_time(path),
         })
     }
+
+    /// The fingerprint as text to keep between launches (#928), or None when
+    /// it is too weak to trust across them: on Windows without a change time
+    /// (FAT, exFAT), where a write can keep the length and the date. Elsewhere
+    /// it carries the change time, which every write moves and no program can
+    /// set back. The device number is left out: an external drive can get
+    /// another one each time it is attached, and the path names the file.
+    pub fn token(&self) -> Option<String> {
+        let modified = match self.modified.duration_since(SystemTime::UNIX_EPOCH) {
+            Ok(after) => after.as_nanos() as i128,
+            Err(before) => -(before.duration().as_nanos() as i128),
+        };
+        #[cfg(unix)]
+        {
+            let (_, inode, ctime, ctime_nsec) = self.identity;
+            Some(format!(
+                "{}:{modified}:{inode}:{ctime}:{ctime_nsec}",
+                self.len
+            ))
+        }
+        #[cfg(windows)]
+        {
+            self.changed
+                .map(|changed| format!("{}:{modified}:{changed}", self.len))
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            None
+        }
+    }
 }
 
 /// The file's NTFS change time, or None where the volume does not keep one.
