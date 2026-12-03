@@ -2271,8 +2271,9 @@ async function afterOpen(label) {
   } catch (e) {
     setAside = null; // an older backend without the command: nothing to report
   }
-  // Stopped part-way, the toast stays and points at the footer's button (#931).
-  const notes = partial ? [{ text: msg("listing.openPartialRest"), keep: true }] : [];
+  // Stopped part-way, the toast points at the footer's button (#931) and
+  // stays long enough to read, not until closed: the footer says it too (#932).
+  const notes = partial ? [{ text: msg("listing.openPartialRest"), linger: true }] : [];
   if (setAside) {
     notes.push(
       { text: msg("app.journalReset"), problem: true },

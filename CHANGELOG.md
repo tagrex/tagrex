@@ -40,6 +40,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   13 seconds instead of nearly four minutes, almost all of it walking the
   folders. Changing how tags are read in Settings reads everything once more
   ([#928](https://github.com/tagrex/tagrex/issues/928)).
+- The message after an open stopped part-way closes by itself after 15
+  seconds instead of waiting to be closed, since the count under the table
+  keeps saying the same; its × still closes it sooner
+  ([#932](https://github.com/tagrex/tagrex/issues/932)).
 
 ### Fixed
 

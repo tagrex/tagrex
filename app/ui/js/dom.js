@@ -85,12 +85,17 @@ function showToast(title, parts, isError) {
   // A `keep` part waits as well without reading as a problem: an outcome the
   // user chose that is still worth reading in full (#683).
   const stays = parts.some((part) => part.problem || part.keep);
-  el("toast-close").hidden = !stays && !isError;
+  // A `linger` part is worth reading in full but says nothing that is not
+  // also shown elsewhere: it times out, given long enough to read, with a ×
+  // to close it sooner (#932).
+  const lingers = parts.some((part) => part.linger);
+  el("toast-close").hidden = !stays && !isError && !lingers;
   box.classList.toggle("error", isError);
   box.hidden = false;
   placeToast();
   clearTimeout(toast._timer);
-  if (!stays) toast._timer = setTimeout(() => (box.hidden = true), isError ? 6000 : 3200);
+  const shownFor = lingers ? 15000 : isError ? 6000 : 3200;
+  if (!stays) toast._timer = setTimeout(() => (box.hidden = true), shownFor);
 }
 
 el("toast-close").addEventListener("click", () => {
