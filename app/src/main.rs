@@ -21,9 +21,10 @@ use tauri::{Manager, State};
 use tagrex_commands::{
     ActionGroupDto, AddFolderDto, AlignMatchDto, App, AppError, BatchDto, BlockTargetsDto,
     CandidateDto, CoverArtDto, CoverExportDto, CoverSummaryDto, DropResultDto, DuplicateFileDto,
-    DuplicateGroupDto, ErrorDto, ImportFieldDto, ImportSelectionDto, ImportTrackDto, NameProbeDto,
-    NameProbesDto, PlaceholderDto, PlanDto, ProviderHub, ReleaseDto, SaveImagesDto, SearchQueryDto,
-    SettingsDto, TagEditDto, TextLinesDto, TextProbeDto, TrackDto, TransformRuleDto, UndoReportDto,
+    DuplicateGroupDto, ErrorDto, ImportFieldDto, ImportSelectionDto, ImportTrackDto, ListProgress,
+    NameProbeDto, NameProbesDto, PlaceholderDto, PlanDto, ProviderHub, ReleaseDto, SaveImagesDto,
+    SearchQueryDto, SettingsDto, TagEditDto, TextLinesDto, TextProbeDto, TrackDto,
+    TransformRuleDto, UndoReportDto,
 };
 use tagrex_core::plan::UndoMode;
 use tagrex_player::{Player, PlayerStatus};
@@ -116,6 +117,13 @@ const BPM_PROGRESS_EVENT: &str = "tagrex://bpm-progress";
 /// Emitted while the identical-audio scan decodes files (#821):
 /// `{ stage, done, total }`, `stage` being `"quick"` or `"full"`.
 const DUPLICATE_PROGRESS_EVENT: &str = "tagrex://duplicate-progress";
+/// Emitted while a folder is opened or re-read (#926): `{ stage, done, total }`,
+/// `stage` being `"finding"` (`done` files found, `total` null) or `"reading"`
+/// (`done` of `total` files read).
+const LIST_PROGRESS_EVENT: &str = "tagrex://list-progress";
+/// The most often a listing's progress is emitted (#926): one event per file
+/// would be tens of thousands for a large library.
+const LIST_PROGRESS_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
 /// Emitted while an update downloads (#602): `{ downloaded, total }` in bytes,
 /// `total` null when the server does not say.
 const UPDATE_PROGRESS_EVENT: &str = "tagrex://update-progress";
@@ -276,6 +284,88 @@ async fn list_tracks(state: State<'_, AppState>) -> Result<Vec<TrackDto>, ErrorD
     let state = state.inner().clone();
     SESSION_QUEUE
         .run(move || with_app(&state, |app| Ok(app.list_tracks())))
+        .await
+}
+
+/// Asks a running [`list_tracks_watched`] to stop (#926). Read by the listing
+/// while it holds the session, so it is not part of the session.
+#[derive(Default)]
+struct ListingControl(Arc<AtomicBool>);
+
+/// Progress of a listing (#926).
+#[derive(Clone, serde::Serialize)]
+struct ListProgressDto {
+    stage: &'static str,
+    done: usize,
+    total: Option<usize>,
+}
+
+/// [`list_tracks`] for an open or a re-read (#926): it says how far it has got
+/// on [`LIST_PROGRESS_EVENT`] and can be stopped with [`stop_listing`], which
+/// gives `None` instead of a list. A large library takes hours to read.
+#[tauri::command]
+async fn list_tracks_watched(
+    app_handle: tauri::AppHandle,
+    state: State<'_, AppState>,
+    control: State<'_, ListingControl>,
+) -> Result<Option<Vec<TrackDto>>, ErrorDto> {
+    control.0.store(false, Ordering::SeqCst);
+    let stop = control.0.clone();
+    let state = state.inner().clone();
+    SESSION_QUEUE
+        .run(move || {
+            with_app(&state, |app| {
+                let mut last: Option<(std::time::Instant, &'static str)> = None;
+                Ok(app.list_tracks_with_progress(&mut |step| {
+                    if stop.load(Ordering::SeqCst) {
+                        return false;
+                    }
+                    let (stage, done, total) = match step {
+                        ListProgress::Finding { found } => ("finding", found, None),
+                        ListProgress::Reading { done, total } => ("reading", done, Some(total)),
+                    };
+                    // The first event of a stage, the last file, and otherwise
+                    // no more often than the interval.
+                    let due = match last {
+                        Some((at, last_stage)) => {
+                            last_stage != stage
+                                || Some(done) == total
+                                || at.elapsed() >= LIST_PROGRESS_INTERVAL
+                        }
+                        None => true,
+                    };
+                    if due {
+                        last = Some((std::time::Instant::now(), stage));
+                        let _ = tauri::Emitter::emit(
+                            &app_handle,
+                            LIST_PROGRESS_EVENT,
+                            ListProgressDto { stage, done, total },
+                        );
+                    }
+                    true
+                }))
+            })
+        })
+        .await
+}
+
+#[tauri::command]
+fn stop_listing(control: State<ListingControl>) {
+    control.0.store(true, Ordering::SeqCst);
+}
+
+/// Close what is open (#926): an open stopped part-way leaves no folder open
+/// rather than a library whose files were never listed.
+#[tauri::command]
+async fn close_library(state: State<'_, AppState>) -> Result<(), ErrorDto> {
+    let state = state.inner().clone();
+    SESSION_QUEUE
+        .run(move || {
+            let mut session = state.lock().map_err(shell_error)?;
+            *session = None;
+            LIBRARY_GENERATION.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        })
         .await
 }
 
@@ -2948,6 +3038,7 @@ fn main() {
         .manage(ApplyControl::default())
         .manage(BpmControl::default())
         .manage(DuplicateControl::default())
+        .manage(ListingControl::default())
         .manage(DigestCache::default())
         .manage(PrintCache::default())
         .manage(update::PendingUpdate::default())
@@ -2989,6 +3080,9 @@ fn main() {
             open_drop,
             add_folder,
             list_tracks,
+            list_tracks_watched,
+            stop_listing,
+            close_library,
             library_root_missing,
             library_root,
             trash_files,

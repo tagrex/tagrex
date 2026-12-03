@@ -24,6 +24,7 @@ function emitMockEvent(name, payload) {
   document.dispatchEvent(new CustomEvent(name, { detail: payload }));
 }
 let mockDupCancel = false;
+let mockListStop = false;
 function plan(description, message, changes, notes = []) {
   return { description, message: { args: {}, count: null, ...message }, notes, changes };
 }
@@ -583,6 +584,31 @@ function mockInvoke(cmd, args) {
     }
     case "list_tracks":
       return Promise.resolve(s.tracks);
+    // An open or a re-read with progress (#926). `window.mockListMs = 3000`
+    // makes it take that long, long enough to see the card and press Stop.
+    case "list_tracks_watched":
+      mockListStop = false;
+      return (async () => {
+        const total = s.tracks.length;
+        const listMs = window.mockListMs || 0;
+        const steps = Math.max(1, Math.round(listMs / 100));
+        for (let step = 1; step <= steps && listMs; step += 1) {
+          if (mockListStop) return null;
+          const half = steps / 2;
+          const payload =
+            step <= half
+              ? { stage: "finding", done: Math.round((total * 40 * step) / half), total: null }
+              : { stage: "reading", done: Math.round((total * 40 * (step - half)) / half), total: total * 40 };
+          emitMockEvent("tagrex://list-progress", payload);
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        return mockListStop ? null : s.tracks;
+      })();
+    case "stop_listing":
+      mockListStop = true;
+      return Promise.resolve();
+    case "close_library":
+      return Promise.resolve();
     case "library_root_missing":
       // Set mockInvoke.state.rootMissing to a path to fake a vanished folder.
       return Promise.resolve(s.rootMissing || null);

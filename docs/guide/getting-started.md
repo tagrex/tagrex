@@ -23,6 +23,12 @@ join the table; the files already there keep their pending edits, the selection
 and the sort stay, and what is open becomes a file set rooted at the folder the
 two have in common. A folder whose files are all open already adds nothing.
 
+A large library takes a while to open, since every file's tags are read. Once it
+takes more than a moment, a card at the bottom of the table says how far it has
+got: first how many audio files have been found, then how many of them have been
+read. **Stop** on the card gives up: a stopped open leaves no folder open, and a
+stopped **Re-read** leaves the table as it was.
+
 If the open folder is renamed, moved or deleted outside TagRex, the window says
 so as soon as you come back to it, and **Re-read** says the same: open the
 folder again from its new place.

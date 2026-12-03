@@ -2550,6 +2550,15 @@ impl ImageFetch {
     }
 }
 
+/// How far a listing of the open files has got (#926).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListProgress {
+    /// Walking the folders: `found` audio files so far, the total not known yet.
+    Finding { found: usize },
+    /// Reading tags: `done` of `total` files.
+    Reading { done: usize, total: usize },
+}
+
 /// A tagging session rooted at one library directory. The root doubles as the
 /// [`Executor`] `allowed_root`, so every write is confined to the opened
 /// library.
@@ -3052,13 +3061,47 @@ impl App {
     /// this order is also what mapping-by-position (rename masks, release
     /// import) lines up against.
     pub fn list_tracks(&self) -> Vec<TrackDto> {
-        let mut tracks: Vec<TrackDto> = self
-            .source_paths()
-            .into_iter()
-            .map(|path| self.track_dto(&path))
-            .collect();
+        self.list_tracks_with_progress(&mut |_| true)
+            .unwrap_or_default()
+    }
+
+    /// [`list_tracks`](Self::list_tracks), telling `progress` how far it has got
+    /// (#926): once for every file found while the folders are walked, then
+    /// before every file it reads, and once more when all are read. A large
+    /// library takes long enough to need saying so. `progress` returning false
+    /// stops the listing, and then there is no list (`None`).
+    pub fn list_tracks_with_progress(
+        &self,
+        progress: &mut dyn FnMut(ListProgress) -> bool,
+    ) -> Option<Vec<TrackDto>> {
+        let paths = match &self.file_filter {
+            Some(files) => files.clone(),
+            None => {
+                let mut found = Vec::new();
+                for path in scanner::scan(&self.library_root, &ScanOptions::default())
+                    .filter_map(Result::ok)
+                {
+                    found.push(path);
+                    if !progress(ListProgress::Finding { found: found.len() }) {
+                        return None;
+                    }
+                }
+                found
+            }
+        };
+        let total = paths.len();
+        let mut tracks = Vec::with_capacity(total);
+        for (done, path) in paths.iter().enumerate() {
+            if !progress(ListProgress::Reading { done, total }) {
+                return None;
+            }
+            tracks.push(self.track_dto(path));
+        }
+        if !progress(ListProgress::Reading { done: total, total }) {
+            return None;
+        }
         tracks.sort_by(|a, b| natural_cmp(&a.path, &b.path));
-        tracks
+        Some(tracks)
     }
 
     /// Find likely duplicate files across the opened library (#40), by
@@ -13042,6 +13085,64 @@ mod tests {
             style: style.into(),
             ..replace_rule("", "")
         }
+    }
+
+    // ---- listing progress (#926) ----
+
+    #[test]
+    fn a_listing_reports_each_file_found_then_each_file_read() {
+        let dir = TempDir::new("list-progress");
+        dir.tagged_flac("a.flac", "Autechre", "Rain");
+        std::fs::create_dir_all(dir.0.join("sub")).unwrap();
+        dir.tagged_flac("sub/b.flac", "Autechre", "Second Bad Vilbel");
+        let app = open_app(&dir);
+        let mut seen = Vec::new();
+        let tracks = app
+            .list_tracks_with_progress(&mut |step| {
+                seen.push(step);
+                true
+            })
+            .unwrap();
+        assert_eq!(tracks.len(), 2);
+        assert_eq!(
+            seen,
+            vec![
+                ListProgress::Finding { found: 1 },
+                ListProgress::Finding { found: 2 },
+                ListProgress::Reading { done: 0, total: 2 },
+                ListProgress::Reading { done: 1, total: 2 },
+                ListProgress::Reading { done: 2, total: 2 },
+            ]
+        );
+        // The plain listing is the same list.
+        assert_eq!(
+            app.list_tracks()
+                .iter()
+                .map(|t| &t.path)
+                .collect::<Vec<_>>(),
+            tracks.iter().map(|t| &t.path).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn a_listing_told_to_stop_gives_no_list() {
+        let dir = TempDir::new("list-stop");
+        dir.tagged_flac("a.flac", "Autechre", "Rain");
+        dir.tagged_flac("b.flac", "Autechre", "Second Bad Vilbel");
+        let app = open_app(&dir);
+        // Stopped while walking.
+        assert!(app.list_tracks_with_progress(&mut |_| false).is_none());
+        // Stopped part-way through reading: the second file is never read.
+        let mut reads = 0;
+        let stopped = app.list_tracks_with_progress(&mut |step| match step {
+            ListProgress::Finding { .. } => true,
+            ListProgress::Reading { done, .. } => {
+                reads += 1;
+                done < 1
+            }
+        });
+        assert!(stopped.is_none());
+        assert_eq!(reads, 2);
     }
 
     // ---- moving files to the Trash (#213) ----

@@ -31,6 +31,7 @@ import {
   finishingApplyProgress,
 } from "./js/applyprogress.js";
 import { setDraftVisible } from "./js/activity.js";
+import { listTracksWatched } from "./js/listing.js";
 import { closeGuard } from "./js/closeguard.js";
 import {
   activeHealthLabel,
@@ -2003,7 +2004,13 @@ async function refreshLibrary() {
   try {
     // A folder that has gone is said to be gone, not counted as empty (#838).
     if (await libraryRootGone(true)) return;
-    const fresh = await invoke("list_tracks", {});
+    // With progress and Stop, as an open lists (#926); stopped, the table
+    // stays as it was.
+    const fresh = await listTracksWatched(folderName(openedRoot));
+    if (!fresh) {
+      toast(msg("listing.rereadStopped"));
+      return;
+    }
     const present = new Set(fresh.map((track) => track.path));
     const goneFromSelection = [...selection].filter((path) => !present.has(path));
     const goneFromEdits = [...edits.keys()].filter((path) => !present.has(path));
@@ -2162,7 +2169,20 @@ async function afterOpen(label) {
   // belong to the person rather than to the folder they happen to have open —
   // so they are handed to it again (#48).
   await pushFieldLocks();
-  setTracks(await invoke("list_tracks", {}));
+  // A large library takes long to list, so the listing shows its progress and
+  // can be stopped (#926). Stopped, the folder is not opened at all: the
+  // session is closed and the window goes back to having nothing open.
+  const listed = await listTracksWatched(folderName(label));
+  const stopped = listed === null;
+  if (stopped) {
+    await invoke("close_library", {});
+    setDropFolders(null);
+    setSessionRoot("");
+    openedRoot = "";
+    rootInput.value = "";
+    renderRootDisplay();
+  }
+  setTracks(listed || []);
   // The scanner lists names as text (`1, 10, 2`); the header's sort is what the
   // table shows, here as after an apply (#196, #526).
   sortTracks();
@@ -2196,6 +2216,11 @@ async function afterOpen(label) {
   syncFilterControls(); // clears the parsed query + any regex-error state
   setGroupBy(dropFolders ? "drop" : groupByPref(), { persist: false, rerender: false });
   renderTracks();
+  if (stopped) {
+    updateRefreshButton();
+    toast(msg("listing.openStopped", { folder: folderName(label) }));
+    return;
+  }
   // Mask columns (#150) are rendered by the backend, so they arrive a beat after
   // the rows do. The table paints immediately with the cells blank and repaints
   // once the values land — a visible column is never worth blocking the open on.

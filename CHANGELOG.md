@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Opening or re-reading a folder shows its progress on the activity card once
+  it takes more than a moment: how many audio files have been found, then how
+  many of them have been read. **Stop** gives up: a stopped open leaves no
+  folder open, a stopped re-read leaves the table as it was
+  ([#926](https://github.com/tagrex/tagrex/issues/926)).
+
 ### Fixed
 
 - The hover fill of the folder path in the path row sits 2px inside the
