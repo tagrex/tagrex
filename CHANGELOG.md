@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   says how many of how many that is, instead of leaving no folder open;
   **Re-read** lists the rest without reading those files again
   ([#930](https://github.com/tagrex/tagrex/issues/930)).
+- After an open stopped part-way, the count under the table reads "N files of
+  M" with a **Read the rest** button beside it for as long as the table lists
+  only part of the folder, and the message about the stop stays until it is
+  closed. An open stopped after its last file was read counts as complete
+  ([#931](https://github.com/tagrex/tagrex/issues/931)).
 
 ### Changed
 

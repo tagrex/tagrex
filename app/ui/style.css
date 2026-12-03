@@ -5253,6 +5253,11 @@ td[data-field="year"],
 #status-sel .status-hidden {
   color: var(--del);
 }
+/* Read the rest, after a stopped open (#931): the size of the count it
+   follows, not the smaller size of the other inline text buttons. */
+#status-sel .status-read-rest {
+  font-size: inherit;
+}
 
 /* ---- TAGGER sub-tabs: ONLINE / EDITOR (#77) ----
    The tagger panel fills the mode column and manages its own scroll, so the

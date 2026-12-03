@@ -248,6 +248,10 @@ const undoBtn = el("undo");
 const redoBtn = el("redo");
 const selectAll = el("select-all");
 const statusSel = el("status-sel");
+// How many files the folder holds when its open was stopped part-way (#931):
+// the table lists only those read, and its footer says so, with a way to read
+// the rest. Any listing of every file outgrows it, which retires the note.
+let partialOf = 0;
 
 // ---- helpers ----
 
@@ -1290,7 +1294,20 @@ function updateStatus() {
   // While a preview is staged, the rows outside it recede and the selection
   // alone reads as wrong (#777): the count the action bar applies goes beside it.
   const staged = diffByPath ? ` · ${applySelection.size} ${msg("diff.toApply")}` : "";
-  statusSel.textContent = `${files} · ${tn("count.selected", selected)}${staged}`;
+  // A stopped open (#931): "N files of M", and the button that reads the rest.
+  const partial = partialOf > total;
+  statusSel.textContent = partial ? msg("status.partialOf", { files, total: partialOf }) : files;
+  if (partial) {
+    const readRest = document.createElement("button");
+    readRest.type = "button";
+    readRest.className = "text-btn status-read-rest";
+    readRest.textContent = msg("status.readRest");
+    readRest.title = msg("status.readRestTitle");
+    readRest.disabled = !!diffByPath;
+    readRest.addEventListener("click", refreshLibrary);
+    statusSel.append(" · ", readRest);
+  }
+  statusSel.append(` · ${tn("count.selected", selected)}${staged}`);
   // A filter hides rows without deselecting them (#809): selected files out of
   // sight still take part in the next action, so the bar counts them.
   const hidden = filtering && selected ? tracks.filter((track) => selection.has(track.path) && !matchesFilter(track)).length : 0;
@@ -2009,11 +2026,14 @@ async function refreshLibrary() {
     const listing = await listTracksWatched(folderName(openedRoot));
     // The table already lists every file, so a part of them is not shown in
     // its place (#930).
-    if (!listing.complete) {
+    // Stopped after the last file was read, nothing is missing (#931).
+    const whole = listing.complete || (listing.total > 0 && listing.tracks.length === listing.total);
+    if (!whole) {
       toast(msg("listing.rereadStopped"));
       return;
     }
     const fresh = listing.tracks;
+    partialOf = 0; // every file is listed now (#931)
     const present = new Set(fresh.map((track) => track.path));
     const goneFromSelection = [...selection].filter((path) => !present.has(path));
     const goneFromEdits = [...edits.keys()].filter((path) => !present.has(path));
@@ -2179,8 +2199,9 @@ async function afterOpen(label) {
   // closed and the window goes back to having nothing open.
   const listing = await listTracksWatched(folderName(label));
   const listed = listing.tracks;
-  const partial = !listing.complete && listed.length > 0;
-  const stopped = !listing.complete && !partial;
+  // Stopped after the last file was read, nothing is missing (#931).
+  const partial = !listing.complete && listed.length > 0 && listed.length < listing.total;
+  const stopped = !listing.complete && listed.length === 0;
   if (stopped) {
     await invoke("close_library", {});
     setDropFolders(null);
@@ -2190,6 +2211,7 @@ async function afterOpen(label) {
     renderRootDisplay();
   }
   setTracks(listed);
+  partialOf = partial ? listing.total : 0; // the footer's note (#931)
   // The scanner lists names as text (`1, 10, 2`); the header's sort is what the
   // table shows, here as after an apply (#196, #526).
   sortTracks();
@@ -2249,14 +2271,16 @@ async function afterOpen(label) {
   } catch (e) {
     setAside = null; // an older backend without the command: nothing to report
   }
+  // Stopped part-way, the toast stays and points at the footer's button (#931).
+  const notes = partial ? [{ text: msg("listing.openPartialRest"), keep: true }] : [];
   if (setAside) {
-    report(opened, [
+    notes.push(
       { text: msg("app.journalReset"), problem: true },
       { text: msg("app.journalSetAside", { path: setAside }), problem: false },
-    ]);
-  } else {
-    toast(opened);
+    );
   }
+  if (notes.length) report(opened, notes);
+  else toast(opened);
 }
 
 // Add `folder`'s files to the files already open (#846). Not a reopen: the
