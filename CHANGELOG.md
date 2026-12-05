@@ -51,6 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   field, like the fills of the tools beside it, instead of running into the
   field's border on the left
   ([#925](https://github.com/tagrex/tagrex/issues/925)).
+- The parallel listing test finds its track by path components instead of a
+  string ending in `d3/t5.flac`, which never matched the `\` Windows lists, so
+  the Windows CI job passes again. Test-only; nothing shipped changes
+  ([#933](https://github.com/tagrex/tagrex/issues/933)).
 
 ## [1.14.2] - 2026-12-02
 

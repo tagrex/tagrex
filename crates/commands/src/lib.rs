@@ -13373,7 +13373,8 @@ mod tests {
         assert!(broken[0].path.ends_with("broken.flac"));
         let title = tracks
             .iter()
-            .find(|t| t.path.ends_with("d3/t5.flac"))
+            // By components: Windows lists `d3\t5.flac` (#933).
+            .find(|t| Path::new(&t.path).ends_with("d3/t5.flac"))
             .and_then(|t| t.tags.get("title").cloned());
         assert_eq!(title.as_deref(), Some("Title 3-5"));
         // A second listing finds every readable file unchanged in the cache.
