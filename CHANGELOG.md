@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The activity card that reports a finished Apply (tags written, files
+  renamed, a release imported, covers changed) carries an **Undo** button
+  that takes back exactly that batch, with the same checks as Undo in the
+  table toolbar. The card stays longer while it offers Undo and waits while
+  the pointer or the focus is on it; the button goes once anything newer is
+  written, so it never undoes something other than what the card names
+  ([#935](https://github.com/tagrex/tagrex/issues/935)).
 - Opening or re-reading a folder shows its progress on the activity card once
   it takes more than a moment: how many audio files have been found, then how
   many of them have been read. **Stop** gives up: a stopped open leaves no

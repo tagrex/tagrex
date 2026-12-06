@@ -7722,6 +7722,10 @@ body.drag-active #drop-overlay {
   max-width: 100%;
   min-width: 0;
 }
+/* Room for the outcome's Undo button (#935) without eliding the outcome. */
+.ab-activity:has(.act-undo:not([hidden])) {
+  width: 460px;
+}
 .act-head {
   display: flex;
   align-items: center;
@@ -7805,11 +7809,22 @@ body.drag-active #drop-overlay {
   height: 10px;
 }
 .act-stop[hidden],
+.act-undo[hidden],
 .act-dismiss[hidden] {
   display: none;
 }
 .diff-actionbar .act-stop:hover:not(:disabled) {
   color: var(--del);
+}
+.diff-actionbar .act-undo {
+  flex: 0 0 auto;
+  height: var(--ctl-h-sm);
+  padding: 0 var(--space-4);
+  font-size: var(--text-xs);
+}
+.act-undo .ico {
+  width: 12px;
+  height: 12px;
 }
 .act-dismiss.icon {
   flex: 0 0 auto;

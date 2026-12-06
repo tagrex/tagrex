@@ -13,6 +13,8 @@ import { el } from "./dom.js";
 import { closeGuard } from "./closeguard.js";
 
 const HOLD_MS = 1400;
+// An outcome that offers Undo (#935) stays long enough to reach the button.
+const UNDO_HOLD_MS = 9000;
 const LEAVE_MS = 200;
 const EASING = "cubic-bezier(.22,1,.36,1)";
 
@@ -32,6 +34,11 @@ let holdTimer = null;
 let leaveTimer = null;
 let frame = null;
 let latest = null;
+// What the card's Undo button runs (#935), while it is offered.
+let onUndo = null;
+// Whether the pointer or the focus is in the card: a held outcome waits then.
+let hovered = false;
+let focused = false;
 
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -52,6 +59,26 @@ function clearTimers() {
   if (frame !== null) cancelAnimationFrame(frame);
   frame = null;
   latest = null;
+}
+
+function hideUndo() {
+  onUndo = null;
+  el("act-undo").hidden = true;
+}
+
+// How long a finished outcome stays before the card goes.
+function holdMs() {
+  return onUndo ? UNDO_HOLD_MS : HOLD_MS;
+}
+
+// A held outcome closes on its timer. One that offers Undo waits while the
+// user is reaching for it: the timer starts again once pointer and focus leave.
+function scheduleHold() {
+  clearTimeout(holdTimer);
+  holdTimer = null;
+  if (state !== "success" && state !== "cancelled") return;
+  if (onUndo && (hovered || focused)) return;
+  holdTimer = setTimeout(close, holdMs());
 }
 
 // The bar is centred by translateX(-50%), so every keyframe keeps it.
@@ -144,6 +171,7 @@ function close() {
   owner = null;
   foregroundOwner = false;
   onStop = null;
+  hideUndo();
   delete bar.dataset.activity;
   if (draftWanted) {
     card.hidden = true;
@@ -199,6 +227,7 @@ export function beginActivity({ title, detail = "", stop = null, foreground = fa
   el("act-stop").hidden = !stop;
   el("act-stop").disabled = false;
   el("act-dismiss").hidden = true;
+  hideUndo();
   showCard(from);
   return {
     /// { title?, detail?, percent? (null = not known yet), stoppable? }
@@ -215,7 +244,8 @@ export function beginActivity({ title, detail = "", stop = null, foreground = fa
       el("act-detail").textContent = stopDetail;
     },
     /// outcome: "success" | "cancelled" | "error" | null (just close).
-    finish(outcome = null, outcomeTitle = "", outcomeDetail = "") {
+    /// `undo`, on a success, puts an Undo button on the card that runs it.
+    finish(outcome = null, outcomeTitle = "", outcomeDetail = "", { undo = null } = {}) {
       if (owner !== me) return;
       closeGuard.set("activity", false);
       if (frame !== null) cancelAnimationFrame(frame);
@@ -233,16 +263,29 @@ export function beginActivity({ title, detail = "", stop = null, foreground = fa
       el("act-meter").setAttribute("aria-label", outcomeTitle);
       el("act-detail").textContent = outcomeDetail;
       el("act-stop").hidden = true;
-      el("act-dismiss").hidden = outcome !== "error";
+      onUndo = outcome === "success" && undo ? undo : null;
+      el("act-undo").hidden = !onUndo;
+      // An outcome that waits longer gets a way to close it sooner.
+      el("act-dismiss").hidden = outcome !== "error" && !onUndo;
       paintMeter(outcome === "success" ? 100 : null);
       morph(from);
       const mark = card.querySelector(outcome === "success" ? ".act-check" : ".act-alert");
       animate(mark, [{ opacity: 0, transform: "scale(.6)" }, { opacity: 1, transform: "scale(1)" }], 300);
       animate(el("act-title"), [{ opacity: 0.35, transform: "translateY(3px)" }, { opacity: 1, transform: "translateY(0)" }], 280);
       // An error waits for the user; anything else holds, then goes.
-      if (outcome !== "error") holdTimer = setTimeout(close, HOLD_MS);
+      if (outcome !== "error") scheduleHold();
     },
   };
+}
+
+/// Takes the card's Undo away (#935): the history moved on, so the button
+/// would no longer undo what the card reports. The outcome then goes as a
+/// plain one does.
+export function withdrawUndo() {
+  if (!onUndo) return;
+  hideUndo();
+  el("act-dismiss").hidden = true;
+  scheduleHold();
 }
 
 /// What the staged plan wants: the pill shown or not. While the card is up it
@@ -263,3 +306,26 @@ el("act-stop").addEventListener("click", () => {
   if (state === "running" && onStop) onStop();
 });
 el("act-dismiss").addEventListener("click", close);
+el("act-undo").addEventListener("click", () => {
+  const run = onUndo;
+  if (!run) return;
+  // Spent at once: a second click must not undo the batch before this one.
+  hideUndo();
+  run();
+});
+card.addEventListener("pointerenter", () => {
+  hovered = true;
+  scheduleHold();
+});
+card.addEventListener("pointerleave", () => {
+  hovered = false;
+  scheduleHold();
+});
+card.addEventListener("focusin", () => {
+  focused = true;
+  scheduleHold();
+});
+card.addEventListener("focusout", (e) => {
+  focused = card.contains(e.relatedTarget);
+  scheduleHold();
+});

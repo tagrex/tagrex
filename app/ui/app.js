@@ -30,7 +30,7 @@ import {
   endUndoProgress,
   finishingApplyProgress,
 } from "./js/applyprogress.js";
-import { setDraftVisible } from "./js/activity.js";
+import { setDraftVisible, withdrawUndo } from "./js/activity.js";
 import { listTracksWatched, listingStoppable, stopListing } from "./js/listing.js";
 import { closeGuard } from "./js/closeguard.js";
 import {
@@ -1759,9 +1759,19 @@ function diffCell(change, field, track) {
   return { text: nv, cls: "dirty", title: msg("app.was", { old: ov || "∅" }), old: ov };
 }
 
+// The newest batch in the history, as last read (#935): the activity card's
+// Undo belongs to one batch and goes once another is on top.
+let historyTop = null;
+let undoOfferedFor = null;
+
 async function refreshHistory() {
   try {
     const batches = await invoke("history", {});
+    historyTop = batches.length ? batches[0].id : null;
+    if (undoOfferedFor !== null && undoOfferedFor !== historyTop) {
+      undoOfferedFor = null;
+      withdrawUndo();
+    }
     undoBtn.disabled = batches.length === 0;
     // Undo is icon-only now (#115) — reflect the batch count in the tooltip /
     // aria-label instead of overwriting the SVG with text.
@@ -2557,7 +2567,10 @@ async function apply() {
     syncSelectionUI();
     refreshCustomColumnCells();
     await refreshHistory();
-    outcome = ["success", appliedText];
+    // The card offers to take this batch back (#935), and only this one.
+    const batchId = historyTop;
+    undoOfferedFor = batchId;
+    outcome = ["success", appliedText, "", batchId === null ? {} : { undo: () => undo(batchId) }];
   } catch (e) {
     // A cancel is the user's own doing and left everything as it was: say so
     // rather than raising it as a failure (#437). A failure after the write
@@ -2592,14 +2605,21 @@ function undoKeptParts(kept) {
   return parts;
 }
 
-async function undo() {
+// `expectedId` is the batch the activity card's Undo was offered for (#935):
+// when something newer is on top by now, nothing is undone.
+async function undo(expectedId = null) {
   // The backend takes one job at a time; a second click would only queue (#448).
   if (applying || undoing) return;
   undoing = true;
+  undoOfferedFor = null;
   let outcome = null;
   try {
     const batches = await invoke("history", {});
     if (batches.length === 0) return;
+    if (expectedId !== null && batches[0].id !== expectedId) {
+      toast(msg("undo.offerStale"), true);
+      return;
+    }
     // What is being undone, read before the undo takes it off the history.
     const undoneBatch = batches[0];
     await beginUndoProgress();
@@ -3350,7 +3370,7 @@ document.addEventListener("click", (e) => {
 });
 
 applyBtn.addEventListener("click", apply);
-undoBtn.addEventListener("click", undo);
+undoBtn.addEventListener("click", () => undo());
 redoBtn.addEventListener("click", redo);
 el("fields-add").addEventListener("click", addCustomField);
 el("fields-add-toggle").addEventListener("click", openAddField);

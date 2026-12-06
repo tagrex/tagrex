@@ -69,9 +69,10 @@ export function finishingApplyProgress() {
 }
 
 /// `outcome` is "success", "cancelled", "error" or null (close at once).
-export function endApplyProgress(outcome = null, title = "", detail = "") {
+/// `options.undo` offers an Undo button on a success (#935).
+export function endApplyProgress(outcome = null, title = "", detail = "", options = {}) {
   stopListening();
-  if (activity) activity.finish(outcome, title, detail);
+  if (activity) activity.finish(outcome, title, detail, options);
   activity = null;
 }
 
