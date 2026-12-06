@@ -15,6 +15,13 @@
 </p>
 
 <p align="center">
+  <a href="https://tagrex.github.io/tagrex/"><b>Website</b></a> ·
+  <a href="https://github.com/tagrex/tagrex/releases/latest">Download</a> ·
+  <a href="docs/guide/README.md">User guide</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
+
+<p align="center">
   <img src="docs/img/platforms-dark.png#gh-dark-mode-only" width="420" alt="Runs on macOS, Windows and Linux. Built with Rust and Tauri.">
   <img src="docs/img/platforms-light.png#gh-light-mode-only" width="420" alt="Runs on macOS, Windows and Linux. Built with Rust and Tauri.">
 </p>
@@ -45,6 +52,8 @@
 ## Install
 
 Builds are on the [Releases](https://github.com/tagrex/tagrex/releases) page.
+The [website](https://tagrex.github.io/tagrex/) offers the right one for your
+system.
 
 | Platform | Architectures | Package |
 | --- | --- | --- |

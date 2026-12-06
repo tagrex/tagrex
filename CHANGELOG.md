@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   the files of the newest release on their own, so a release needs no change
   to the site. It is published from `site/` by a GitHub Pages workflow
   ([#949](https://github.com/tagrex/tagrex/issues/949)).
+- The README links the website from its header, next to the download, the
+  user guide and the changelog, and its Install section points at the website
+  for the right download
+  ([#954](https://github.com/tagrex/tagrex/issues/954)).
 
 ### Fixed
 
