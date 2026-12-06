@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.15.1] - 2026-12-07
+
+A fix release. On macOS the window buttons stay where they belong after the
+restart that follows an in-app update; 1.15.0 came back with them above the
+wordmark. Writes are safer: a write that fails, at any step, leaves the file
+exactly as it was, a write never leaves a file the app could read unreadable,
+and MP3s whose comment states no language take edits again. The project also
+has a website now.
+
 ### Added
 
 - A project website at https://tagrex.github.io/tagrex/: what the app does,
