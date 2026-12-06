@@ -1,0 +1,4 @@
+@font-face { font-family: "Plex"; src: url(tagrex-sans.woff2) format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Plex"; src: url(tagrex-sans-medium.woff2) format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Plex"; src: url(tagrex-sans-bold.woff2) format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Plex Mono"; src: url(tagrex-mono.woff2) format("woff2"); font-weight: 400; font-display: swap; }

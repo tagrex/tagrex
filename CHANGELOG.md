@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- A project website at https://tagrex.github.io/tagrex/: what the app does,
+  a 30-second clip recorded in the released app, and downloads that point at
+  the files of the newest release on their own, so a release needs no change
+  to the site. It is published from `site/` by a GitHub Pages workflow
+  ([#949](https://github.com/tagrex/tagrex/issues/949)).
+
 ## [1.15.0] - 2026-12-06
 
 A release for large libraries. Opening a folder of tens of thousands of files

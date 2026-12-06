@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TagRex · A free tag editor for your music library</title>
+<meta name="description" content="TagRex is a free, open-source tag editor for music libraries on Windows, macOS and Linux: edit tags and file names in a table, preview every change, and undo any batch, even after a restart.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="TagRex · A free tag editor for your music library">
+<meta property="og:description" content="Edit tags and file names in a table, see every change before anything is written, and roll any batch back, even after a restart.">
+<meta property="og:url" content="https://tagrex.github.io/tagrex/">
+<meta property="og:image" content="https://tagrex.github.io/tagrex/img/social-preview.jpg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/logo.svg">
+<link rel="stylesheet" href="assets/fonts.css">
+<style>
+:root {
+  --bg: #0c0e11;
+  --bg-2: #12151a;
+  --card: #161a20;
+  --line: #242a33;
+  --text: #e9ecef;
+  --muted: #9aa3ad;
+  --dim: #6b737d;
+  --accent: #14a67d;
+  --accent-hi: #3fd3a3;
+  --accent-deep: #0b7d5c;
+  --radius: 18px;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 400 17px/1.6 "Plex", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+a { color: inherit; text-decoration: none; }
+code, .mono { font-family: "Plex Mono", ui-monospace, monospace; }
+.wrap { width: min(1180px, 100% - 48px); margin-inline: auto; }
+
+/* nav */
+nav {
+  position: sticky; top: 0; z-index: 10;
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  background: transparent;
+  border-bottom: 1px solid transparent;
+  transition: border-color .3s, background .3s;
+}
+nav.scrolled { border-bottom-color: var(--line); background: rgba(12, 14, 17, .72); }
+nav .wrap { display: flex; align-items: center; gap: 28px; height: 64px; }
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand img.logo { width: 28px; height: 28px; }
+.brand img.word { height: 20px; }
+nav .links { display: flex; gap: 24px; margin-left: auto; font-size: 15px; color: var(--muted); }
+nav .links a:hover { color: var(--text); }
+.btn {
+  display: inline-flex; align-items: center; gap: 10px;
+  height: 44px; padding: 0 20px; border-radius: 12px;
+  font-weight: 500; font-size: 15px; white-space: nowrap;
+  transition: transform .2s, background .2s, box-shadow .2s, border-color .2s;
+}
+.btn.primary {
+  background: linear-gradient(180deg, #17b588, var(--accent-deep));
+  color: #fff;
+  box-shadow: 0 1px 0 rgba(255,255,255,.25) inset, 0 8px 30px -8px rgba(20,166,125,.6);
+}
+.btn.primary:hover { transform: translateY(-1px); box-shadow: 0 1px 0 rgba(255,255,255,.25) inset, 0 14px 40px -10px rgba(20,166,125,.8); }
+.btn.ghost { border: 1px solid var(--line); color: var(--text); background: rgba(255,255,255,.02); }
+.btn.ghost:hover { border-color: #3a424d; background: rgba(255,255,255,.05); }
+.btn.small { height: 36px; padding: 0 14px; font-size: 14px; border-radius: 10px; }
+.btn svg { width: 18px; height: 18px; }
+
+/* hero */
+.hero { position: relative; padding: 96px 0 0; text-align: center; }
+.hero::before {
+  content: ""; position: absolute; inset: -200px 0 auto; height: 900px; z-index: -1;
+  background:
+    radial-gradient(600px 340px at 50% 30%, rgba(63,211,163,.18), transparent 70%),
+    radial-gradient(900px 500px at 50% 70%, rgba(11,125,92,.14), transparent 70%);
+}
+.eyebrow {
+  display: inline-flex; align-items: center; gap: 10px;
+  padding: 6px 14px 6px 8px; border-radius: 999px;
+  border: 1px solid var(--line); background: rgba(255,255,255,.03);
+  font-size: 13px; color: var(--muted);
+}
+.eyebrow b { background: var(--accent-deep); color: #fff; font-weight: 500; padding: 2px 8px; border-radius: 999px; font-size: 12px; }
+h1 {
+  font-size: clamp(44px, 7vw, 84px); line-height: 1.02; letter-spacing: -.035em;
+  font-weight: 700; margin: 28px auto 22px; max-width: 14ch;
+}
+h1 .grad { background: linear-gradient(100deg, var(--accent-hi), #9cf0d2 60%, var(--accent-hi)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lede { font-size: clamp(18px, 2vw, 21px); color: var(--muted); max-width: 620px; margin: 0 auto 36px; }
+.cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.cta-note { margin-top: 14px; font-size: 13px; color: var(--dim); }
+
+.shot-stage { perspective: 2000px; margin-top: 72px; overflow-x: clip; }
+.shot {
+  width: min(1240px, 100%); height: auto; margin: 0 auto; display: block;
+  transform: rotateX(18deg) scale(.94); transform-origin: 50% 0;
+  transition: transform .1s linear;
+  filter: drop-shadow(0 60px 80px rgba(0,0,0,.55));
+  -webkit-mask-image: linear-gradient(180deg, #000 70%, transparent);
+          mask-image: linear-gradient(180deg, #000 70%, transparent);
+}
+
+/* sources */
+.sources { padding: 40px 0 100px; text-align: center; }
+.sources p { font-size: 13px; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); margin: 0 0 22px; }
+.sources ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 46px; }
+.sources li { font-size: 22px; font-weight: 500; color: #c3c9cf; letter-spacing: -.01em; opacity: .8; }
+
+/* pillars */
+.pillar { display: grid; grid-template-columns: 5fr 7fr; gap: 64px; align-items: center; padding: 70px 0; }
+.pillar.flip { grid-template-columns: 7fr 5fr; }
+.pillar.flip .copy { order: 2; }
+.kicker { font-family: "Plex Mono", monospace; font-size: 13px; color: var(--accent-hi); letter-spacing: .04em; }
+h2 { font-size: clamp(32px, 4vw, 48px); line-height: 1.08; letter-spacing: -.03em; margin: 14px 0 18px; font-weight: 700; }
+.copy p { color: var(--muted); margin: 0 0 16px; }
+.copy ul { list-style: none; padding: 0; margin: 22px 0 0; display: grid; gap: 10px; }
+.copy li { display: flex; gap: 12px; color: #c9cfd5; font-size: 16px; }
+.copy li::before { content: ""; flex: none; width: 18px; height: 18px; margin-top: 4px; border-radius: 6px; background: rgba(20,166,125,.16) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%233fd3a3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/14px no-repeat; }
+.frame {
+  position: relative; border-radius: var(--radius); overflow: hidden;
+  border: 1px solid var(--line); background: var(--bg-2);
+  box-shadow: 0 40px 80px -30px rgba(0,0,0,.7);
+}
+.frame img { display: block; width: 100%; }
+.frame.crop { aspect-ratio: 16 / 10.5; }
+.frame.crop picture { display: contents; }
+.frame.crop img { width: 160%; max-width: none; transform: translate(var(--x, 0), var(--y, 0)); }
+.frame::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 1px 0 rgba(255,255,255,.06); pointer-events: none; }
+
+/* journal visual */
+.journal { padding: 26px; display: grid; gap: 10px; }
+.entry {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 16px; align-items: center;
+  padding: 14px 16px; border-radius: 12px; background: var(--card); border: 1px solid var(--line);
+  font-size: 15px;
+}
+.entry .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px rgba(20,166,125,.15); }
+.entry.undone { opacity: .5; }
+.entry.undone .dot { background: var(--dim); box-shadow: none; }
+.entry small { display: block; color: var(--dim); font-size: 13px; }
+.entry .act { font-size: 13px; color: var(--accent-hi); border: 1px solid rgba(63,211,163,.3); padding: 4px 10px; border-radius: 8px; }
+.restart { text-align: center; font-family: "Plex Mono", monospace; font-size: 12px; color: var(--dim); padding: 6px 0; letter-spacing: .1em; }
+.restart::before, .restart::after { content: "  ────  "; color: var(--line); }
+
+/* bento */
+.section-head { text-align: center; max-width: 720px; margin: 0 auto 48px; }
+.section-head p { color: var(--muted); }
+.bento { display: grid; grid-template-columns: repeat(6, 1fr); gap: 16px; padding-bottom: 120px; }
+.tile {
+  grid-column: span 2; position: relative; overflow: hidden;
+  padding: 26px; border-radius: var(--radius); background: linear-gradient(180deg, #171b22, #12151a);
+  border: 1px solid var(--line); min-height: 220px;
+  transition: border-color .3s, transform .3s;
+}
+.tile:hover { border-color: #33503f; transform: translateY(-2px); }
+.tile.wide { grid-column: span 3; }
+.tile h3 { margin: 0 0 8px; font-size: 19px; letter-spacing: -.01em; }
+.tile p { margin: 0; color: var(--muted); font-size: 15px; }
+.tile .art { margin-top: 22px; }
+.mask {
+  font-family: "Plex Mono", monospace; font-size: 14px; padding: 14px 16px; border-radius: 10px;
+  background: #0d1013; border: 1px solid var(--line); color: #c9cfd5;
+}
+.mask .f { color: #ffb86b; } .mask .v { color: var(--accent-hi); }
+.mask .out { display: block; margin-top: 8px; color: var(--dim); }
+.bpm { display: flex; align-items: flex-end; gap: 3px; height: 54px; }
+.bpm i { flex: 1; background: linear-gradient(180deg, var(--accent-hi), var(--accent-deep)); border-radius: 2px; animation: beat 1.2s ease-in-out infinite; transform-origin: bottom; }
+@keyframes beat { 0%,100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
+.bpm-n { font-family: "Plex Mono", monospace; font-size: 34px; font-weight: 400; color: var(--text); margin-top: 10px; }
+.bpm-n small { font-size: 14px; color: var(--dim); margin-left: 6px; }
+.langs { display: flex; flex-wrap: wrap; gap: 8px; }
+.langs span { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); font-size: 14px; color: #c9cfd5; }
+.lock { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 10px; background: #0d1013; border: 1px solid var(--line); font-size: 14px; }
+.lock + .lock { margin-top: 8px; }
+.lock .k { color: var(--dim); width: 64px; }
+.lock .lk { margin-left: auto; color: var(--accent-hi); }
+.dup { display: grid; gap: 8px; }
+.dup div { display: flex; justify-content: space-between; font-size: 14px; padding: 10px 14px; border-radius: 10px; background: #0d1013; border: 1px solid var(--line); }
+.dup .pc { font-family: "Plex Mono", monospace; color: var(--accent-hi); }
+.chat { display: grid; gap: 8px; font-size: 14px; }
+.chat .me { justify-self: end; background: var(--accent-deep); color: #fff; padding: 8px 12px; border-radius: 12px 12px 4px 12px; max-width: 85%; }
+.chat .bot { justify-self: start; background: #0d1013; border: 1px solid var(--line); padding: 8px 12px; border-radius: 12px 12px 12px 4px; max-width: 90%; color: #c9cfd5; }
+
+/* platforms */
+.platforms { position: relative; padding: 110px 0; border-top: 1px solid var(--line); background: linear-gradient(180deg, #0e1114, var(--bg)); }
+/* the small record: a nod to the sleeve, half above the section's edge */
+.disc {
+  position: absolute; left: 50%; top: -84px; width: 168px; aspect-ratio: 1; margin-left: -84px; border-radius: 50%;
+  background: repeating-radial-gradient(circle, #101113 0 1px, #1b1d20 1.4px 2.4px), #121315;
+  box-shadow: 0 0 0 1px #262a30, 0 24px 50px -18px rgba(0,0,0,.9), 0 0 60px -10px rgba(20,166,125,.25);
+  transition: transform .6s cubic-bezier(.2,.8,.2,1);
+}
+.disc:hover { transform: translateY(-6px); }
+.disc::before { /* sheen, stays still while the record turns */
+  content: ""; position: absolute; inset: 0; border-radius: 50%; z-index: 1; pointer-events: none;
+  background: conic-gradient(from 20deg, transparent 0 9%, rgba(255,255,255,.13) 13%, transparent 19% 52%, rgba(255,255,255,.08) 63%, transparent 69%);
+}
+.disc .spin { position: absolute; inset: 0; border-radius: 50%; animation: spin 6s linear infinite; }
+.disc .lab {
+  position: absolute; inset: 30%; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #19b386, #0b7d5c 70%);
+}
+.disc .lab::after { content: ""; position: absolute; left: 50%; top: 50%; width: 9%; aspect-ratio: 1; margin: -4.5% 0 0 -4.5%; border-radius: 50%; background: var(--bg); }
+.disc svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.disc text { font-family: "Plex Mono", monospace; fill: #e6f5ef; }
+.disc .t-top { font-size: 10px; letter-spacing: 3.2px; }
+.disc .t-bottom { font-size: 8px; letter-spacing: 1.6px; }
+.disc circle { fill: #e6f5ef; opacity: .8; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .disc .spin { animation: none; } }
+.platforms .section-head { padding-top: 30px; }
+
+.plats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 10px; }
+.plat { padding: 28px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--card); display: flex; flex-direction: column; gap: 6px; }
+.plat.me { border-color: rgba(63,211,163,.45); box-shadow: 0 0 0 4px rgba(20,166,125,.08); }
+.plat h3 { margin: 0; font-size: 22px; }
+.plat p { margin: 0 0 18px; color: var(--muted); font-size: 15px; }
+.plat .pk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.plat .pk + .btn { margin-top: auto; }
+.plat .pk:last-of-type { margin-bottom: 22px; }
+.plat .pk .arch { width: 76px; font-size: 12.5px; color: var(--dim); font-family: "Plex Mono", monospace; }
+.plat .pk a { font-family: "Plex Mono", monospace; font-size: 12.5px; padding: 3px 8px; border-radius: 6px; background: #0d1013; border: 1px solid var(--line); color: #c9cfd5; text-decoration: none; transition: border-color .2s, color .2s; }
+.plat .pk a:hover { border-color: rgba(63,211,163,.5); color: var(--accent-hi); }
+.plat .btn { margin-top: auto; justify-content: center; }
+.plat .file { min-height: 1.4em; margin-top: 10px; text-align: center; font-family: "Plex Mono", monospace; font-size: 12px; color: var(--dim); }
+.firstrun { max-width: 640px; margin: 26px auto 0; text-align: center; font-size: 14px; color: var(--dim); }
+.firstrun a { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+.allfiles { text-align: center; margin: 14px 0 0; font-size: 15px; }
+.allfiles a { color: var(--muted); }
+.allfiles a:hover { color: var(--accent-hi); }
+
+footer { padding: 40px 0 60px; color: var(--dim); font-size: 14px; }
+footer .wrap { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+footer .grow { flex: 1; }
+footer a:hover { color: var(--text); }
+
+.reveal { opacity: 0; transform: translateY(24px); transition: opacity .9s cubic-bezier(.2,.7,.2,1), transform .9s cubic-bezier(.2,.7,.2,1); }
+.reveal.in { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .reveal { opacity: 1; transform: none; } .shot { transform: none !important; } .bpm i { animation: none; } }
+@media (max-width: 900px) {
+  nav .links { display: none; }
+  .pillar, .pillar.flip { grid-template-columns: 1fr; gap: 32px; }
+  .pillar.flip .copy { order: 0; }
+  .bento { grid-template-columns: 1fr; }
+  .tile, .tile.wide { grid-column: auto; }
+  .plats { grid-template-columns: 1fr; }
+  nav .btn { margin-left: auto; }
+}
+@media (max-width: 560px) {
+  .hero { padding-top: 64px; }
+  .eyebrow .sys { display: none; }
+  .plat { padding: 22px; }
+  .plat .pk .arch { width: 60px; }
+  footer .wrap { gap: 14px 20px; }
+  footer .grow { flex-basis: 100%; order: -1; }
+}
+
+/* real recording */
+.watch { padding: 20px 0 90px; }
+.watch .section-head { margin-bottom: 34px; }
+.player { position: relative; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); background: #16181d; box-shadow: 0 50px 100px -40px rgba(0,0,0,.8), 0 0 0 6px rgba(255,255,255,.02); }
+.player video { display: block; width: 100%; height: auto; }
+.real { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin: 0 4px 10px; font: 400 11px "Plex Mono", monospace; letter-spacing: .08em; color: var(--dim); }
+.real::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #ff5f57; box-shadow: 0 0 0 3px rgba(255,95,87,.18); animation: rec 1.6s ease-in-out infinite; }
+@keyframes rec { 50% { opacity: .35; } }
+.chips { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-top: 16px; }
+.chip { position: relative; text-align: left; padding: 12px 14px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--muted); font: inherit; cursor: pointer; transition: border-color .2s, color .2s, background .2s; }
+.chip:hover { border-color: #3a424d; color: var(--text); }
+.chip.on { color: var(--text); border-color: rgba(63,211,163,.45); background: #15201d; }
+.chip .n { display: block; font: 400 11px "Plex Mono", monospace; color: var(--dim); }
+.chip .l { display: block; font-weight: 500; font-size: 15px; }
+.chip .d { display: block; font-size: 12.5px; color: var(--dim); margin-top: 2px; line-height: 1.35; }
+.chip .bar { position: absolute; left: 14px; right: 14px; bottom: 7px; height: 2px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.chip .bar i { display: block; height: 100%; width: 0; background: var(--accent-hi); }
+@media (max-width: 900px) { .chips { grid-template-columns: repeat(3, 1fr); } .chip .d { display: none; } }
+</style>
+</head>
+<body>
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#"><img class="logo" src="assets/logo.svg" alt=""><img class="word" src="assets/wordmark-dark.svg" alt="TagRex"></a>
+    <div class="links">
+      <a href="#watch">Demo</a>
+      <a href="#features">Features</a>
+      <a href="#download">Download</a>
+      <a href="https://github.com/tagrex/tagrex/tree/main/docs/guide">Guide</a>
+      <a href="https://github.com/tagrex/tagrex">GitHub</a>
+    </div>
+    <a class="btn primary small" href="#download">Download</a>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <span class="eyebrow"><b id="ver">1.15.0</b> Free and open source<span class="sys"> · Windows, macOS, Linux</span></span>
+    <h1>Your music library, <span class="grad">tagged properly.</span></h1>
+    <p class="lede">Edit tags and file names in a table, see every change before anything is written, and roll any batch back, even after a restart.</p>
+    <div class="cta">
+      <a class="btn primary" id="dl-main" href="https://github.com/tagrex/tagrex/releases/latest">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10m0 0l-4-4m4 4l4-4M4 16h12"/></svg>
+        <span>Download for <span class="os">your system</span></span>
+      </a>
+      <a class="btn ghost" href="#download">Other platforms</a>
+    </div>
+    <div class="cta-note mono" id="dl-note">GPL-3.0 · no account needed</div>
+  </div>
+  <div class="shot-stage"><picture><source type="image/avif" srcset="img/cascade-dark-1000.avif 1000w, img/cascade-dark.avif 2000w" sizes="min(1240px, 100vw)"><img class="shot" id="shot" src="img/cascade-dark.png" width="2000" height="1402" alt="TagRex windows: the Tagger with a release card, the Renamer previewing a diff, the Deduplicator"></picture></div>
+</header>
+
+<section class="sources">
+  <div class="wrap">
+    <p>Fills tags from</p>
+    <ul><li>Discogs</li><li>MusicBrainz</li><li>Beatport</li><li>Bandcamp</li><li>Soundeo</li></ul>
+  </div>
+</section>
+
+<section class="watch" id="watch">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <div class="kicker">WATCH IT WORK</div>
+      <h2>Thirty seconds, start to undo.</h2>
+      <p>Recorded in the app itself: untagged downloads matched to a Discogs release, renamed into a folder, then rolled back.</p>
+    </div>
+    <div class="reveal">
+      <div class="real">RECORDED IN THE REAL APP · NOT A MOCKUP</div>
+      <div class="player">
+        <video id="demo" src="video/demo.mp4" poster="video/demo-poster.jpg" autoplay muted loop playsinline preload="auto"></video>
+      </div>
+      <div class="chips" id="chips"></div>
+    </div>
+  </div>
+</section>
+
+<main id="features">
+  <div class="wrap">
+    <section class="pillar reveal">
+      <div class="copy">
+        <div class="kicker">01 · TAGGER</div>
+        <h2>The table is the subject.</h2>
+        <p>Your folder opens as a spreadsheet of tags. Sort, group, filter with <code>artist:aphex</code>, select with a drag, and edit a cell in place, with values from your library suggested as you type.</p>
+        <ul>
+          <li>Group by album, folder or any field</li>
+          <li>Copy blocks to a spreadsheet and paste them back</li>
+          <li>Ready-made checks find the odd years and stray spaces</li>
+        </ul>
+      </div>
+      <div class="frame crop" style="--x:0;--y:0"><picture><source type="image/avif" srcset="img/tagger-dark.avif"><img src="img/tagger-dark.png" alt="The Tagger table grouped by folder"></picture></div>
+    </section>
+
+    <section class="pillar flip reveal">
+      <div class="copy">
+        <div class="kicker">02 · PREVIEW</div>
+        <h2>Nothing is written until you look at it.</h2>
+        <p>Every bulk change (a rename, an import, a transform, a new cover) is drawn as a diff right in the table. Untick the rows you do not want, then Apply or Discard.</p>
+        <ul>
+          <li>Rename masks with a small function language</li>
+          <li>New folders shown before they exist</li>
+          <li>Field locks keep chosen tags out of reach</li>
+        </ul>
+      </div>
+      <div class="frame crop" style="--x:0;--y:0"><picture><source type="image/avif" srcset="img/renamer-diff-dark.avif"><img src="img/renamer-diff-dark.png" alt="A rename previewed as a diff"></picture></div>
+    </section>
+
+    <section class="pillar reveal">
+      <div class="copy">
+        <div class="kicker">03 · UNDO</div>
+        <h2>Change your mind next week.</h2>
+        <p>Applied batches go into a journal on disk. Quit, reboot, come back days later: the batch is still there to undo. Changed your mind about an undo? Redo it.</p>
+        <ul>
+          <li>Undo asks before overwriting anything you changed since</li>
+          <li>Covers come back exactly as they were</li>
+        </ul>
+      </div>
+      <div class="frame">
+        <div class="journal">
+          <div class="entry"><span class="dot"></span><div>Import from Discogs<small>15 files · Tuesday 21:04</small></div><span class="act">Undo</span></div>
+          <div class="entry"><span class="dot"></span><div>Rename by mask<small>15 files · Tuesday 21:06</small></div><span class="act">Undo</span></div>
+          <div class="restart">RESTART</div>
+          <div class="entry"><span class="dot"></span><div>Optimize covers to JPEG, 300 KB<small>212 files · Friday 10:12</small></div><span class="act">Undo</span></div>
+          <div class="entry undone"><span class="dot"></span><div>Clear comments<small>40 files · undone</small></div><span class="act">Redo</span></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="wrap">
+    <div class="section-head reveal">
+      <div class="kicker">AND THE REST</div>
+      <h2>Everything a big library needs.</h2>
+      <p>Built in Rust, fast on tens of thousands of files, and careful with every byte it writes.</p>
+    </div>
+    <div class="bento">
+      <div class="tile wide reveal">
+        <h3>Masks with functions</h3>
+        <p>Build file names and tags from patterns, or read tags back out of names.</p>
+        <div class="art mask"><span class="f">$upper(</span><span class="v">%artist%</span><span class="f">)</span> - <span class="v">%title%</span> (<span class="v">%year%</span>)<span class="out">→ BURIAL - Archangel (2007)</span></div>
+      </div>
+      <div class="tile wide reveal">
+        <h3>BPM from the audio</h3>
+        <p>Detects tempo from the sound itself, across a whole selection.</p>
+        <div class="art"><div class="bpm" id="bpm"></div><div class="bpm-n">128<small>BPM</small></div></div>
+      </div>
+      <div class="tile reveal">
+        <h3>Duplicates by sound</h3>
+        <p>Finds the same recording even with other tags or a new encode.</p>
+        <div class="art dup"><div>01 Archangel.flac<span class="pc">100%</span></div><div>archangel (rip).mp3<span class="pc">97%</span></div></div>
+      </div>
+      <div class="tile reveal">
+        <h3>Field locks</h3>
+        <p>A padlock keeps a field out of every import and transform.</p>
+        <div class="art"><div class="lock"><span class="k">Genre</span>Dubstep<span class="lk">●</span></div><div class="lock"><span class="k">Year</span>2007</div></div>
+      </div>
+      <div class="tile reveal">
+        <h3>Works with Claude</h3>
+        <p>Ask an assistant to tidy tags; its edits land in the preview for you to apply.</p>
+        <div class="art chat"><div class="me">Fix the track numbers on this album</div><div class="bot">Proposed 12 edits. They are waiting in TagRex.</div></div>
+      </div>
+      <div class="tile wide reveal">
+        <h3>Speaks your language</h3>
+        <p>The whole interface and every message, in seven languages.</p>
+        <div class="art langs"><span>English</span><span>Deutsch</span><span>Español</span><span>Français</span><span>Italiano</span><span>Українська</span><span>Русский</span></div>
+      </div>
+      <div class="tile wide reveal">
+        <h3>Cover art, sorted</h3>
+        <p>Find covers online, use the folder image, rotate, and shrink or convert what is already embedded to the size you want.</p>
+        <div class="art mask">images 24 MB <span class="v">→ 824 KB</span><span class="out">Optimize covers to JPEG, 300 KB</span></div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<section class="platforms" id="download">
+  <div class="disc" aria-hidden="true">
+    <div class="spin">
+      <div class="lab">
+        <svg viewBox="0 0 100 100"><defs><path id="arc-top" d="M 17,50 A 33,33 0 0 1 83,50"/><path id="arc-bottom" d="M 11,50 A 39,39 0 0 0 89,50"/></defs><text class="t-top"><textPath href="#arc-top" startOffset="51.5%" text-anchor="middle">TAGREX</textPath></text><text class="t-bottom"><textPath href="#arc-bottom" startOffset="50.65%" text-anchor="middle">FREE SOFTWARE</textPath></text><circle cx="14" cy="50" r="1.3"/><circle cx="86" cy="50" r="1.3"/></svg>
+      </div>
+    </div>
+  </div>
+  <div class="wrap">
+    <div class="section-head reveal">
+      <h2>Get TagRex.</h2>
+      <p>One download per system. Once installed, it updates itself and checks each update's signature first.</p>
+    </div>
+    <div class="plats">
+      <div class="plat reveal" data-os="mac"><h3>macOS</h3><p>One universal app for Apple Silicon and Intel.</p>
+        <div class="pk"><span class="arch">Universal</span><a data-asset="mac" href="https://github.com/tagrex/tagrex/releases/latest">.dmg</a></div>
+        <a class="btn primary" data-main="mac" href="https://github.com/tagrex/tagrex/releases/latest">Download for macOS</a><small class="file"></small></div>
+      <div class="plat reveal" data-os="win"><h3>Windows</h3><p>Installer for x86-64 and ARM64.</p>
+        <div class="pk"><span class="arch">x86-64</span><a data-asset="win-x64" href="https://github.com/tagrex/tagrex/releases/latest">.exe</a></div>
+        <div class="pk"><span class="arch">ARM64</span><a data-asset="win-arm" href="https://github.com/tagrex/tagrex/releases/latest">.exe</a></div>
+        <a class="btn ghost" data-main="win" href="https://github.com/tagrex/tagrex/releases/latest">Download for Windows</a><small class="file"></small></div>
+      <div class="plat reveal" data-os="linux"><h3>Linux</h3><p>Native packages or a self-contained AppImage.</p>
+        <div class="pk"><span class="arch">x86-64</span><a data-asset="deb-x64" href="https://github.com/tagrex/tagrex/releases/latest">.deb</a><a data-asset="rpm-x64" href="https://github.com/tagrex/tagrex/releases/latest">.rpm</a><a data-asset="appimage-x64" href="https://github.com/tagrex/tagrex/releases/latest">.AppImage</a></div>
+        <div class="pk"><span class="arch">ARM64</span><a data-asset="deb-arm" href="https://github.com/tagrex/tagrex/releases/latest">.deb</a><a data-asset="rpm-arm" href="https://github.com/tagrex/tagrex/releases/latest">.rpm</a><a data-asset="appimage-arm" href="https://github.com/tagrex/tagrex/releases/latest">.AppImage</a></div>
+        <a class="btn ghost" data-main="linux" href="https://github.com/tagrex/tagrex/releases/latest">Download for Linux</a><small class="file"></small></div>
+    </div>
+    <p class="firstrun">The builds are not signed with a paid developer certificate, so macOS and Windows ask you to confirm the first launch. <a href="https://github.com/tagrex/tagrex#install">How to open it</a></p>
+    <p class="allfiles"><a href="https://github.com/tagrex/tagrex/releases/latest">All files and release notes</a></p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="#"><img class="logo" src="assets/logo.svg" alt="" style="width:22px;height:22px"></a>
+    <span class="grow">TagRex is free software under the GPL-3.0.</span>
+    <a href="https://github.com/tagrex/tagrex/blob/main/CHANGELOG.md">Changelog</a>
+    <a href="https://github.com/tagrex/tagrex/tree/main/docs/guide">Guide</a>
+    <a href="https://github.com/tagrex/tagrex/issues">Report a bug</a>
+    <a href="https://github.com/tagrex/tagrex">GitHub</a>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const ua = navigator.userAgent;
+  // Phones and tablets get no system of their own: TagRex is a desktop app, so the main
+  // button sends them to the list of downloads. An iPad asks for the desktop site as a Mac.
+  const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1);
+  const os = mobile ? null : /Mac/.test(ua) ? "mac" : /Win/.test(ua) ? "win" : /Linux|X11/.test(ua) ? "linux" : null;
+  const names = { mac: "macOS", win: "Windows", linux: "Linux" };
+  if (!os) {
+    document.querySelector("#dl-main .os").textContent = "desktop";
+    document.getElementById("dl-main").href = "#download";
+    document.querySelector('.cta a[href="#download"].ghost').style.display = "none";
+  }
+  if (os) {
+    document.querySelector("#dl-main .os").textContent = names[os];
+    document.querySelectorAll(".plat").forEach(p => {
+      const me = p.dataset.os === os;
+      p.classList.toggle("me", me);
+      p.querySelector(".btn").className = "btn " + (me ? "primary" : "ghost");
+    });
+  }
+  // The newest release fills in the version badge and points every download at its file.
+  // Until it answers, or if it fails, the links open the release page and the badge keeps
+  // the number written in the markup.
+  const patterns = {
+    "mac": /_universal\.dmg$/,
+    "win-x64": /_x64-setup\.exe$/, "win-arm": /_arm64-setup\.exe$/,
+    "deb-x64": /_amd64\.deb$/, "deb-arm": /_arm64\.deb$/,
+    "rpm-x64": /\.x86_64\.rpm$/, "rpm-arm": /\.aarch64\.rpm$/,
+    "appimage-x64": /_amd64\.AppImage$/, "appimage-arm": /_aarch64\.AppImage$/,
+  };
+  const archOf = () => {
+    if (/aarch64|arm64/i.test(ua)) return Promise.resolve("arm");
+    const uad = navigator.userAgentData;
+    if (!uad || !uad.getHighEntropyValues) return Promise.resolve("x64");
+    return uad.getHighEntropyValues(["architecture"]).then(v => (v.architecture === "arm" ? "arm" : "x64"), () => "x64");
+  };
+  const mb = n => (n / 1048576).toFixed(1) + "\u00a0MB";
+  Promise.all([
+    fetch("https://api.github.com/repos/tagrex/tagrex/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
+      .then(r => (r.ok ? r.json() : null)).catch(() => null),
+    archOf(),
+  ]).then(([rel, arch]) => {
+    if (!rel) return;
+    const m = /^v?(\d+\.\d+\.\d+)$/.exec(rel.tag_name || "");
+    if (m) document.getElementById("ver").textContent = m[1];
+    const files = {};
+    for (const [key, re] of Object.entries(patterns)) {
+      const a = (rel.assets || []).find(x => re.test(x.name));
+      if (a) files[key] = a;
+    }
+    document.querySelectorAll("[data-asset]").forEach(el => {
+      const a = files[el.dataset.asset];
+      if (a) { el.href = a.browser_download_url; el.title = `${a.name} · ${mb(a.size)}`; }
+    });
+    // The visitor's own architecture only decides their own system's button; a card for
+    // another system offers the common x86-64 build.
+    const mainKey = sys => {
+      const ar = sys === os ? arch : "x64";
+      return { mac: "mac", win: "win-" + ar, linux: "appimage-" + ar }[sys];
+    };
+    document.querySelectorAll("[data-main]").forEach(btn => {
+      const a = files[mainKey(btn.dataset.main)];
+      if (!a) return;
+      btn.href = a.browser_download_url;
+      btn.nextElementSibling.textContent = `${a.name} ·\u00a0${mb(a.size)}`;
+    });
+    const mine = os && files[mainKey(os)];
+    if (mine) document.getElementById("dl-main").href = mine.browser_download_url;
+  });
+  const nav = document.querySelector("nav");
+  const shot = document.getElementById("shot");
+  const onScroll = () => {
+    nav.classList.toggle("scrolled", scrollY > 8);
+    const t = Math.min(1, scrollY / 520);
+    shot.style.transform = `rotateX(${18 * (1 - t)}deg) scale(${0.94 + 0.06 * t})`;
+  };
+  addEventListener("scroll", onScroll, { passive: true }); onScroll();
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { threshold: .15 });
+  document.querySelectorAll(".reveal").forEach(el => io.observe(el));
+  const bpm = document.getElementById("bpm");
+  for (let i = 0; i < 32; i++) {
+    const b = document.createElement("i");
+    b.style.animationDelay = `${-(i % 4) * 0.3 - Math.random() * 0.2}s`;
+    b.style.height = `${40 + Math.random() * 60}%`;
+    bpm.appendChild(b);
+  }
+
+  // demo chips synced to the recording
+  const steps = [
+    { t: 0, l: "Open", d: "A folder of untagged downloads" },
+    { t: 2.85, l: "Match", d: "A Discogs release, tracks matched by length" },
+    { t: 7.3, l: "Preview", d: "Every new tag shown in the table" },
+    { t: 11.3, l: "Apply", d: "Written, checked, journaled" },
+    { t: 14.45, l: "Rename", d: "Files and a new folder from a mask" },
+    { t: 23.25, l: "Undo", d: "Both batches rolled back" },
+  ];
+  const video = document.getElementById("demo"), chips = document.getElementById("chips");
+  chips.innerHTML = steps.map((s, i) => `<button class="chip" data-i="${i}"><span class="n">0${i + 1}</span><span class="l">${s.l}</span><span class="d">${s.d}</span><span class="bar"><i></i></span></button>`).join("");
+  const buttons = [...chips.children];
+  const tick = () => {
+    const now = video.currentTime, end = video.duration || 29.36;
+    steps.forEach((s, i) => {
+      const next = i + 1 < steps.length ? steps[i + 1].t : end;
+      const on = now >= s.t && now < next;
+      buttons[i].classList.toggle("on", on);
+      buttons[i].querySelector("i").style.width = on ? `${((now - s.t) / (next - s.t)) * 100}%` : (now >= next ? "100%" : "0");
+    });
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  chips.addEventListener("click", e => {
+    const b = e.target.closest(".chip"); if (!b) return;
+    video.currentTime = steps[+b.dataset.i].t + 0.01; video.play();
+  });
+  new IntersectionObserver(es => es.forEach(e => e.isIntersecting ? video.play().catch(() => {}) : video.pause()), { threshold: .25 }).observe(video);
+})();
+</script>
+</body>
+</html>

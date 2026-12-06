@@ -1,0 +1,48 @@
+name: Pages
+
+# Publishes the project site in site/ to GitHub Pages. The fonts and the logo
+# are the app's own (app/ui/assets), copied in here so the site cannot drift
+# from the app. The download buttons find the files of the newest release when
+# the page loads, so a release needs no change to the site.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "app/ui/assets/logo.svg"
+      - "app/ui/assets/tagrex-*.woff2"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Assemble the site
+        run: |
+          cp app/ui/assets/logo.svg site/assets/
+          cp app/ui/assets/tagrex-sans.woff2 app/ui/assets/tagrex-sans-medium.woff2 \
+             app/ui/assets/tagrex-sans-bold.woff2 app/ui/assets/tagrex-mono.woff2 site/assets/
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+      - id: deployment
+        uses: actions/deploy-pages@v5
