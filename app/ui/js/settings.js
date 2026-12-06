@@ -414,6 +414,8 @@ async function openSettings() {
     setImportTrackChoice(s.import_vinyl_numbering || (s.import_vinyl_position ? "position" : "records"));
     el("set-cover-max").value = s.cover_max_px || 0;
     el("set-cover-quality").value = s.cover_quality || 85;
+    el("set-cover-format").value = s.cover_format || "";
+    el("set-cover-max-kb").value = s.cover_max_kb || 0;
     el("set-bpm-range").value = String(s.bpm_floor || 0);
     el("set-bpm-detection").checked = s.bpm_detection !== false;
     el("set-bpm-max").value = s.bpm_max_minutes ?? BPM_MAX_MINUTES_DEFAULT;
@@ -595,6 +597,8 @@ async function saveSettings() {
       legacy_code_page: el("set-code-page").value,
       cover_max_px: Math.max(0, parseInt(el("set-cover-max").value, 10) || 0),
       cover_quality: Math.min(100, Math.max(1, parseInt(el("set-cover-quality").value, 10) || 85)),
+      cover_format: el("set-cover-format").value,
+      cover_max_kb: Math.max(0, parseInt(el("set-cover-max-kb").value, 10) || 0),
       action_groups: actionGroups,
       sidecar_extensions: parseSidecarExts(el("set-sidecar-exts").value),
       import_skip_fields: importSkipFromForm(),
@@ -618,6 +622,8 @@ async function saveSettings() {
     await invoke("save_discogs_token", { token });
     await invoke("save_settings", { settings });
     if (codePageChanged) await hooks.refreshLibrary();
+    // The cover settings decide whether the well offers Optimize (#940).
+    hooks.refreshCoverWell();
     setBpmEnabled(settings.bpm_detection);
     updateSettingsDot();
     closeSettings();
@@ -743,6 +749,8 @@ initGroupResets([
       el("set-code-page").value === "" &&
       (parseInt(el("set-cover-max").value, 10) || 0) === 0 &&
       (parseInt(el("set-cover-quality").value, 10) || 85) === 85 &&
+      el("set-cover-format").value === "" &&
+      (parseInt(el("set-cover-max-kb").value, 10) || 0) === 0 &&
       el("set-bpm-range").value === "0" &&
       el("set-bpm-detection").checked &&
       bpmMaxFromForm() === BPM_MAX_MINUTES_DEFAULT,
@@ -753,6 +761,8 @@ initGroupResets([
       el("set-code-page").value = "";
       el("set-cover-max").value = 0;
       el("set-cover-quality").value = 85;
+      el("set-cover-format").value = "";
+      el("set-cover-max-kb").value = 0;
       el("set-bpm-range").value = "0";
       el("set-bpm-detection").checked = true;
       el("set-bpm-max").value = BPM_MAX_MINUTES_DEFAULT;

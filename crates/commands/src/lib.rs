@@ -676,10 +676,11 @@ pub enum PlanMessage {
     SetCoverImages {
         images: usize,
     },
-    /// The images already in the files shrunk to the cover size setting
-    /// (#934).
+    /// The images already in the files brought to the cover settings: the
+    /// size (#934), the format (#940) and the file size (#941), named as
+    /// [`App::cover_rules_text`] writes them.
     ShrinkCovers {
-        max_px: u32,
+        rules: String,
     },
     RemoveCover,
     RemoveBlock {
@@ -707,6 +708,11 @@ pub enum PlanMessage {
     CleanedUp,
     /// A note: images too large to shrink go in at their full size (#706).
     CoverNotShrunk {
+        images: usize,
+    },
+    /// A note: images that fit the size but could not be brought to the
+    /// format or under the file size limit (#940, #941).
+    CoverNotFitted {
         images: usize,
     },
     /// A note: files whose folder holds no image to embed (#824).
@@ -766,6 +772,7 @@ impl PlanMessage {
             Self::CarryingExtras { .. } => "plan.carryingExtras",
             Self::CleanedUp => "plan.cleanedUp",
             Self::CoverNotShrunk { .. } => "plan.coverNotShrunk",
+            Self::CoverNotFitted { .. } => "plan.coverNotFitted",
             Self::NoFolderImage { .. } => "plan.noFolderImage",
             Self::NotExtracted { .. } => "plan.notExtracted",
             Self::ImagesSize { .. } => "plan.imagesSize",
@@ -799,8 +806,8 @@ impl PlanMessage {
                 args.insert("from".to_string(), from.clone());
                 args.insert("to".to_string(), to.clone());
             }
-            Self::ShrinkCovers { max_px } => {
-                args.insert("px".to_string(), max_px.to_string());
+            Self::ShrinkCovers { rules } => {
+                args.insert("rules".to_string(), rules.clone());
             }
             Self::ImagesSize { before, after } => {
                 args.insert("before".to_string(), human_bytes(*before));
@@ -818,9 +825,9 @@ impl PlanMessage {
             | Self::CarryingExtras { files }
             | Self::NoFolderImage { files }
             | Self::NotExtracted { files } => Some(*files as u64),
-            Self::SetCoverImages { images } | Self::CoverNotShrunk { images } => {
-                Some(*images as u64)
-            }
+            Self::SetCoverImages { images }
+            | Self::CoverNotShrunk { images }
+            | Self::CoverNotFitted { images } => Some(*images as u64),
             _ => None,
         }
     }
@@ -850,7 +857,7 @@ impl PlanMessage {
             Self::EmbedCover => "Embed cover art".to_string(),
             Self::EmbedFolderCovers => "Embed each folder's image".to_string(),
             Self::SetCoverImages { images } => format!("Set {images} cover image(s)"),
-            Self::ShrinkCovers { max_px } => format!("Shrink covers to {max_px} px"),
+            Self::ShrinkCovers { rules } => format!("Optimize covers to {rules}"),
             Self::RemoveCover => "Remove cover art".to_string(),
             Self::RemoveBlock { block } => format!("Remove {block} tag"),
             Self::ConvertToRevision { revision } => format!("Convert to ID3v{revision}"),
@@ -873,6 +880,10 @@ impl PlanMessage {
             Self::CoverNotShrunk { images } => match images {
                 1 => "1 image too large to shrink goes in at full size".to_string(),
                 n => format!("{n} images too large to shrink go in at full size"),
+            },
+            Self::CoverNotFitted { images } => match images {
+                1 => "1 image stays outside the cover settings".to_string(),
+                n => format!("{n} images stay outside the cover settings"),
             },
             Self::NoFolderImage { files } => match files {
                 1 => "1 file has no image in its folder".to_string(),
@@ -1345,14 +1356,16 @@ pub struct CoverSummaryDto {
     /// then, only the fan above to show.
     #[serde(default)]
     pub shared_set: Vec<CoverArtDto>,
-    /// How many of the files carry an image larger than the cover size
-    /// setting (#934): what decides if the well offers to shrink them. Zero
-    /// while the setting is off.
+    /// How many of the files carry an image the cover settings would change:
+    /// larger than the size (#934), in another format (#940) or a larger file
+    /// than the limit (#941). What decides if the well offers to optimize
+    /// them. Zero while every setting is off.
     #[serde(default)]
     pub oversized: usize,
-    /// The cover size setting, in px on the longer side; 0 when off.
+    /// The cover settings in force, as the plan names them: "1200 px, JPEG,
+    /// 500 KB". Empty while every one is off.
     #[serde(default)]
-    pub max_px: u32,
+    pub rules: String,
 }
 
 /// One file in a duplicate group (#40), with the columns needed to tell copies
@@ -1522,6 +1535,13 @@ pub struct SettingsDto {
     /// default 85; otherwise 1..=100.
     #[serde(default)]
     pub cover_quality: u8,
+    /// The image format covers are kept in (#940): `jpeg`, `png`, or empty
+    /// for as is. See [`tagrex_core::cover::CoverFormat`].
+    #[serde(default)]
+    pub cover_format: String,
+    /// The largest file one cover image may be, in KB (#941). 0 = no limit.
+    #[serde(default)]
+    pub cover_max_kb: u32,
     /// Whether an online import brings the release's cover with it (#207):
     /// `never`, `if-missing` (the default) or `always`. See [`ImportCover`].
     #[serde(default = "default_import_cover")]
@@ -1660,6 +1680,8 @@ impl Default for SettingsDto {
             read_priority: Vec::new(),
             cover_max_px: 0,
             cover_quality: 0,
+            cover_format: String::new(),
+            cover_max_kb: 0,
             import_cover: default_import_cover(),
             import_vinyl_position: false,
             import_vinyl_numbering: String::new(),
@@ -2698,6 +2720,10 @@ pub struct App {
     cover_max_px: Cell<u32>,
     /// JPEG quality for a resized cover (#41), from settings.
     cover_quality: Cell<u8>,
+    /// The format covers are kept in (#940), from settings.
+    cover_format: Cell<tagrex_core::cover::CoverFormat>,
+    /// The largest file one cover image may be, in KB, 0 = none (#941).
+    cover_max_kb: Cell<u32>,
     /// Whether a rename/move carries matching sidecar files (#58), from settings.
     carry_sidecars: Cell<bool>,
     /// Whether a reorganize carries the rest of the source folder (#161), from
@@ -2778,6 +2804,8 @@ impl App {
             journal_set_aside: RefCell::new(journal_set_aside),
             cover_max_px: Cell::new(0),
             cover_quality: Cell::new(85),
+            cover_format: Cell::new(tagrex_core::cover::CoverFormat::AsIs),
+            cover_max_kb: Cell::new(0),
             carry_sidecars: Cell::new(default_carry_sidecars()),
             carry_folder_extras: Cell::new(default_carry_folder_extras()),
             sidecar_extensions: RefCell::new(default_sidecar_extensions()),
@@ -2963,6 +2991,11 @@ impl App {
         self.cover_max_px.set(settings.cover_max_px);
         self.cover_quality
             .set(effective_cover_quality(settings.cover_quality));
+        self.cover_format
+            .set(tagrex_core::cover::CoverFormat::from_setting(
+                &settings.cover_format,
+            ));
+        self.cover_max_kb.set(settings.cover_max_kb);
         self.carry_sidecars.set(settings.carry_sidecars);
         self.carry_folder_extras.set(settings.carry_folder_extras);
         *self.sidecar_extensions.borrow_mut() = settings.sidecar_extensions.clone();
@@ -5109,14 +5142,9 @@ impl App {
         // image and the preview shows exactly what will be written.
         let mode = self.import_cover.get();
         let import_art = match (cover, mode) {
-            (Some(cover), ImportCover::IfMissing | ImportCover::Always) => cover_dto_to_art(cover)
-                .map(|art| {
-                    tagrex_core::cover::resize_cover(
-                        &art,
-                        self.cover_max_px.get(),
-                        self.cover_quality.get(),
-                    )
-                }),
+            (Some(cover), ImportCover::IfMissing | ImportCover::Always) => {
+                cover_dto_to_art(cover).map(|art| self.fit_cover(&art))
+            }
             _ => None,
         };
 
@@ -5180,19 +5208,66 @@ impl App {
     /// [`tagrex_core::cover::resize_cover`], which embeds what it cannot decode
     /// as it is (#706). Nothing else in the preview would show it: a cover has
     /// no column, and the setting says these are being shrunk.
+    ///
+    /// Images that fit the size but still break the format or file size rule
+    /// (#940, #941) get a note of their own.
     fn unshrunk_cover_notes<'a>(
         &self,
         covers: impl IntoIterator<Item = &'a CoverArt>,
     ) -> Vec<PlanMessage> {
         let max_px = self.cover_max_px.get();
-        match covers
-            .into_iter()
-            .filter(|art| tagrex_core::cover::is_over_max(art, max_px))
-            .count()
-        {
-            0 => Vec::new(),
-            images => vec![PlanMessage::CoverNotShrunk { images }],
+        let rules = self.cover_rules();
+        let (mut over, mut unfit) = (0, 0);
+        for art in covers {
+            if tagrex_core::cover::is_over_max(art, max_px) {
+                over += 1;
+            } else if tagrex_core::cover::breaks_rules(art, &rules) {
+                unfit += 1;
+            }
         }
+        let mut notes = Vec::new();
+        if over > 0 {
+            notes.push(PlanMessage::CoverNotShrunk { images: over });
+        }
+        if unfit > 0 {
+            notes.push(PlanMessage::CoverNotFitted { images: unfit });
+        }
+        notes
+    }
+
+    /// The cover settings as the rules an embedded image has to meet (#41,
+    /// #940, #941).
+    fn cover_rules(&self) -> tagrex_core::cover::CoverRules {
+        tagrex_core::cover::CoverRules {
+            max_px: self.cover_max_px.get(),
+            quality: self.cover_quality.get(),
+            format: self.cover_format.get(),
+            max_bytes: u64::from(self.cover_max_kb.get()) * 1024,
+        }
+    }
+
+    /// `art` as it is embedded: brought to the cover settings.
+    fn fit_cover(&self, art: &CoverArt) -> CoverArt {
+        tagrex_core::cover::fit_cover(art, &self.cover_rules())
+    }
+
+    /// The cover settings in the words a plan names them by (#940, #941):
+    /// "1200 px, JPEG, 500 KB", only the ones that are set.
+    fn cover_rules_text(&self) -> String {
+        let rules = self.cover_rules();
+        let mut parts = Vec::new();
+        if rules.max_px != 0 {
+            parts.push(format!("{} px", rules.max_px));
+        }
+        match rules.format {
+            tagrex_core::cover::CoverFormat::AsIs => {}
+            tagrex_core::cover::CoverFormat::Jpeg => parts.push("JPEG".to_string()),
+            tagrex_core::cover::CoverFormat::Png => parts.push("PNG".to_string()),
+        }
+        if self.cover_max_kb.get() != 0 {
+            parts.push(format!("{} KB", self.cover_max_kb.get()));
+        }
+        parts.join(", ")
     }
 }
 
@@ -5319,13 +5394,7 @@ impl App {
     ) -> Result<PlanDto, AppError> {
         // Resize/recompress once, up front (#41), so every file embeds the same
         // trimmed image and the preview shows exactly what will be written.
-        let new_art = cover_dto_to_art(cover).map(|art| {
-            tagrex_core::cover::resize_cover(
-                &art,
-                self.cover_max_px.get(),
-                self.cover_quality.get(),
-            )
-        });
+        let new_art = cover_dto_to_art(cover).map(|art| self.fit_cover(&art));
         let mut changes = Vec::new();
         for path in paths {
             if let Some(change) = front_cover_change(path, new_art.as_ref())? {
@@ -5366,13 +5435,7 @@ impl App {
                         data_base64: base64::engine::general_purpose::STANDARD.encode(&data),
                         ..CoverArtDto::default()
                     };
-                    cover_dto_to_art(&dto).map(|art| {
-                        tagrex_core::cover::resize_cover(
-                            &art,
-                            self.cover_max_px.get(),
-                            self.cover_quality.get(),
-                        )
-                    })
+                    cover_dto_to_art(&dto).map(|art| self.fit_cover(&art))
                 })
                 .clone();
             let Some(art) = art else {
@@ -5443,13 +5506,7 @@ impl App {
         // images and the preview shows what will really be written.
         let new: Vec<CoverArt> = cover_dtos_to_art(covers)
             .iter()
-            .map(|art| {
-                tagrex_core::cover::resize_cover(
-                    art,
-                    self.cover_max_px.get(),
-                    self.cover_quality.get(),
-                )
-            })
+            .map(|art| self.fit_cover(art))
             .collect();
         let new_dtos = cover_arts_to_dto(&new);
         let mut changes = Vec::new();
@@ -5558,12 +5615,12 @@ impl App {
             }
         }
 
-        let max_px = self.cover_max_px.get();
+        let rules = self.cover_rules();
         let oversized = sets
             .iter()
             .filter(|set| {
                 set.iter()
-                    .any(|art| tagrex_core::cover::is_over_max(art, max_px))
+                    .any(|art| tagrex_core::cover::breaks_rules(art, &rules))
             })
             .count();
 
@@ -5574,44 +5631,46 @@ impl App {
             samples,
             shared_set,
             oversized,
-            max_px,
+            rules: self.cover_rules_text(),
         })
     }
 
-    /// Preview shrinking the images already in `paths` to the cover size
-    /// setting (#934), without writing.
+    /// Preview bringing the images already in `paths` to the cover settings
+    /// (#934, #940, #941), without writing.
     ///
-    /// Each image over the limit goes through
-    /// [`tagrex_core::cover::resize_cover`], as an embedded one would; every
+    /// Each image that breaks a rule goes through
+    /// [`tagrex_core::cover::fit_cover`], as an embedded one would; every
     /// other image, and the order and kinds of the set, stay. An image many
-    /// files share is encoded once. A file with nothing over the limit is left
-    /// out, and so is one whose images all stay too large to decode, which the
-    /// note from #706 counts.
+    /// files share is encoded once. A file with nothing to change is left
+    /// out, and so is one whose images all stay as they were (too large to
+    /// decode, say), which the notes count.
     pub fn preview_shrink_covers(&self, paths: &[PathBuf]) -> Result<PlanDto, AppError> {
         let max_px = self.cover_max_px.get();
-        let quality = self.cover_quality.get();
-        // By the image bytes: the shrunk image, and whether it still is over.
-        let mut shrunk: HashMap<Vec<u8>, (String, Vec<u8>, bool)> = HashMap::new();
+        let rules = self.cover_rules();
+        // By the image bytes: the fitted image, whether it still is over the
+        // size, and whether it still breaks a rule at all.
+        let mut fitted: HashMap<Vec<u8>, (String, Vec<u8>, bool, bool)> = HashMap::new();
         let mut changes = Vec::new();
         let (mut before, mut after) = (0u64, 0u64);
         for path in paths {
             let old = TagEngine::read_covers(path)?;
             if !old
                 .iter()
-                .any(|art| tagrex_core::cover::is_over_max(art, max_px))
+                .any(|art| tagrex_core::cover::breaks_rules(art, &rules))
             {
                 continue;
             }
             let new: Vec<CoverArt> = old
                 .iter()
                 .map(|art| {
-                    if !tagrex_core::cover::is_over_max(art, max_px) {
+                    if !tagrex_core::cover::breaks_rules(art, &rules) {
                         return art.clone();
                     }
-                    let (mime, data, _) = shrunk.entry(art.data.clone()).or_insert_with(|| {
-                        let small = tagrex_core::cover::resize_cover(art, max_px, quality);
-                        let over = tagrex_core::cover::is_over_max(&small, max_px);
-                        (small.mime, small.data, over)
+                    let (mime, data, _, _) = fitted.entry(art.data.clone()).or_insert_with(|| {
+                        let fit = tagrex_core::cover::fit_cover(art, &rules);
+                        let over = tagrex_core::cover::is_over_max(&fit, max_px);
+                        let unfit = tagrex_core::cover::breaks_rules(&fit, &rules);
+                        (fit.mime, fit.data, over, unfit)
                     });
                     CoverArt {
                         mime: mime.clone(),
@@ -5646,11 +5705,26 @@ impl App {
         if !changes.is_empty() {
             notes.push(PlanMessage::ImagesSize { before, after });
         }
-        match shrunk.values().filter(|(_, _, over)| *over).count() {
+        match fitted.values().filter(|(_, _, over, _)| *over).count() {
             0 => {}
             images => notes.push(PlanMessage::CoverNotShrunk { images }),
         }
-        Ok(self.plan(PlanMessage::ShrinkCovers { max_px }, notes, changes, false))
+        match fitted
+            .values()
+            .filter(|(_, _, over, unfit)| !*over && *unfit)
+            .count()
+        {
+            0 => {}
+            images => notes.push(PlanMessage::CoverNotFitted { images }),
+        }
+        Ok(self.plan(
+            PlanMessage::ShrinkCovers {
+                rules: self.cover_rules_text(),
+            },
+            notes,
+            changes,
+            false,
+        ))
     }
 
     /// Preview removing the front cover from every `paths` file that has one,
@@ -9672,6 +9746,8 @@ mod tests {
             read_priority: vec!["vorbis".into(), "id3v2".into()],
             cover_max_px: 500,
             cover_quality: 90,
+            cover_format: "png".into(),
+            cover_max_kb: 300,
             import_cover: "never".into(),
             import_vinyl_position: false,
             import_vinyl_numbering: "sides".into(),
@@ -9692,6 +9768,8 @@ mod tests {
         assert_eq!(app.cover_max_px.get(), 500);
         assert!(!app.portable_names.get());
         assert_eq!(app.cover_quality.get(), 90);
+        assert_eq!(app.cover_format.get(), tagrex_core::cover::CoverFormat::Png);
+        assert_eq!(app.cover_max_kb.get(), 300);
         assert_eq!(app.bpm_floor.get(), 70);
         assert_eq!(app.bpm_max_length(), Some(Duration::from_secs(15 * 60)));
         assert_eq!(app.vinyl_numbering.get(), VinylNumbering::Sides);
@@ -14996,7 +15074,7 @@ mod tests {
 
         // Off: nothing is over anything, so nothing is offered or staged.
         let summary = app.read_cover_summary(&paths).unwrap();
-        assert_eq!((summary.oversized, summary.max_px), (0, 0));
+        assert_eq!((summary.oversized, summary.rules.as_str()), (0, ""));
         assert!(app
             .preview_shrink_covers(&paths)
             .unwrap()
@@ -15005,17 +15083,17 @@ mod tests {
 
         app.cover_max_px.set(16);
         let summary = app.read_cover_summary(&paths).unwrap();
-        assert_eq!((summary.oversized, summary.max_px), (2, 16));
+        assert_eq!((summary.oversized, summary.rules.as_str()), (2, "16 px"));
 
         let plan = app.preview_shrink_covers(&paths).unwrap();
         let message = plan.message.clone().unwrap();
         assert_eq!(message.code, "plan.shrinkCovers");
-        assert_eq!(message.args["px"], "16");
+        assert_eq!(message.args["rules"], "16 px");
         assert_eq!(plan.notes.len(), 1, "{:?}", plan.notes);
         assert_eq!(plan.notes[0].code, "plan.imagesSize");
         assert!(
             plan.description
-                .starts_with("Shrink covers to 16 px · images "),
+                .starts_with("Optimize covers to 16 px · images "),
             "{}",
             plan.description
         );
@@ -15092,6 +15170,113 @@ mod tests {
         assert_eq!(plan.notes.len(), 1);
         assert_eq!(plan.notes[0].code, "plan.coverNotShrunk");
         assert_eq!(plan.notes[0].count, Some(1));
+    }
+
+    // #940/#941: the images in the files are converted to the chosen format
+    // and brought under the file size limit by the same plan; what already
+    // meets every rule is kept, and Undo puts the originals back.
+    #[test]
+    fn covers_in_files_convert_and_come_under_the_file_size_limit() {
+        let dir = TempDir::new("fit-covers");
+        let a = dir.tagged_flac("a.flac", "Artist", "One");
+        let b = dir.tagged_flac("b.flac", "Artist", "Two");
+        let photo = CoverArt {
+            mime: "image/png".to_string(),
+            data: noisy_png(300, 300),
+            kind: CoverKind::Front,
+            description: String::new(),
+        };
+        let small = CoverArt {
+            mime: "image/png".to_string(),
+            data: noisy_png(8, 8),
+            kind: CoverKind::Back,
+            description: "sleeve".to_string(),
+        };
+        TagEngine::write_covers(&a, &[photo.clone(), small.clone()]).unwrap();
+        TagEngine::write_covers(&b, std::slice::from_ref(&small)).unwrap();
+        let paths = vec![a.clone(), b.clone()];
+        let mut app = open_app(&dir);
+
+        // A file size limit alone: only the photo is over it.
+        app.cover_max_kb.set(40);
+        let summary = app.read_cover_summary(&paths).unwrap();
+        assert_eq!((summary.oversized, summary.rules.as_str()), (1, "40 KB"));
+        let plan = app.preview_shrink_covers(&paths).unwrap();
+        assert_eq!(plan.changes.len(), 1);
+        let new = &plan.changes[0].cover_change.as_ref().unwrap().new;
+        let fitted = cover_dto_to_art(&new[0]).unwrap();
+        assert_eq!(fitted.mime, "image/jpeg");
+        assert!(fitted.data.len() <= 40 * 1024, "{}", fitted.data.len());
+        assert_eq!(cover_dto_to_art(&new[1]).unwrap(), small);
+
+        // JPEG as well: now the small PNG has to convert too, in both files.
+        app.cover_format.set(tagrex_core::cover::CoverFormat::Jpeg);
+        let summary = app.read_cover_summary(&paths).unwrap();
+        assert_eq!(
+            (summary.oversized, summary.rules.as_str()),
+            (2, "JPEG, 40 KB")
+        );
+        let plan = app.preview_shrink_covers(&paths).unwrap();
+        assert_eq!(plan.message.as_ref().unwrap().args["rules"], "JPEG, 40 KB");
+        assert_eq!(plan.changes.len(), 2);
+        let batch = app.apply(&plan).unwrap();
+        for path in &paths {
+            let written = TagEngine::read_covers(path).unwrap();
+            assert!(written.iter().all(|art| art.mime == "image/jpeg"));
+            assert!(written.iter().all(|art| art.data.len() <= 40 * 1024));
+            assert_eq!(written.last().unwrap().description, "sleeve");
+        }
+        assert_eq!(app.read_cover_summary(&paths).unwrap().oversized, 0);
+
+        app.undo(batch.id).unwrap();
+        assert_eq!(
+            TagEngine::read_covers(&a).unwrap(),
+            vec![photo.clone(), small.clone()]
+        );
+        assert_eq!(TagEngine::read_covers(&b).unwrap(), vec![small.clone()]);
+
+        // A limit nothing reaches is said, not hidden.
+        app.cover_format.set(tagrex_core::cover::CoverFormat::AsIs);
+        app.cover_max_kb.set(1);
+        let plan = app.preview_shrink_covers(&paths).unwrap();
+        assert!(
+            plan.notes
+                .iter()
+                .any(|note| note.code == "plan.coverNotFitted"),
+            "{:?}",
+            plan.notes
+        );
+    }
+
+    // #940/#941: a new cover is embedded already in the format and under the
+    // limit, and the preview names an image that could not be.
+    #[test]
+    fn a_new_cover_is_embedded_by_the_cover_settings() {
+        let dir = TempDir::new("embed-fitted");
+        let track = dir.tagged_flac("a.flac", "Artist", "One");
+        let app = open_app(&dir);
+        app.cover_format.set(tagrex_core::cover::CoverFormat::Jpeg);
+        app.cover_max_kb.set(40);
+        let dto = CoverArtDto {
+            mime: "image/png".to_string(),
+            data_base64: base64::engine::general_purpose::STANDARD.encode(noisy_png(300, 300)),
+            ..CoverArtDto::default()
+        };
+        let plan = app
+            .preview_cover_embed(std::slice::from_ref(&track), &dto)
+            .unwrap();
+        let new = &plan.changes[0].cover_change.as_ref().unwrap().new;
+        let art = cover_dto_to_art(&new[0]).unwrap();
+        assert_eq!(art.mime, "image/jpeg");
+        assert!(art.data.len() <= 40 * 1024);
+        assert!(plan.notes.is_empty(), "{:?}", plan.notes);
+
+        app.cover_max_kb.set(1);
+        let plan = app
+            .preview_cover_embed(std::slice::from_ref(&track), &dto)
+            .unwrap();
+        assert_eq!(plan.notes.len(), 1, "{:?}", plan.notes);
+        assert_eq!(plan.notes[0].code, "plan.coverNotFitted");
     }
 
     #[test]

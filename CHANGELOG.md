@@ -42,6 +42,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   preview says how many megabytes of images it saves. Apply and Undo work as
   for any cover change
   ([#934](https://github.com/tagrex/tagrex/issues/934)).
+- Covers can be kept in one image format: **Format** in Settings > Tags and
+  covers offers As is (the default, which behaves as before), JPEG or PNG.
+  Every cover TagRex embeds comes out in that format, and the EDITOR cover
+  panel button for images already in the files, now called **Optimize** since
+  it no longer only shrinks, converts them the same way. It appears as soon as
+  the settings are saved. A transparent image converted to JPEG is laid over
+  white instead of over whatever colour its clear pixels happened to hold
+  ([#940](https://github.com/tagrex/tagrex/issues/940)).
+- **Max file size** in the same settings caps one cover image, in KB. A larger
+  image is re-encoded at a JPEG quality stepped down from the quality setting
+  to 50, and then at smaller sizes until it fits; a PNG, which has no quality
+  to give, only gets smaller. It applies to every cover TagRex embeds and to
+  Optimize, and the preview counts an image that could not be brought under
+  the limit ([#941](https://github.com/tagrex/tagrex/issues/941)).
 
 ### Changed
 

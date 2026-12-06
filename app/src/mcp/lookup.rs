@@ -259,6 +259,8 @@ fn settings_view(
         "cover": {
             "max_px": settings.cover_max_px,
             "jpeg_quality": if settings.cover_quality == 0 { 85 } else { settings.cover_quality },
+            "format": if settings.cover_format.is_empty() { "as is" } else { settings.cover_format.as_str() },
+            "max_kb": settings.cover_max_kb,
         },
         "bpm": {
             "detection": settings.bpm_detection,

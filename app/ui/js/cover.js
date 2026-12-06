@@ -301,20 +301,21 @@ async function embedExternalCover() {
   }
 }
 
-// Shrink the images already in the selection to the cover size setting
-// (#934), through the same preview/apply/undo path as any other cover. The
-// plan's own message says the size and how many bytes it saves.
+// Bring the images already in the selection to the cover settings: size
+// (#934), format (#940), file size (#941), through the same
+// preview/apply/undo path as any other cover. The plan's own message names
+// the settings and a note says how many bytes it saves.
 async function previewShrinkCovers() {
   const paths = selectedPaths();
   if (paths.length === 0) return;
   try {
     const plan = await invoke("preview_shrink_covers", { paths });
     if (!plan.changes.length) {
-      // Left over the limit only by images too large to decode: the plan's
-      // note (#706) says so, which "nothing is larger" would contradict.
+      // Left outside the settings only by images that could not be changed:
+      // the plan's note (#706) says so, which "nothing to change" would
+      // contradict.
       const note = (plan.notes || []).map(message).find(Boolean);
-      const px = plan.message && plan.message.args ? plan.message.args.px : "";
-      toast(note || t("toast.cover.nothingToShrink", { px }), Boolean(note));
+      toast(note || t("toast.cover.nothingToShrink"), Boolean(note));
       refreshCoverWell();
       return;
     }
@@ -392,13 +393,13 @@ function renderCoverWell(summary) {
     </div>`;
 }
 
-// Shrink, offered while any selected file carries an image larger than the
-// cover size setting (#934); never while the setting is off, since there is
-// then no size to shrink to.
+// Optimize, offered while any selected file carries an image the cover
+// settings would change (#934, #940, #941); never while every setting is
+// off, since there is then nothing to bring the images to.
 function shrinkButton(summary) {
-  if (!summary.oversized || !summary.max_px) return "";
+  if (!summary.oversized || !summary.rules) return "";
   const title = t("cover.shrinkTitle", {
-    px: summary.max_px,
+    rules: summary.rules,
     files: tn("unit.file", summary.oversized),
     n: summary.oversized,
   });

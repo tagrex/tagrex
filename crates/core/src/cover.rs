@@ -81,6 +81,225 @@ pub fn is_over_max(art: &CoverArt, max_px: u32) -> bool {
             .is_some_and(|(width, height)| width > max_px || height > max_px)
 }
 
+/// The image format covers are kept in (#940).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CoverFormat {
+    /// Whatever the image already is; only an image that has to be re-encoded
+    /// for another rule becomes a JPEG, as [`resize_cover`] makes it.
+    #[default]
+    AsIs,
+    Jpeg,
+    Png,
+}
+
+impl CoverFormat {
+    /// From the settings value: `jpeg`, `png`, anything else is as is.
+    pub fn from_setting(value: &str) -> Self {
+        match value {
+            "jpeg" => Self::Jpeg,
+            "png" => Self::Png,
+            _ => Self::AsIs,
+        }
+    }
+}
+
+/// What a cover TagRex embeds has to meet: the size (#41), the format (#940)
+/// and the file size (#941). A zero `max_px` or `max_bytes` is no limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CoverRules {
+    pub max_px: u32,
+    /// JPEG quality, 1..=100: what an image is encoded at first.
+    pub quality: u8,
+    pub format: CoverFormat,
+    pub max_bytes: u64,
+}
+
+/// The lowest JPEG quality [`fit_cover`] steps down to before it makes an
+/// image smaller instead (#941).
+const FLOOR_QUALITY: u8 = 50;
+
+/// The longest side [`fit_cover`] scales an image down to, at most, to bring
+/// it under the file size limit (#941). Past it the image stays over.
+const MIN_FIT_SIDE: u32 = 160;
+
+/// The format and size of an image, from its header alone.
+fn header(data: &[u8]) -> Option<(image::ImageFormat, u32, u32)> {
+    let reader = image::ImageReader::new(Cursor::new(data))
+        .with_guessed_format()
+        .ok()?;
+    let format = reader.format()?;
+    let (width, height) = reader.into_dimensions().ok()?;
+    Some((format, width, height))
+}
+
+/// Whether an image of `format` is in the one `rules` ask for.
+fn wrong_format(format: image::ImageFormat, rules: &CoverRules) -> bool {
+    match rules.format {
+        CoverFormat::AsIs => false,
+        CoverFormat::Jpeg => format != image::ImageFormat::Jpeg,
+        CoverFormat::Png => format != image::ImageFormat::Png,
+    }
+}
+
+/// Whether `art` breaks any of `rules`: larger than the size, in another
+/// format, or a larger file than the limit. Read from the header, so nothing
+/// is decoded; an image whose header cannot be read is not claimed to break
+/// anything, since nothing could be done about it.
+pub fn breaks_rules(art: &CoverArt, rules: &CoverRules) -> bool {
+    let Some((format, width, height)) = header(&art.data) else {
+        return false;
+    };
+    (rules.max_px != 0 && (width > rules.max_px || height > rules.max_px))
+        || wrong_format(format, rules)
+        || (rules.max_bytes != 0 && art.data.len() as u64 > rules.max_bytes)
+}
+
+/// `art` brought to `rules` (#940, #941): shrunk to the size, encoded in the
+/// format, and, for a file size limit, encoded at stepped-down JPEG quality
+/// and then at smaller sizes until it fits. What the image depicts and its
+/// description are kept.
+///
+/// With the format as is and no file size limit this is [`resize_cover`],
+/// exactly as before. An image that meets every rule is returned untouched,
+/// and so is one that cannot be decoded. One that cannot be brought under the
+/// file size limit comes back as the smallest encoding tried, unless that is
+/// no smaller than what it was, so [`breaks_rules`] still says so.
+pub fn fit_cover(art: &CoverArt, rules: &CoverRules) -> CoverArt {
+    if rules.format == CoverFormat::AsIs && rules.max_bytes == 0 {
+        return resize_cover(art, rules.max_px, rules.quality);
+    }
+    if !breaks_rules(art, rules) {
+        return art.clone();
+    }
+    let Some((format, width, height)) = header(&art.data) else {
+        return art.clone();
+    };
+    let over_px = rules.max_px != 0 && (width > rules.max_px || height > rules.max_px);
+    let Some(image) = decode_within(&art.data, format, width, height, rules.max_px) else {
+        return art.clone();
+    };
+    let target = if rules.format == CoverFormat::Png {
+        image::ImageFormat::Png
+    } else {
+        image::ImageFormat::Jpeg
+    };
+    let Some(data) = encode_within(&image, target, rules.quality.clamp(1, 100), rules.max_bytes)
+    else {
+        return art.clone();
+    };
+    // Only the file size was over and nothing smaller came of it.
+    if !over_px && !wrong_format(format, rules) && data.len() >= art.data.len() {
+        return art.clone();
+    }
+    CoverArt {
+        mime: if target == image::ImageFormat::Png {
+            "image/png"
+        } else {
+            "image/jpeg"
+        }
+        .to_string(),
+        data,
+        kind: art.kind,
+        description: art.description.clone(),
+    }
+}
+
+/// The image in `data`, shrunk to fit `max_px` when it is larger. A huge PNG
+/// is shrunk a row at a time first, as [`resize_cover`] does (#622).
+fn decode_within(
+    data: &[u8],
+    format: image::ImageFormat,
+    width: u32,
+    height: u32,
+    max_px: u32,
+) -> Option<DynamicImage> {
+    let over = max_px != 0 && (width > max_px || height > max_px);
+    let huge = u64::from(width) * u64::from(height) > ROW_SHRINK_PIXELS;
+    let shrunk = (over && huge && format == image::ImageFormat::Png)
+        .then(|| shrink_png_rows(data, width, height, max_px.saturating_mul(2)))
+        .flatten();
+    let image = match shrunk {
+        Some(image) => DynamicImage::ImageRgb8(image),
+        None => image::load_from_memory_with_format(data, format).ok()?,
+    };
+    Some(if over {
+        image.resize(max_px, max_px, FilterType::Lanczos3)
+    } else {
+        image
+    })
+}
+
+/// `image` encoded as `target`, under `max_bytes` when that is not 0 (#941).
+///
+/// A JPEG is tried at `quality` and then ten steps lower at a time down to
+/// [`FLOOR_QUALITY`]; when none fits, or for a PNG, whose size no setting
+/// changes, the image is scaled down by the ratio still to go and tried
+/// again, down to [`MIN_FIT_SIDE`]. Each scaling starts from `image`, so the
+/// detail is lost once. `None` only when encoding fails.
+fn encode_within(
+    image: &DynamicImage,
+    target: image::ImageFormat,
+    quality: u8,
+    max_bytes: u64,
+) -> Option<Vec<u8>> {
+    let mut qualities = vec![quality];
+    if target == image::ImageFormat::Jpeg {
+        let mut step = quality;
+        while step > FLOOR_QUALITY {
+            step = step.saturating_sub(10).max(FLOOR_QUALITY);
+            qualities.push(step);
+        }
+    }
+    let mut current = std::borrow::Cow::Borrowed(image);
+    let mut best: Option<Vec<u8>> = None;
+    loop {
+        for &step in &qualities {
+            let data = encode(&current, target, step)?;
+            if max_bytes == 0 || data.len() as u64 <= max_bytes {
+                return Some(data);
+            }
+            if best.as_ref().is_none_or(|best| data.len() < best.len()) {
+                best = Some(data);
+            }
+        }
+        let longest = current.width().max(current.height());
+        if longest <= MIN_FIT_SIDE {
+            return best;
+        }
+        let smallest = best.as_ref().map_or(1, Vec::len) as f64;
+        let ratio = (max_bytes as f64 / smallest).sqrt().clamp(0.5, 0.9);
+        let side = ((f64::from(longest) * ratio) as u32).max(MIN_FIT_SIDE);
+        current = std::borrow::Cow::Owned(image.resize(side, side, FilterType::Lanczos3));
+    }
+}
+
+/// `image` as `target` bytes. A JPEG has no alpha channel, so a transparent
+/// image is laid over white rather than over whatever colour its transparent
+/// pixels happen to hold (#940).
+fn encode(image: &DynamicImage, target: image::ImageFormat, quality: u8) -> Option<Vec<u8>> {
+    let mut data = Vec::new();
+    if target == image::ImageFormat::Png {
+        image
+            .write_to(&mut Cursor::new(&mut data), image::ImageFormat::Png)
+            .ok()?;
+        return Some(data);
+    }
+    let rgb = if image.color().has_alpha() {
+        let rgba = image.to_rgba8();
+        RgbImage::from_fn(rgba.width(), rgba.height(), |x, y| {
+            let [r, g, b, a] = rgba.get_pixel(x, y).0;
+            let over_white =
+                |c: u8| ((u32::from(c) * u32::from(a) + 255 * (255 - u32::from(a))) / 255) as u8;
+            Rgb([over_white(r), over_white(g), over_white(b)])
+        })
+    } else {
+        image.to_rgb8()
+    };
+    rgb.write_with_encoder(JpegEncoder::new_with_quality(&mut data, quality))
+        .ok()?;
+    Some(data)
+}
+
 /// Why [`rotate_cover`] refused an image (#893).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RotateError {
@@ -511,5 +730,155 @@ mod tests {
             ..CoverArt::default()
         };
         assert_eq!(rotate_cover(&art, 1, 85), Err(RotateError::TooLarge));
+    }
+
+    fn rules(max_px: u32, format: CoverFormat, max_bytes: u64) -> CoverRules {
+        CoverRules {
+            max_px,
+            quality: 85,
+            format,
+            max_bytes,
+        }
+    }
+
+    fn art(mime: &str, data: Vec<u8>) -> CoverArt {
+        CoverArt {
+            mime: mime.into(),
+            data,
+            kind: crate::model::CoverKind::Back,
+            description: "scan".into(),
+        }
+    }
+
+    /// Pseudo-random colours, which no encoder squeezes much: a stand-in for
+    /// a photo when a test needs a file size to bite.
+    fn noise_png(width: u32, height: u32) -> Vec<u8> {
+        let mut seed = 0x2545_f491_u32;
+        let buf = ImageBuffer::from_fn(width, height, |_, _| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            let [r, g, b, _] = seed.to_le_bytes();
+            Rgb([r, g, b])
+        });
+        let mut out = Vec::new();
+        image::DynamicImage::ImageRgb8(buf)
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    }
+
+    fn format_of(data: &[u8]) -> image::ImageFormat {
+        image::guess_format(data).unwrap()
+    }
+
+    /// #940: with the format as is and no file size limit, the rules are the
+    /// size setting alone, exactly as before.
+    #[test]
+    fn as_is_without_a_size_limit_is_the_old_resize() {
+        let big = art("image/png", png(300, 200));
+        let fitted = fit_cover(&big, &rules(100, CoverFormat::AsIs, 0));
+        assert_eq!(fitted, resize_cover(&big, 100, 85));
+        let small = art("image/png", png(50, 50));
+        assert_eq!(fit_cover(&small, &rules(100, CoverFormat::AsIs, 0)), small);
+        assert!(!breaks_rules(&small, &rules(100, CoverFormat::AsIs, 0)));
+    }
+
+    /// #940: a PNG becomes a JPEG and a JPEG a PNG, at the same size, keeping
+    /// what it depicts; one already in the format is left alone.
+    #[test]
+    fn a_cover_is_converted_to_the_chosen_format() {
+        let as_png = art("image/png", png(40, 30));
+        let jpeg_rules = rules(0, CoverFormat::Jpeg, 0);
+        assert!(breaks_rules(&as_png, &jpeg_rules));
+        let as_jpeg = fit_cover(&as_png, &jpeg_rules);
+        assert_eq!(as_jpeg.mime, "image/jpeg");
+        assert_eq!(format_of(&as_jpeg.data), image::ImageFormat::Jpeg);
+        assert_eq!(dimensions(&as_jpeg.data), (40, 30));
+        assert_eq!(as_jpeg.kind, crate::model::CoverKind::Back);
+        assert_eq!(as_jpeg.description, "scan");
+        assert!(!breaks_rules(&as_jpeg, &jpeg_rules));
+        assert_eq!(fit_cover(&as_jpeg, &jpeg_rules), as_jpeg);
+
+        let png_rules = rules(20, CoverFormat::Png, 0);
+        let back = fit_cover(&as_jpeg, &png_rules);
+        assert_eq!(back.mime, "image/png");
+        assert_eq!(format_of(&back.data), image::ImageFormat::Png);
+        assert_eq!(dimensions(&back.data), (20, 15));
+        assert!(!breaks_rules(&back, &png_rules));
+    }
+
+    /// #940: transparency laid over white, not over the colour hidden under
+    /// it, and kept when the format is PNG.
+    #[test]
+    fn a_transparent_image_turns_white_in_a_jpeg() {
+        let clear = ImageBuffer::from_fn(16, 16, |_, _| image::Rgba([0u8, 0, 0, 0]));
+        let mut data = Vec::new();
+        image::DynamicImage::ImageRgba8(clear)
+            .write_to(
+                &mut std::io::Cursor::new(&mut data),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        let clear = art("image/png", data);
+        let jpeg = fit_cover(&clear, &rules(0, CoverFormat::Jpeg, 0));
+        let pixel = image::load_from_memory(&jpeg.data).unwrap().to_rgb8();
+        assert!(pixel.get_pixel(8, 8).0.iter().all(|&c| c > 245));
+        let png = fit_cover(&clear, &rules(8, CoverFormat::Png, 0));
+        let pixel = image::load_from_memory(&png.data).unwrap().to_rgba8();
+        assert_eq!(pixel.get_pixel(4, 4).0[3], 0);
+    }
+
+    /// #941: a file over the limit comes under it, first by quality and only
+    /// then by size; one under it is not touched.
+    #[test]
+    fn a_cover_comes_under_the_file_size_limit() {
+        let photo = art("image/png", noise_png(400, 400));
+        let limit = 60 * 1024;
+        assert!(photo.data.len() as u64 > limit);
+        let fitted = fit_cover(&photo, &rules(0, CoverFormat::AsIs, limit));
+        assert!(fitted.data.len() as u64 <= limit, "{}", fitted.data.len());
+        assert_eq!(fitted.mime, "image/jpeg");
+        assert!(!breaks_rules(&fitted, &rules(0, CoverFormat::AsIs, limit)));
+        // Noise at 400 px does not fit 60 KB at any quality: it had to shrink.
+        assert!(dimensions(&fitted.data).0 < 400);
+        assert_eq!(fitted.kind, crate::model::CoverKind::Back);
+
+        // A generous limit is met at full size, by quality alone.
+        let roomy = fit_cover(&photo, &rules(0, CoverFormat::AsIs, 200 * 1024));
+        assert_eq!(dimensions(&roomy.data), (400, 400));
+
+        let small = art("image/png", png(40, 40));
+        assert_eq!(
+            fit_cover(&small, &rules(0, CoverFormat::AsIs, limit)),
+            small
+        );
+    }
+
+    /// #941: a PNG has no quality to give, so it is scaled down until it fits.
+    #[test]
+    fn a_png_comes_under_the_limit_by_size() {
+        let photo = art("image/png", noise_png(400, 400));
+        let limit = 100 * 1024;
+        let fitted = fit_cover(&photo, &rules(0, CoverFormat::Png, limit));
+        assert_eq!(fitted.mime, "image/png");
+        assert!(fitted.data.len() as u64 <= limit);
+        assert!(dimensions(&fitted.data).0 < 400);
+    }
+
+    /// #941: a limit nothing can meet leaves the smallest it got to, still
+    /// over, so the preview can say so; what cannot be decoded is left alone.
+    #[test]
+    fn a_limit_out_of_reach_stays_over() {
+        let photo = art("image/png", noise_png(400, 400));
+        let rules = rules(0, CoverFormat::AsIs, 100);
+        let fitted = fit_cover(&photo, &rules);
+        assert!(fitted.data.len() < photo.data.len());
+        assert!(breaks_rules(&fitted, &rules));
+        assert!(dimensions(&fitted.data).0 <= MIN_FIT_SIDE);
+
+        let junk = art("image/png", b"not an image".to_vec());
+        assert!(!breaks_rules(&junk, &rules));
+        assert_eq!(fit_cover(&junk, &rules), junk);
     }
 }

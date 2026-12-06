@@ -144,6 +144,17 @@ function mockUntransliterate(value) {
   });
 }
 
+// The cover settings as the backend names them (#940, #941): "1200 px,
+// JPEG, 500 KB", empty while every one is off.
+function mockCoverRules() {
+  const s = (mockInvoke.state && mockInvoke.state.settings) || {};
+  const parts = [];
+  if (s.cover_max_px) parts.push(`${s.cover_max_px} px`);
+  if (s.cover_format) parts.push(s.cover_format.toUpperCase());
+  if (s.cover_max_kb) parts.push(`${s.cover_max_kb} KB`);
+  return parts.join(", ");
+}
+
 // The string a FROM NAME mask is matched against (#139), for the dev mock: the
 // stem plus one parent folder per separator in the pattern.
 // A stand-in image for the dev mock: a flat SVG square of the given colour.
@@ -1168,19 +1179,18 @@ function mockInvoke(cmd, args) {
           if (samples.length === 3) break;
         }
       }
-      // Mock images are all "large" until shrunk (#934): a shrunk one carries
-      // `small`, which the real backend reads from the image's own header.
-      const settings = (mockInvoke.state && mockInvoke.state.settings) || {};
-      const max_px = settings.cover_max_px || 0;
-      const oversized = max_px ? sets.filter((set) => set.some((c) => !c.small)).length : 0;
-      return Promise.resolve({ total, with_cover, distinct, samples, shared_set, oversized, max_px });
+      // Mock images break every cover setting until optimized (#934, #940,
+      // #941): an optimized one carries `small`, which the real backend reads
+      // from the image's own header and size.
+      const rules = mockCoverRules();
+      const oversized = rules ? sets.filter((set) => set.some((c) => !c.small)).length : 0;
+      return Promise.resolve({ total, with_cover, distinct, samples, shared_set, oversized, rules });
     }
     // Shrink the images already on the tracks (#934). Like preview_cover_set,
     // the mock keeps the result on the track so the well redraws without it.
     case "preview_shrink_covers": {
-      const settings = (mockInvoke.state && mockInvoke.state.settings) || {};
-      const max_px = settings.cover_max_px || 0;
-      const changes = max_px
+      const rules = mockCoverRules();
+      const changes = rules
         ? args.paths
             .map((p) => {
               const t = findTrack(p);
@@ -1198,8 +1208,8 @@ function mockInvoke(cmd, args) {
       const notes = changes.length ? [{ code: "plan.imagesSize", args: { before, after }, count: null }] : [];
       return Promise.resolve(
         plan(
-          `Shrink covers to ${max_px} px${changes.length ? ` · images ${before} → ${after}` : ""}`,
-          { code: "plan.shrinkCovers", args: { px: String(max_px) } },
+          `Optimize covers to ${rules}${changes.length ? ` · images ${before} → ${after}` : ""}`,
+          { code: "plan.shrinkCovers", args: { rules } },
           changes,
           notes,
         ),
@@ -1748,6 +1758,8 @@ function mockInvoke(cmd, args) {
           read_priority: [],
           cover_max_px: 0,
           cover_quality: 85,
+          cover_format: "",
+          cover_max_kb: 0,
           import_skip_fields: [],
           multi_value_separator: "",
           legacy_code_page: "",

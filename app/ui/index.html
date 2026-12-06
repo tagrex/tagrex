@@ -1442,14 +1442,30 @@
                 <span class="settings-hint" data-i18n="settings.coverMaxHint">px on the longest side — 0 = don't resize</span>
               </div>
             </div>
+            <!-- #940/#941: the format covers are kept in and the largest file one may be. -->
+            <div class="settings-row">
+              <label for="set-cover-format" data-i18n="settings.coverFormat">Format</label>
+              <select id="set-cover-format">
+                <option value="" data-i18n="settings.coverFormat.asIs">As is</option>
+                <option value="jpeg">JPEG</option>
+                <option value="png">PNG</option>
+              </select>
+            </div>
+            <div class="settings-row">
+              <label for="set-cover-max-kb" data-i18n="settings.coverMaxKb">Max file size</label>
+              <div class="settings-inline">
+                <input id="set-cover-max-kb" type="number" min="0" step="50" class="mono" style="width: 80px" />
+                <span class="settings-hint" data-i18n="settings.coverMaxKbHint">KB per image, 0 = no limit</span>
+              </div>
+            </div>
             <div class="settings-row">
               <label for="set-cover-quality" data-i18n="settings.coverQuality">JPEG quality</label>
               <div class="settings-inline">
                 <input id="set-cover-quality" type="number" min="1" max="100" class="mono" style="width: 64px" />
-                <span class="settings-hint" data-i18n="settings.coverQualityHint">1–100, used when a cover is resized</span>
+                <span class="settings-hint" data-i18n="settings.coverQualityHint">1–100, used when a cover is re-encoded</span>
               </div>
             </div>
-            <p class="settings-hint" data-i18n="settings.coverHint">A larger fetched or chosen cover is downscaled and re-encoded as JPEG before embedding, so it doesn't bloat every file.</p>
+            <p class="settings-hint" data-i18n="settings.coverHint">Every cover TagRex embeds is brought to these settings first, so it doesn't bloat every file: a larger one is downscaled, one in another format is converted, and one over the file size goes to lower JPEG quality, then to a smaller size. As is re-encodes a cover only when it has to, as JPEG. Optimize in the EDITOR cover panel does the same to the images already in the files.</p>
             <!-- BPM detection (#536, #538): whether it is offered, which files it
                  passes over, and the range a measured tempo is folded into. -->
             <h4 class="settings-sub" data-i18n="settings.bpmDetection">BPM detection</h4>
