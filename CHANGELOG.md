@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   the file look like another format, puts the file back as it was instead of
   leaving the new ID3v2 tag in it. Until now only WAV and AIFF files were put
   back ([#951](https://github.com/tagrex/tagrex/issues/951)).
+- An MP3 whose comment or lyrics frame states its language as zero bytes, as
+  some taggers write it, takes edits again. Every write to such a file failed;
+  the frame now goes out under `XXX`, the ID3v2 code for an unknown language,
+  with its text kept ([#952](https://github.com/tagrex/tagrex/issues/952)).
 
 ## [1.15.0] - 2026-12-06
 

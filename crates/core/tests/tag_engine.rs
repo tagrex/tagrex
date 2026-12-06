@@ -2538,6 +2538,51 @@ fn mp3_with_comments(name: &str, comments: &[(&[u8; 3], &str, &str)]) -> PathBuf
     path
 }
 
+/// #952: some taggers state a comment's language as three zero bytes. The tag
+/// library reads that but refuses to write it, so every write to such a file
+/// failed. The comment now goes out under `XXX`, with its text kept.
+#[test]
+fn a_comment_with_no_language_does_not_stop_a_write() {
+    fn frame(id: &str, body: &[u8]) -> Vec<u8> {
+        let mut out = id.as_bytes().to_vec();
+        out.extend_from_slice(&(body.len() as u32).to_be_bytes()); // small: syncsafe as is
+        out.extend_from_slice(&[0x00, 0x00]);
+        out.extend_from_slice(body);
+        out
+    }
+    let mut frames = frame("TPE1", b"\x03Original");
+    frames.extend(frame("COMM", b"\x03\0\0\0\0Old comment"));
+    let mut bytes = b"ID3\x04\x00\x00".to_vec();
+    bytes.extend_from_slice(&(frames.len() as u32).to_be_bytes());
+    bytes.extend(frames);
+    bytes.extend(minimal_mp3());
+    let path = std::env::temp_dir().join(format!(
+        "tagrex-comm-no-language-{}.mp3",
+        std::process::id()
+    ));
+    std::fs::write(&path, &bytes).unwrap();
+
+    let mut file = TagEngine::read(&path).expect("the file reads");
+    assert_eq!(
+        file.tags.get(&TagField::Comment).map(String::as_str),
+        Some("Old comment")
+    );
+    file.tags.insert(TagField::Artist, "New Artist".to_string());
+    let written = TagEngine::write(&file);
+    let comments = comment_frames(&path);
+    let reread = TagEngine::read(&path).expect("the file still reads");
+    std::fs::remove_file(&path).ok();
+    written.expect("the write goes through");
+    assert_eq!(
+        reread.tags.get(&TagField::Artist).map(String::as_str),
+        Some("New Artist")
+    );
+    assert_eq!(
+        comments,
+        vec![("XXX".to_string(), String::new(), "Old comment".to_string())]
+    );
+}
+
 const ITUNES_GAPLESS: &str = " 00000000 00000210 0000099C 00000000000A0B54";
 const ITUNES_SOUND_CHECK: &str = " 000002B4 000002A3 00002A9D 0000298D";
 

@@ -4608,6 +4608,7 @@ fn save_id3v2(
         keep_unedited_encodings(&mut updated, &original);
         restore_latin1_spellings(&mut updated, &spellings);
         order_frames(&mut updated, Some(&original));
+        write_languages_the_writer_accepts(&mut updated);
     } else {
         order_frames(&mut updated, None);
     }
@@ -4618,6 +4619,31 @@ fn save_id3v2(
     // And so does an APE block beside it (#655).
     sync_ape(path, container, tags, before)?;
     Ok(())
+}
+
+/// Give every comment and lyrics frame of `updated` a language the backend
+/// will write (#952).
+///
+/// Those frames go back under the language the file's own frame states (#264,
+/// #644), and the rest are carried over as they are. Some taggers state the
+/// language as three zero bytes, which the backend reads but refuses to write,
+/// so no edit of any field could be saved to such a file. Anything but three
+/// ASCII letters goes out as `XXX`, ID3v2's "unknown"; text and description
+/// stay as they are.
+fn write_languages_the_writer_accepts(updated: &mut Id3v2Tag) {
+    let writable = |language: &[u8; 3]| language.iter().all(u8::is_ascii_alphabetic);
+    updated.retain_mut(|frame| {
+        match frame {
+            Frame::Comment(comment) if !writable(&comment.language) => {
+                comment.language = *b"XXX";
+            }
+            Frame::UnsynchronizedText(lyrics) if !writable(&lyrics.language) => {
+                lyrics.language = *b"XXX";
+            }
+            _ => {}
+        }
+        true
+    });
 }
 
 /// Give every text, user-text, comment and timestamp frame of `updated` whose
