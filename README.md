@@ -31,7 +31,7 @@
 
 ---
 
-> **Status: 1.14.x.** Stable for day-to-day use: table editing, rename masks
+> **Status: 1.15.x.** Stable for day-to-day use: table editing, rename masks
 > with a function language, tags read back out of file names and text lists,
 > text transforms, online lookups, BPM detection from the audio, cover art, tag
 > block conversion, duplicate detection, exports, a preview player, a
@@ -91,12 +91,15 @@ you cannot write to, such as `Program Files`. See
 to the path, drop the folder on the window, or hand it over from the file
 manager — **Open With**, the Dock icon, or the command line. At launch it
 reopens the folder you had open last, in the same view, with its sort, filter
-and selection.
+and selection. A large library shows its progress while it opens and can be
+stopped part-way, and what was read is kept between launches, so the next open
+reads only the files that changed.
 
 **The table is the subject.** Files load into a spreadsheet-style table with
 configurable tag columns (one of them flags the files without cover art),
 grouping by any modeled field, filtering (substring or
-regex, optionally field-scoped as `artist:aphex`) and saved filter/sort presets.
+regex, field-scoped as `artist:aphex`, several such terms at once shown as
+removable chips) and saved filter/sort presets.
 Selection is first-class: click, ⌘/Ctrl, Shift ranges, a drag over the rows,
 keyboard. Tag cells edit
 in place, offering the values the library already holds as you type, and a cell
@@ -250,7 +253,9 @@ selection in Unicode through the usual preview.
 `folder.jpg` next to the tracks, or drag an image onto the window. One click
 gives every selected track the image from its own folder, across a whole
 library, a click on a thumbnail opens the cover at full size, and an image
-that came in on its side turns a quarter turn either way.
+that came in on its side turns a quarter turn either way. Images already in the
+files can be optimized in bulk: shrunk to the cover size, converted to one
+format and kept under a file size cap.
 
 **BPM from the audio.** Select files and the metronome on the table toolbar
 measures their tempo with a neural beat tracker that runs inside the app, then

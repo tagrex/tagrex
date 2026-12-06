@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-06
+
+A release for large libraries. Opening a folder of tens of thousands of files
+shows its progress and can be stopped part-way, keeping what it read, and what
+was read is remembered between launches: a second open of a 47,000-file
+library took 13 seconds instead of nearly four minutes. Apply and Undo re-read
+only the files they touched. The table gains a selection bar, filter chips, a
+hover card with file details and a single View button, a finished Apply offers
+Undo on its card, and covers already in the files can be shrunk, converted to
+one format and capped in size.
+
 ### Added
 
 - Grouping and columns sit behind one **View** button in the table toolbar.
