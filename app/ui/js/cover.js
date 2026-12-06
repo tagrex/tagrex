@@ -11,7 +11,7 @@
 // only when every selected file carries the same one. Every edit there sends the
 // WHOLE set, which is also what the plan stores and what undo writes back.
 import { el, escapeHtml, ico, toast } from "./dom.js";
-import { t, tn } from "./i18n.js";
+import { message, t, tn } from "./i18n.js";
 import { invoke } from "./invoke.js";
 import { hooks } from "./hooks.js";
 import { enablePointerReorder } from "./reorder.js";
@@ -301,6 +301,38 @@ async function embedExternalCover() {
   }
 }
 
+// Shrink the images already in the selection to the cover size setting
+// (#934), through the same preview/apply/undo path as any other cover. The
+// plan's own message says the size and how many bytes it saves.
+async function previewShrinkCovers() {
+  const paths = selectedPaths();
+  if (paths.length === 0) return;
+  try {
+    const plan = await invoke("preview_shrink_covers", { paths });
+    if (!plan.changes.length) {
+      // Left over the limit only by images too large to decode: the plan's
+      // note (#706) says so, which "nothing is larger" would contradict.
+      const note = (plan.notes || []).map(message).find(Boolean);
+      const px = plan.message && plan.message.args ? plan.message.args.px : "";
+      toast(note || t("toast.cover.nothingToShrink", { px }), Boolean(note));
+      refreshCoverWell();
+      return;
+    }
+    setPreviewPlan(plan);
+    setPreviewSource("cover");
+    hooks.renderPreview(previewPlan);
+    refreshCoverWell();
+    toast(
+      t("toast.cover.previewShrink", {
+        files: tn("unit.file", plan.changes.length),
+        n: plan.changes.length,
+      }),
+    );
+  } catch (e) {
+    toast(String(e), true);
+  }
+}
+
 function coverThumbImg(cover, cls) {
   // The MIME type comes from a file or a server, so it is escaped like any
   // other outside text (#603).
@@ -336,6 +368,7 @@ function renderCoverWell(summary) {
           <button class="btn" data-cover="replace">${escapeHtml(t("cover.replace"))}</button>
           <button class="btn" data-cover="remove">${escapeHtml(t("action.remove"))}</button>
           <button class="btn" data-cover="export">${escapeHtml(t("cover.export"))}</button>
+          ${shrinkButton(summary)}
         </div>
       </div>`;
     return;
@@ -354,8 +387,22 @@ function renderCoverWell(summary) {
         <button class="btn" data-cover="replace">${escapeHtml(t("cover.setOne"))}</button>
         <button class="btn" data-cover="remove">${escapeHtml(t("cover.removeAll"))}</button>
         <button class="btn" data-cover="export">${escapeHtml(t("cover.export"))}</button>
+        ${shrinkButton(summary)}
       </div>
     </div>`;
+}
+
+// Shrink, offered while any selected file carries an image larger than the
+// cover size setting (#934); never while the setting is off, since there is
+// then no size to shrink to.
+function shrinkButton(summary) {
+  if (!summary.oversized || !summary.max_px) return "";
+  const title = t("cover.shrinkTitle", {
+    px: summary.max_px,
+    files: tn("unit.file", summary.oversized),
+    n: summary.oversized,
+  });
+  return `<button class="btn" data-cover="shrink" title="${escapeHtml(title)}">${escapeHtml(t("cover.shrink"))}</button>`;
 }
 
 // The image set a cover change staged from this panel puts on the selection
@@ -542,6 +589,7 @@ coverWell.addEventListener("click", (e) => {
   else if (act === "remove") previewCoverRemove();
   else if (act === "export") exportCover();
   else if (act === "external") embedExternalCover();
+  else if (act === "shrink") previewShrinkCovers();
 });
 coverWell.addEventListener("dragover", (e) => {
   e.preventDefault();

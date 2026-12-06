@@ -1168,7 +1168,42 @@ function mockInvoke(cmd, args) {
           if (samples.length === 3) break;
         }
       }
-      return Promise.resolve({ total, with_cover, distinct, samples, shared_set });
+      // Mock images are all "large" until shrunk (#934): a shrunk one carries
+      // `small`, which the real backend reads from the image's own header.
+      const settings = (mockInvoke.state && mockInvoke.state.settings) || {};
+      const max_px = settings.cover_max_px || 0;
+      const oversized = max_px ? sets.filter((set) => set.some((c) => !c.small)).length : 0;
+      return Promise.resolve({ total, with_cover, distinct, samples, shared_set, oversized, max_px });
+    }
+    // Shrink the images already on the tracks (#934). Like preview_cover_set,
+    // the mock keeps the result on the track so the well redraws without it.
+    case "preview_shrink_covers": {
+      const settings = (mockInvoke.state && mockInvoke.state.settings) || {};
+      const max_px = settings.cover_max_px || 0;
+      const changes = max_px
+        ? args.paths
+            .map((p) => {
+              const t = findTrack(p);
+              if (!t) return null;
+              const old = t.coverSet || (t.cover ? [mockCoverImage(t.cover, "front")] : []);
+              if (!old.some((c) => !c.small)) return null;
+              const next = old.map((c) => ({ ...c, small: true }));
+              t.coverSet = next;
+              return { path: p, rename_to: null, tag_changes: [], cover_change: { old, new: next } };
+            })
+            .filter(Boolean)
+        : [];
+      const before = `${(changes.length * 2.4).toFixed(1)} MB`;
+      const after = `${changes.length * 180} KB`;
+      const notes = changes.length ? [{ code: "plan.imagesSize", args: { before, after }, count: null }] : [];
+      return Promise.resolve(
+        plan(
+          `Shrink covers to ${max_px} px${changes.length ? ` · images ${before} → ${after}` : ""}`,
+          { code: "plan.shrinkCovers", args: { px: String(max_px) } },
+          changes,
+          notes,
+        ),
+      );
     }
     // A quarter turn of one image (#893), drawn on a canvas; the backend
     // re-encodes it the same way, PNG staying PNG.

@@ -33,6 +33,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   only part of the folder, and the message about the stop stays until it is
   closed. An open stopped after its last file was read counts as complete
   ([#931](https://github.com/tagrex/tagrex/issues/931)).
+- **Shrink** in the EDITOR cover panel brings the images already in the files
+  down to the cover size setting, which until now applied only to a cover
+  being embedded. It appears while any selected file carries an image larger
+  than that size and stages an ordinary change: each image over the limit is
+  shrunk and re-encoded as an embed would do it, the rest of each file's
+  images stay as they are, an image many files share is encoded once, and the
+  preview says how many megabytes of images it saves. Apply and Undo work as
+  for any cover change
+  ([#934](https://github.com/tagrex/tagrex/issues/934)).
 
 ### Changed
 

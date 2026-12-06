@@ -676,6 +676,11 @@ pub enum PlanMessage {
     SetCoverImages {
         images: usize,
     },
+    /// The images already in the files shrunk to the cover size setting
+    /// (#934).
+    ShrinkCovers {
+        max_px: u32,
+    },
     RemoveCover,
     RemoveBlock {
         block: String,
@@ -712,6 +717,13 @@ pub enum PlanMessage {
     NotExtracted {
         files: usize,
     },
+    /// A note: the bytes of the changed files' images before and after a
+    /// shrink (#934). A cover change has no column, so this is where the
+    /// saving shows; a note, because the bar drops what follows a colon.
+    ImagesSize {
+        before: u64,
+        after: u64,
+    },
     /// A note on a History entry: the batch never finished, the app having
     /// stopped part-way through it (#659).
     Interrupted,
@@ -736,6 +748,7 @@ impl PlanMessage {
             Self::EmbedCover => "plan.embedCover",
             Self::EmbedFolderCovers => "plan.embedFolderCovers",
             Self::SetCoverImages { .. } => "plan.setCoverImages",
+            Self::ShrinkCovers { .. } => "plan.shrinkCovers",
             Self::RemoveCover => "plan.removeCover",
             Self::RemoveBlock { .. } => "plan.removeBlock",
             Self::ConvertToRevision { .. } => "plan.convertToRevision",
@@ -755,6 +768,7 @@ impl PlanMessage {
             Self::CoverNotShrunk { .. } => "plan.coverNotShrunk",
             Self::NoFolderImage { .. } => "plan.noFolderImage",
             Self::NotExtracted { .. } => "plan.notExtracted",
+            Self::ImagesSize { .. } => "plan.imagesSize",
             Self::Interrupted => "plan.interrupted",
         }
     }
@@ -784,6 +798,13 @@ impl PlanMessage {
             Self::ConvertBlock { from, to } | Self::RenameFolder { from, to } => {
                 args.insert("from".to_string(), from.clone());
                 args.insert("to".to_string(), to.clone());
+            }
+            Self::ShrinkCovers { max_px } => {
+                args.insert("px".to_string(), max_px.to_string());
+            }
+            Self::ImagesSize { before, after } => {
+                args.insert("before".to_string(), human_bytes(*before));
+                args.insert("after".to_string(), human_bytes(*after));
             }
             _ => {}
         }
@@ -829,6 +850,7 @@ impl PlanMessage {
             Self::EmbedCover => "Embed cover art".to_string(),
             Self::EmbedFolderCovers => "Embed each folder's image".to_string(),
             Self::SetCoverImages { images } => format!("Set {images} cover image(s)"),
+            Self::ShrinkCovers { max_px } => format!("Shrink covers to {max_px} px"),
             Self::RemoveCover => "Remove cover art".to_string(),
             Self::RemoveBlock { block } => format!("Remove {block} tag"),
             Self::ConvertToRevision { revision } => format!("Convert to ID3v{revision}"),
@@ -860,8 +882,29 @@ impl PlanMessage {
                 1 => "1 file the extraction mask does not fit".to_string(),
                 n => format!("{n} files the extraction mask does not fit"),
             },
+            Self::ImagesSize { before, after } => {
+                format!("images {} → {}", human_bytes(*before), human_bytes(*after))
+            }
             Self::Interrupted => "interrupted before it finished".to_string(),
         }
+    }
+}
+
+/// `bytes` the way the interface writes a size: "840 KB", "8.4 MB" (#934).
+/// One decimal below ten units, whole numbers above, as the duplicate list's
+/// sizes are written.
+fn human_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit > 0 && value < 10.0 {
+        format!("{value:.1} {}", UNITS[unit])
+    } else {
+        format!("{} {}", value.round() as u64, UNITS[unit])
     }
 }
 
@@ -1302,6 +1345,14 @@ pub struct CoverSummaryDto {
     /// then, only the fan above to show.
     #[serde(default)]
     pub shared_set: Vec<CoverArtDto>,
+    /// How many of the files carry an image larger than the cover size
+    /// setting (#934): what decides if the well offers to shrink them. Zero
+    /// while the setting is off.
+    #[serde(default)]
+    pub oversized: usize,
+    /// The cover size setting, in px on the longer side; 0 when off.
+    #[serde(default)]
+    pub max_px: u32,
 }
 
 /// One file in a duplicate group (#40), with the columns needed to tell copies
@@ -5507,13 +5558,99 @@ impl App {
             }
         }
 
+        let max_px = self.cover_max_px.get();
+        let oversized = sets
+            .iter()
+            .filter(|set| {
+                set.iter()
+                    .any(|art| tagrex_core::cover::is_over_max(art, max_px))
+            })
+            .count();
+
         Ok(CoverSummaryDto {
             total,
             with_cover,
             distinct,
             samples,
             shared_set,
+            oversized,
+            max_px,
         })
+    }
+
+    /// Preview shrinking the images already in `paths` to the cover size
+    /// setting (#934), without writing.
+    ///
+    /// Each image over the limit goes through
+    /// [`tagrex_core::cover::resize_cover`], as an embedded one would; every
+    /// other image, and the order and kinds of the set, stay. An image many
+    /// files share is encoded once. A file with nothing over the limit is left
+    /// out, and so is one whose images all stay too large to decode, which the
+    /// note from #706 counts.
+    pub fn preview_shrink_covers(&self, paths: &[PathBuf]) -> Result<PlanDto, AppError> {
+        let max_px = self.cover_max_px.get();
+        let quality = self.cover_quality.get();
+        // By the image bytes: the shrunk image, and whether it still is over.
+        let mut shrunk: HashMap<Vec<u8>, (String, Vec<u8>, bool)> = HashMap::new();
+        let mut changes = Vec::new();
+        let (mut before, mut after) = (0u64, 0u64);
+        for path in paths {
+            let old = TagEngine::read_covers(path)?;
+            if !old
+                .iter()
+                .any(|art| tagrex_core::cover::is_over_max(art, max_px))
+            {
+                continue;
+            }
+            let new: Vec<CoverArt> = old
+                .iter()
+                .map(|art| {
+                    if !tagrex_core::cover::is_over_max(art, max_px) {
+                        return art.clone();
+                    }
+                    let (mime, data, _) = shrunk.entry(art.data.clone()).or_insert_with(|| {
+                        let small = tagrex_core::cover::resize_cover(art, max_px, quality);
+                        let over = tagrex_core::cover::is_over_max(&small, max_px);
+                        (small.mime, small.data, over)
+                    });
+                    CoverArt {
+                        mime: mime.clone(),
+                        data: data.clone(),
+                        kind: art.kind,
+                        description: art.description.clone(),
+                    }
+                })
+                .collect();
+            if new == old {
+                continue;
+            }
+            before += old.iter().map(|art| art.data.len() as u64).sum::<u64>();
+            after += new.iter().map(|art| art.data.len() as u64).sum::<u64>();
+            changes.push(FileChangeDto {
+                path: path.to_string_lossy().into_owned(),
+                rename_to: None,
+                tag_changes: Vec::new(),
+                cover_change: Some(CoverChangeDto {
+                    old: cover_arts_to_dto(&old),
+                    new: cover_arts_to_dto(&new),
+                }),
+                sidecar_renames: Vec::new(),
+                block_changes: Vec::new(),
+                copy: false,
+                rename_root: None,
+                creates_folder: false,
+                folder_extras: Vec::new(),
+            });
+        }
+        let mut notes = Vec::new();
+        if !changes.is_empty() {
+            notes.push(PlanMessage::ImagesSize { before, after });
+        }
+        match shrunk.values().filter(|(_, _, over)| *over).count() {
+            0 => {}
+            images => notes.push(PlanMessage::CoverNotShrunk { images }),
+        }
+        Ok(self.plan(PlanMessage::ShrinkCovers { max_px }, notes, changes, false))
     }
 
     /// Preview removing the front cover from every `paths` file that has one,
@@ -14813,6 +14950,159 @@ mod tests {
 
         app.undo(batch.id).unwrap();
         assert_eq!(TagEngine::read_covers(&track).unwrap(), vec![original]);
+    }
+
+    /// A noisy RGB PNG of `width` x `height`, which JPEG makes smaller.
+    fn noisy_png(width: u32, height: u32) -> Vec<u8> {
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(width, height, |x, y| {
+            let n = x
+                .wrapping_mul(2_654_435_761)
+                .wrapping_add(y.wrapping_mul(40_503));
+            image::Rgb([(n >> 3) as u8, (n >> 11) as u8, (n >> 19) as u8])
+        }))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+        png
+    }
+
+    // #934: images already in the files shrink to the size setting through an
+    // ordinary plan; the rest of each set stays, a shared image is encoded
+    // once, and Undo puts every set back byte for byte.
+    #[test]
+    fn covers_already_in_files_shrink_to_the_size_setting_and_undo_exactly() {
+        let dir = TempDir::new("shrink-covers");
+        let a = dir.tagged_flac("a.flac", "Artist", "One");
+        let b = dir.tagged_flac("b.flac", "Artist", "Two");
+        let small_only = dir.tagged_flac("c.flac", "Artist", "Three");
+        let front = CoverArt {
+            mime: "image/png".to_string(),
+            data: noisy_png(96, 48),
+            kind: CoverKind::Front,
+            description: String::new(),
+        };
+        let back = CoverArt {
+            mime: "image/png".to_string(),
+            data: noisy_png(8, 8),
+            kind: CoverKind::Back,
+            description: "sleeve".to_string(),
+        };
+        let set = vec![front.clone(), back.clone()];
+        TagEngine::write_covers(&a, &set).unwrap();
+        TagEngine::write_covers(&b, &set).unwrap();
+        TagEngine::write_covers(&small_only, std::slice::from_ref(&back)).unwrap();
+        let paths = vec![a.clone(), b.clone(), small_only.clone()];
+        let mut app = open_app(&dir);
+
+        // Off: nothing is over anything, so nothing is offered or staged.
+        let summary = app.read_cover_summary(&paths).unwrap();
+        assert_eq!((summary.oversized, summary.max_px), (0, 0));
+        assert!(app
+            .preview_shrink_covers(&paths)
+            .unwrap()
+            .changes
+            .is_empty());
+
+        app.cover_max_px.set(16);
+        let summary = app.read_cover_summary(&paths).unwrap();
+        assert_eq!((summary.oversized, summary.max_px), (2, 16));
+
+        let plan = app.preview_shrink_covers(&paths).unwrap();
+        let message = plan.message.clone().unwrap();
+        assert_eq!(message.code, "plan.shrinkCovers");
+        assert_eq!(message.args["px"], "16");
+        assert_eq!(plan.notes.len(), 1, "{:?}", plan.notes);
+        assert_eq!(plan.notes[0].code, "plan.imagesSize");
+        assert!(
+            plan.description
+                .starts_with("Shrink covers to 16 px · images "),
+            "{}",
+            plan.description
+        );
+        assert_eq!(
+            plan.changes.len(),
+            2,
+            "the file with only a small image stays out"
+        );
+        let news: Vec<&Vec<CoverArtDto>> = plan
+            .changes
+            .iter()
+            .map(|change| &change.cover_change.as_ref().unwrap().new)
+            .collect();
+        assert_eq!(news[0], news[1], "one shared image, one encoding");
+
+        let batch = app.apply(&plan).unwrap();
+        for path in [&a, &b] {
+            let written = TagEngine::read_covers(path).unwrap();
+            assert_eq!(written.len(), 2);
+            assert_eq!(written[0].kind, CoverKind::Front);
+            assert_eq!(written[0].mime, "image/jpeg");
+            let image = image::load_from_memory(&written[0].data).unwrap();
+            assert_eq!((image.width(), image.height()), (16, 8));
+            assert!(written[0].data.len() < front.data.len());
+            assert_eq!(
+                written[1], back,
+                "an image within the limit is kept as it is"
+            );
+        }
+        assert_eq!(
+            TagEngine::read_covers(&small_only).unwrap(),
+            vec![back.clone()]
+        );
+        // Nothing is left over the limit, so nothing is offered again.
+        assert_eq!(app.read_cover_summary(&paths).unwrap().oversized, 0);
+        assert!(app
+            .preview_shrink_covers(&paths)
+            .unwrap()
+            .changes
+            .is_empty());
+
+        app.undo(batch.id).unwrap();
+        assert_eq!(TagEngine::read_covers(&a).unwrap(), set);
+        assert_eq!(TagEngine::read_covers(&b).unwrap(), set);
+    }
+
+    // #934: an image the decoder cannot hold stays as it is, which the #706
+    // note says, and a file with nothing else to shrink is left out.
+    #[test]
+    fn a_cover_too_large_to_shrink_in_place_is_counted_not_staged() {
+        // A PNG's signature, the header of a 30000 px square and no pixels.
+        const TOO_LARGE: [u8; 57] = [
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x75, 0x30, 0x00, 0x00, 0x75, 0x30, 0x08, 0x02, 0x00, 0x00,
+            0x00, 0xe9, 0x45, 0x6f, 0xed, 0x00, 0x00, 0x00, 0x00, 0x49, 0x44, 0x41, 0x54, 0x35,
+            0xaf, 0x06, 0x1e, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60,
+            0x82,
+        ];
+        let dir = TempDir::new("shrink-too-large");
+        let track = dir.tagged_flac("x.flac", "Artist", "Title");
+        let art = CoverArt {
+            mime: "image/png".to_string(),
+            data: TOO_LARGE.to_vec(),
+            kind: CoverKind::Front,
+            description: String::new(),
+        };
+        TagEngine::write_covers(&track, std::slice::from_ref(&art)).unwrap();
+        let app = open_app(&dir);
+        app.cover_max_px.set(500);
+        let plan = app
+            .preview_shrink_covers(std::slice::from_ref(&track))
+            .unwrap();
+        assert!(plan.changes.is_empty());
+        assert_eq!(plan.notes.len(), 1);
+        assert_eq!(plan.notes[0].code, "plan.coverNotShrunk");
+        assert_eq!(plan.notes[0].count, Some(1));
+    }
+
+    #[test]
+    fn sizes_are_written_like_the_interface_writes_them() {
+        assert_eq!(human_bytes(0), "0 B");
+        assert_eq!(human_bytes(900), "900 B");
+        assert_eq!(human_bytes(1536), "1.5 KB");
+        assert_eq!(human_bytes(840 * 1024), "840 KB");
+        assert_eq!(human_bytes(13_002_342), "12 MB");
+        assert_eq!(human_bytes(8_808_038), "8.4 MB");
+        assert_eq!(human_bytes(3 * 1024 * 1024 * 1024), "3.0 GB");
     }
 
     #[test]

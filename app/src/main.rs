@@ -1321,6 +1321,23 @@ async fn preview_folder_covers(
         .await
 }
 
+/// The images already in the files shrunk to the cover size setting (#934).
+#[tauri::command]
+async fn preview_shrink_covers(
+    state: State<'_, AppState>,
+    paths: Vec<String>,
+) -> Result<PlanDto, ErrorDto> {
+    let state = state.inner().clone();
+    SESSION_QUEUE
+        .run(move || {
+            let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+            with_app(&state, |app| {
+                app.preview_shrink_covers(&paths).map_err(ErrorDto::from)
+            })
+        })
+        .await
+}
+
 /// Whether any of the files has an image in its folder to embed (#824).
 #[tauri::command]
 async fn has_folder_cover(
@@ -3119,6 +3136,7 @@ fn main() {
             export_cover,
             read_cover_summary,
             preview_folder_covers,
+            preview_shrink_covers,
             has_folder_cover,
             read_cover_image,
             rotate_cover,
