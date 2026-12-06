@@ -4482,6 +4482,20 @@ el("tracks").querySelector("thead").addEventListener("click", (e) => {
   if (th) sortBy(th.dataset.sort);
 });
 
+// The View strip (#939): the View button opens and closes it, and closing it
+// closes the grouping and columns menus it holds.
+function setViewStripOpen(open) {
+  el("view-strip").hidden = !open;
+  el("view-btn").setAttribute("aria-expanded", String(open));
+  el("view-btn").classList.toggle("open", open);
+  if (!open) {
+    el("group-menu").hidden = true;
+    el("columns-menu").hidden = true;
+  }
+}
+el("view-btn").addEventListener("click", () => setViewStripOpen(el("view-strip").hidden));
+el("view-close").addEventListener("click", () => setViewStripOpen(false));
+
 // Column picker popover (#43): toggle, drag-reorder, and outside-click close.
 el("columns-btn").addEventListener("click", (e) => {
   e.stopPropagation();

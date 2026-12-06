@@ -368,6 +368,7 @@ export const it = {
   "health.unreadable": "Tag illeggibili",
   "health.multiBlock": "Più di un blocco di tag",
   "toolbar.columns": "Colonne",
+  "view.title": "Vista: raggruppamento e colonne",
   "toolbar.columnsTitle": "Scegli quali colonne mostrare",
   "toolbar.transform": "Trasforma tag",
   "toolbar.transformTitle": "Regole da eseguire su ciò che produce questo pannello",

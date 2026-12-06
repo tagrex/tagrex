@@ -141,6 +141,10 @@ function syncGroupButton() {
   btn.title = label;
   btn.setAttribute("aria-label", label);
   btn.classList.toggle("active", groupBy !== "");
+  // The button sits in the View strip (#939) and says the key in words; the
+  // View button in the toolbar tints, with a dot, while grouping is on.
+  el("group-btn-label").textContent = label;
+  el("view-btn").classList.toggle("active", groupBy !== "");
   el("group-menu")
     .querySelectorAll(".group-opt")
     .forEach((b) => b.classList.toggle("checked", b.dataset.group === groupBy));

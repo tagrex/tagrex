@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Grouping and columns sit behind one **View** button in the table toolbar.
+  It opens a slim strip under the toolbar with **Group by: <key>**, which
+  names the key in use, and **Columns**, each opening the menu it opened
+  before; an x closes the strip. The View button shows a dot while grouping
+  is on, so the toolbar has one control fewer and still says whether the
+  table is grouped
+  ([#939](https://github.com/tagrex/tagrex/issues/939)).
 - Resting the pointer on a row's file name or cover cell shows a read-only
   card with the file's details: the cover, title and artist, the folder as
   breadcrumbs, format, bitrate, sample rate and channels, length, file size,

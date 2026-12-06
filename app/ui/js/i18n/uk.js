@@ -369,6 +369,7 @@ export const uk = {
   "health.unreadable": "Теги не читаються",
   "health.multiBlock": "Більше одного блоку тегів",
   "toolbar.columns": "Колонки",
+  "view.title": "Вигляд: групування і колонки",
   "toolbar.columnsTitle": "Вибрати, які колонки показувати",
   "toolbar.transform": "Перетворити теги",
   "toolbar.transformTitle": "Правила для того, що робить ця панель",

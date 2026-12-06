@@ -368,6 +368,7 @@ export const fr = {
   "health.unreadable": "Tags illisibles",
   "health.multiBlock": "Plus d'un bloc de tags",
   "toolbar.columns": "Colonnes",
+  "view.title": "Affichage : regroupement et colonnes",
   "toolbar.columnsTitle": "Choisir les colonnes à afficher",
   "toolbar.transform": "Transformer les tags",
   "toolbar.transformTitle": "Règles à appliquer à ce que produit ce panneau",

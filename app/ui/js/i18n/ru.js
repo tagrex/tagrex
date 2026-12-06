@@ -368,6 +368,7 @@ export const ru = {
   "health.unreadable": "Теги не читаются",
   "health.multiBlock": "Больше одного блока тегов",
   "toolbar.columns": "Колонки",
+  "view.title": "Вид: группировка и колонки",
   "toolbar.columnsTitle": "Выбрать, какие колонки показывать",
   "toolbar.transform": "Преобразовать теги",
   "toolbar.transformTitle": "Правила для того, что делает эта панель",

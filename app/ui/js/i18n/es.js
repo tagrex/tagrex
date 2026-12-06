@@ -366,6 +366,7 @@ export const es = {
   "health.unreadable": "No se pueden leer las etiquetas",
   "health.multiBlock": "Más de un bloque de etiquetas",
   "toolbar.columns": "Columnas",
+  "view.title": "Vista: agrupación y columnas",
   "toolbar.columnsTitle": "Elegir qué columnas mostrar",
   "toolbar.transform": "Transformar etiquetas",
   "toolbar.transformTitle": "Reglas que aplicar a lo que produce este panel",

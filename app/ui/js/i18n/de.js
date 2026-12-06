@@ -364,6 +364,7 @@ export const de = {
   "health.unreadable": "Tags nicht lesbar",
   "health.multiBlock": "Mehr als ein Tag-Block",
   "toolbar.columns": "Spalten",
+  "view.title": "Ansicht: Gruppierung und Spalten",
   "toolbar.columnsTitle": "Anzuzeigende Spalten wählen",
   "toolbar.transform": "Tags umwandeln",
   "toolbar.transformTitle": "Regeln für das Ergebnis dieses Bereichs",

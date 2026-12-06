@@ -370,6 +370,7 @@ export const en = {
   "health.unreadable": "Tags can't be read",
   "health.multiBlock": "More than one tag block",
   "toolbar.columns": "Columns",
+  "view.title": "View: grouping and columns",
   "toolbar.columnsTitle": "Choose which columns to show",
   "toolbar.transform": "Transform tags",
   "toolbar.transformTitle": "Rules to run on what this panel produces",

@@ -2754,6 +2754,65 @@ body.show-checkbox tr.playing td.sel {
 #group-btn.active {
   color: var(--accent-ink);
 }
+/* The View button (#939): a dot at its corner while grouping is on, and the
+   pressed look while its strip is open. */
+#view-btn {
+  position: relative;
+}
+#view-btn.active {
+  color: var(--accent-ink);
+}
+#view-btn .view-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  display: none;
+}
+#view-btn.active .view-dot {
+  display: block;
+}
+button.icon#view-btn.open {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+/* The View strip (#939): one slim row under the toolbar, lined up with it,
+   holding the grouping and columns buttons with what they are set to. */
+.view-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 4px 6px 14px;
+}
+.view-strip[hidden] {
+  display: none;
+}
+.view-strip .view-pick {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  height: var(--ctl-h-sm);
+  gap: 6px;
+  padding: 0 var(--space-3);
+  font-size: var(--text-xs);
+}
+.view-strip .view-pick .ico {
+  width: 14px;
+  height: 14px;
+}
+.view-strip .view-pick .group-chev {
+  width: 10px;
+  height: 10px;
+  opacity: 0.7;
+}
+/* Both menus open from the strip's left, toward the table. */
+.view-strip #columns-menu {
+  right: auto;
+  left: 0;
+}
 /* The Group button opens a menu, and says so with a small chevron. */
 button.icon#group-btn {
   width: auto;

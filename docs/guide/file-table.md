@@ -60,15 +60,20 @@ order you are looking at.
 
 ## Grouping
 
-The group button in the toolbar groups rows by any modeled field. The menu
+The **View** button in the toolbar (the sliders icon) opens a slim strip under
+it with two buttons that say what they are set to: **Group by: <key>** and
+**Columns**. The strip's x closes it again. The View button carries a dot
+while grouping is on, so a grouped table is visible with the strip closed.
+
+**Group by** groups rows by any modeled field. The menu
 lists the keys actually reached for, each with its own icon and a tick on the
 one in use: **None**, **Folder**, **Album**, **Album Artist**, **Artist**,
 **Disc**, **Year**, **Genre** and **Media**. **More** opens the rest in place
 (**Release id** and every other field), and it is already open when the key in
 use is one of them.
 
-Grouping is also a view. The button tints while it is on, and a second button
-appears to collapse or expand every group at once.
+Grouping is also a view. The Group by button tints while it is on, and a
+button in the toolbar appears to collapse or expand every group at once.
 
 Folder group headers show the path from the session root rather than just the
 last component, so two folders both named `CD1` stay distinguishable.
@@ -159,7 +164,7 @@ folder is opened.
 
 ## Columns
 
-**Columns** in the toolbar opens a list of every available tag field. Tick the
+**Columns** in the View strip opens a list of every available tag field. Tick the
 ones to show, drag the grips to reorder them, and drag a column's right edge in
 the table to resize it. Hidden fields collect under a **Hidden** separator at the
 bottom of the menu. A footer resets the whole thing — set, order, visibility and
