@@ -5427,9 +5427,28 @@ fn has_nested_chapter_frames(path: &Path) -> std::io::Result<bool> {
         return Ok(false);
     }
     match buried_id3v2_header(&head) {
-        Some(at) => id3v2_nests_chapter_frames(&mut file, at as u64, len),
-        None => Ok(false),
+        Some(at) if may_read_a_buried_id3v2(path) => {
+            id3v2_nests_chapter_frames(&mut file, at as u64, len)
+        }
+        _ => Ok(false),
     }
+}
+
+/// Whether the tag library could read an ID3v2 tag that sits after other data
+/// in `path` (#947). Only its MP3 reader looks past junk for one and only its
+/// AAC reader picks one up between frames; an Ogg file's reader never reads
+/// ID3v2 at all, so `ID3` bytes inside its pages are just data. The file is
+/// read by the type its bytes suggest or, failing that, by its extension, so
+/// both have to rule MP3 and AAC out. A type nothing names counts as either.
+fn may_read_a_buried_id3v2(path: &Path) -> bool {
+    let junk_searching = |file_type: Option<FileType>| {
+        matches!(file_type, None | Some(FileType::Mpeg | FileType::Aac))
+    };
+    let guessed = buffered(path)
+        .ok()
+        .and_then(|source| Probe::new(source).guess_file_type().ok())
+        .and_then(|probe| probe.file_type());
+    junk_searching(guessed) || junk_searching(FileType::from_path(path))
 }
 
 /// [`has_nested_chapter_frames`] for the ID3v2 tag that starts at `start`.

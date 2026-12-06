@@ -6205,6 +6205,36 @@ fn a_misnamed_ogg_file_is_written_under_the_ogg_guard() {
     }
 }
 
+/// #947: Speex files from the fuzzer whose Ogg pages carry `ID3` bytes, in the
+/// second one a small ID3v2 tag with nested chapters. The tag library never
+/// reads ID3v2 from an Ogg file, so the nested-chapter guard has no business
+/// with them: the first reads and takes a write, the second (what that write
+/// made of it) reads too. Before, the guard refused the second.
+#[test]
+fn id3_bytes_inside_an_ogg_file_are_not_taken_for_its_tag() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let path = std::env::temp_dir().join(format!(
+        "tagrex-tag-engine-id3-in-ogg-{}.spx",
+        std::process::id()
+    ));
+    std::fs::copy(fixtures.join("id3-bytes-in-speex-pages.spx"), &path).expect("copy the fixture");
+    let mut file = TagEngine::read(&path).expect("the file reads");
+    assert_eq!(file.format, AudioFormat::Speex);
+    file.tags.insert(TagField::Artist, "New Artist".to_string());
+    TagEngine::write(&file).expect("the write");
+    let reread = TagEngine::read(&path);
+    std::fs::remove_file(&path).ok();
+    let reread = reread.expect("the written file reads");
+    assert_eq!(
+        reread.tags.get(&TagField::Artist).map(String::as_str),
+        Some("New Artist")
+    );
+
+    let rewritten = fixtures.join("id3-chapters-in-speex-pages.spx");
+    let file = TagEngine::read(&rewritten).expect("the file with chapter bytes reads");
+    assert_eq!(file.format, AudioFormat::Speex);
+}
+
 /// #724: an ADTS file on which the tag library's frame search finds the same
 /// non-frame again and again. The read has to come to an end; before, it never
 /// returned. Once the read budget stops the looping attempt, a later rung of

@@ -140,6 +140,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   looked for the MP4 inside the tag instead of behind it, where the decoder
   finds it. Found by the scheduled fuzz run
   ([#946](https://github.com/tagrex/tagrex/issues/946)).
+- An Ogg file with the bytes of an ID3v2 tag inside its pages is no longer
+  refused as one with nested chapter frames. Only MP3 and AAC files are read
+  with such a tag, so the check now looks at it only in those; a Speex file
+  from the fuzzer took a tag write and then would not open again
+  ([#947](https://github.com/tagrex/tagrex/issues/947)).
 
 ## [1.14.2] - 2026-12-02
 
