@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   some taggers write it, takes edits again. Every write to such a file failed;
   the frame now goes out under `XXX`, the ID3v2 code for an unknown language,
   with its text kept ([#952](https://github.com/tagrex/tagrex/issues/952)).
+- A failed write also puts back what was changed to prepare the file for the
+  writer, such as a dropped ID3v2 extended header, and does so for every
+  format. A WavPack file whose write failed was left shorter
+  ([#955](https://github.com/tagrex/tagrex/issues/955)).
 
 ## [1.15.0] - 2026-12-06
 

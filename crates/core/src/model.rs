@@ -2525,6 +2525,30 @@ fn guarded<T>(path: &Path, body: impl FnOnce() -> Result<T, TagIoError>) -> Resu
     })
 }
 
+/// Run the steps of one write and put the file's bytes back if any of them
+/// fails (#955), so a failed write leaves the file as it was.
+///
+/// A write changes the file before it reaches the writer (it drops an ID3v2
+/// extended header the backend cannot write over and pads an APE tag that
+/// would be misread as ID3v1), and an ID3v2 write saves the ID3v2 tag before
+/// it keeps the ID3v1 and APE blocks in step (#951) or repairs an AIFF (#722).
+/// The writers read a file whole for most formats, so one more read of it
+/// costs little.
+fn put_back_on_error<T>(
+    path: &Path,
+    body: impl FnOnce() -> Result<T, TagIoError>,
+) -> Result<T, TagIoError> {
+    let original = std::fs::read(path)?;
+    let result = body();
+    if result.is_err() {
+        let now = std::fs::read(path)?;
+        if now != original {
+            rewrite_in_place(path, &now, &original)?;
+        }
+    }
+    result
+}
+
 /// Run `body`, a write to the file at `path`, and when that file is Ogg
 /// (Vorbis, Opus, Speex) put its bytes back if the write left it unreadable or
 /// cut its audio short, returning an error instead.
@@ -2832,51 +2856,55 @@ impl TagEngine {
     /// see the crate-level invariant.
     pub fn write(file: &TrackFile) -> Result<(), TagIoError> {
         guarded(&file.path, || {
+            // A failed write leaves the file as it was, the steps that prepare
+            // it for the writer included (#955).
             ogg_safe_write(&file.path, || {
-                ensure_audio_after_tags(&file.path)?;
-                ensure_nothing_before_id3v2(&file.path)?;
-                ensure_ape_tag_header_where_the_write_expects_it(&file.path)?;
-                ensure_ape_tag_clear_of_wavpack_blocks(&file.path)?;
-                ensure_no_id3v1_inside_an_ape_marker(&file.path)?;
-                pad_ape_tag_misread_as_id3v1(&file.path)?;
-                // Guard the year before touching the file. It is written as a timestamp
-                // (ID3v2.4 TDRC / Vorbis DATE / MP4 ©day) whose year MUST be exactly 4
-                // digits; lofty accepts a shorter one like "222" on write but then
-                // rejects it on the next READ — poisoning the file so it can no longer
-                // be listed or edited. Reject it here, leaving the file untouched, so no
-                // plan source (edits, transforms, import) can ever corrupt a file.
-                //
-                // That is about a new value (#709). One the file already states, free
-                // text like `May 1999` where the format allows it, stays as it is: a
-                // write that does not touch it has no business refusing the file.
-                if let Some(year) = file.tags.get(&TagField::Year) {
-                    if !is_writable_year(year)
-                        && TagEngine::read(&file.path)?.tags.get(&TagField::Year) != Some(year)
-                    {
-                        return Err(TagIoError::Malformed(format!(
-                            "invalid year {year:?}: a year must be 4 digits (e.g. 1996)"
-                        )));
+                put_back_on_error(&file.path, || {
+                    ensure_audio_after_tags(&file.path)?;
+                    ensure_nothing_before_id3v2(&file.path)?;
+                    ensure_ape_tag_header_where_the_write_expects_it(&file.path)?;
+                    ensure_ape_tag_clear_of_wavpack_blocks(&file.path)?;
+                    ensure_no_id3v1_inside_an_ape_marker(&file.path)?;
+                    pad_ape_tag_misread_as_id3v1(&file.path)?;
+                    // Guard the year before touching the file. It is written as a timestamp
+                    // (ID3v2.4 TDRC / Vorbis DATE / MP4 ©day) whose year MUST be exactly 4
+                    // digits; lofty accepts a shorter one like "222" on write but then
+                    // rejects it on the next READ — poisoning the file so it can no longer
+                    // be listed or edited. Reject it here, leaving the file untouched, so no
+                    // plan source (edits, transforms, import) can ever corrupt a file.
+                    //
+                    // That is about a new value (#709). One the file already states, free
+                    // text like `May 1999` where the format allows it, stays as it is: a
+                    // write that does not touch it has no business refusing the file.
+                    if let Some(year) = file.tags.get(&TagField::Year) {
+                        if !is_writable_year(year)
+                            && TagEngine::read(&file.path)?.tags.get(&TagField::Year) != Some(year)
+                        {
+                            return Err(TagIoError::Malformed(format!(
+                                "invalid year {year:?}: a year must be 4 digits (e.g. 1996)"
+                            )));
+                        }
                     }
-                }
-                // The rating the same way (#654): the backend drops a rating it cannot
-                // parse instead of reporting it, so a `5` typed into the field deleted
-                // the file's rating.
-                let tag_type = file.format.primary_tag_type();
-                for (field, value) in &file.tags {
-                    if item_key_for(field, tag_type) == Some(ItemKey::Popularimeter)
-                        && !is_writable_rating(value)
-                    {
-                        return Err(TagIoError::Malformed(format!(
+                    // The rating the same way (#654): the backend drops a rating it cannot
+                    // parse instead of reporting it, so a `5` typed into the field deleted
+                    // the file's rating.
+                    let tag_type = file.format.primary_tag_type();
+                    for (field, value) in &file.tags {
+                        if item_key_for(field, tag_type) == Some(ItemKey::Popularimeter)
+                            && !is_writable_rating(value)
+                        {
+                            return Err(TagIoError::Malformed(format!(
                     "invalid rating {value:?}: a rating is written as email|stars|plays, with 1 to 5 stars (e.g. rater@example.com|4|0)"
                 )));
+                        }
                     }
-                }
-                drop_id3v2_extended_header(&file.path)?;
-                if file.format.uses_id3v2() {
-                    write_id3v2(&file.path, file.format.to_lofty(), &file.tags)
-                } else {
-                    write_generic(file)
-                }
+                    drop_id3v2_extended_header(&file.path)?;
+                    if file.format.uses_id3v2() {
+                        write_id3v2(&file.path, file.format.to_lofty(), &file.tags)
+                    } else {
+                        write_generic(file)
+                    }
+                })
             })
         })
     }
@@ -4227,21 +4255,10 @@ fn write_id3v2(path: &Path, container: FileType, tags: &TagMap) -> Result<(), Ta
         tags
     };
     // A WAV or AIFF write that does not land has still rewritten the file, and
-    // the repair below rewrites it again, so the error at the end used to
-    // report a failure over a file that was no longer what it had been (#722).
-    // The bytes are put back on any error. The tag library reads such a file
-    // whole to write it, so holding a copy costs no more than the write does.
-    // The container comes from the extension, and the tag library writes by
-    // what the file holds, so a WAV or AIFF under another name is one too
-    // (#891).
-    //
-    // Any other ID3v2 write needs the same (#951): the ID3v2 tag goes in
-    // first, and the ID3v1 and APE blocks beside it are saved afterwards by a
-    // backend call that tells the container by what the file now holds. A file
-    // whose new tag makes the rest look like another container fails there,
-    // with its ID3v2 tag already rewritten. One more read of the file per write
-    // buys a failed write that leaves the file as it was.
-    let original = Some(std::fs::read(path)?);
+    // the repair below rewrites it again (#722); an ID3v2 tag goes in before
+    // the ID3v1 and APE blocks are kept in step, and that can fail (#951). On
+    // any error the caller, `TagEngine::write`, puts the file's bytes back
+    // (#955).
     let written = (|| {
         save_id3v2(path, container, tags, &before)?;
         if id3v2_write_landed(path, container, tags)? {
@@ -4259,12 +4276,6 @@ fn write_id3v2(path: &Path, container: FileType, tags: &TagMap) -> Result<(), Ta
             path.display()
         )))
     })();
-    if let (Err(_), Some(original)) = (&written, original) {
-        let now = std::fs::read(path)?;
-        if now != original {
-            rewrite_in_place(path, &now, &original)?;
-        }
-    }
     written
 }
 

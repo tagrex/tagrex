@@ -6250,6 +6250,35 @@ fn a_misnamed_ogg_file_is_written_under_the_ogg_guard() {
     }
 }
 
+/// #955: a WavPack file from the fuzzer that starts with an ID3v2 header
+/// flagged as having an extended header. The write drops that header before
+/// the writer runs, the writer then fails, and the file used to stay 6 bytes
+/// shorter. A failed write puts back what its preparation changed too.
+#[test]
+fn a_failed_write_puts_back_what_its_preparation_changed() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let path = std::env::temp_dir().join(format!(
+        "tagrex-tag-engine-prepared-then-failed-{}.wv",
+        std::process::id()
+    ));
+    std::fs::copy(
+        fixtures.join("id3v2-extended-header-flag-before-wavpack.wv"),
+        &path,
+    )
+    .expect("copy the fixture");
+    let before = std::fs::read(&path).expect("read the fixture");
+    let mut file = TagEngine::read(&path).expect("the file reads");
+    file.tags
+        .insert(TagField::Artist, "Fuzzed Artist".to_string());
+    file.tags.insert(TagField::TrackNumber, "7".to_string());
+    let written = TagEngine::write(&file);
+    let after = std::fs::read(&path).expect("read the file again");
+    std::fs::remove_file(&path).ok();
+    if written.is_err() {
+        assert!(after == before, "a failed write changed the file");
+    }
+}
+
 /// #951: an MP3 from the fuzzer with an APE block at its end. With the new
 /// ID3v2 tag written, the backend takes the rest of the file for AAC and
 /// refuses to save the APE block there, so the write fails after the ID3v2 tag
