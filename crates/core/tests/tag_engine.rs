@@ -6205,6 +6205,31 @@ fn a_misnamed_ogg_file_is_written_under_the_ogg_guard() {
     }
 }
 
+/// #948: an MP3 from the fuzzer with an APE tag header in its audio 131 bytes
+/// from the end, so the `TAG` of its `APETAGEX` sits where an ID3v1 tag is looked
+/// for, and frames follow. A write put ID3v1 fields over those frames and left
+/// the file unreadable; it is refused now and the file stays as it was.
+#[test]
+fn a_tag_inside_an_ape_marker_mid_file_is_not_written_over() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let path = std::env::temp_dir().join(format!(
+        "tagrex-tag-engine-ape-marker-id3v1-{}.mp3",
+        std::process::id()
+    ));
+    std::fs::copy(fixtures.join("ape-marker-at-id3v1-offset.mp3"), &path)
+        .expect("copy the fixture");
+    let before = std::fs::read(&path).expect("read the fixture");
+    let mut file = TagEngine::read(&path).expect("the file reads");
+    file.tags.insert(TagField::Artist, "New Artist".to_string());
+    let written = TagEngine::write(&file);
+    let after = std::fs::read(&path).expect("read the file again");
+    let reread = TagEngine::read(&path);
+    std::fs::remove_file(&path).ok();
+    assert!(written.is_err(), "the write was not refused");
+    assert!(after == before, "a refused write changed the file");
+    reread.expect("the file still reads");
+}
+
 /// #947: Speex files from the fuzzer whose Ogg pages carry `ID3` bytes, in the
 /// second one a small ID3v2 tag with nested chapters. The tag library never
 /// reads ID3v2 from an Ogg file, so the nested-chapter guard has no business

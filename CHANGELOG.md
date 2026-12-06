@@ -145,6 +145,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   with such a tag, so the check now looks at it only in those; a Speex file
   from the fuzzer took a tag write and then would not open again
   ([#947](https://github.com/tagrex/tagrex/issues/947)).
+- A file whose last 128 bytes start with the `TAG` of an APE tag marker in
+  the middle of its audio is no longer written over as if those bytes were an
+  ID3v1 tag: the write is refused and the file stays as it was. A fuzzed MP3
+  lost its last frames that way and would not open again
+  ([#948](https://github.com/tagrex/tagrex/issues/948)).
 
 ## [1.14.2] - 2026-12-02
 

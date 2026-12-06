@@ -2846,6 +2846,7 @@ impl TagEngine {
                 ensure_nothing_before_id3v2(&file.path)?;
                 ensure_ape_tag_header_where_the_write_expects_it(&file.path)?;
                 ensure_ape_tag_clear_of_wavpack_blocks(&file.path)?;
+                ensure_no_id3v1_inside_an_ape_marker(&file.path)?;
                 pad_ape_tag_misread_as_id3v1(&file.path)?;
                 // Guard the year before touching the file. It is written as a timestamp
                 // (ID3v2.4 TDRC / Vorbis DATE / MP4 ©day) whose year MUST be exactly 4
@@ -2989,6 +2990,7 @@ impl TagEngine {
             ensure_nothing_before_id3v2(path)?;
             ensure_ape_tag_header_where_the_write_expects_it(path)?;
             ensure_ape_tag_clear_of_wavpack_blocks(path)?;
+            ensure_no_id3v1_inside_an_ape_marker(path)?;
             pad_ape_tag_misread_as_id3v1(path)?;
             drop_id3v2_extended_header(path)?;
             // A block journaled before #648 can still carry its extended header.
@@ -3058,6 +3060,7 @@ impl TagEngine {
                 ensure_nothing_before_id3v2(path)?;
                 ensure_ape_tag_header_where_the_write_expects_it(path)?;
                 ensure_ape_tag_clear_of_wavpack_blocks(path)?;
+                ensure_no_id3v1_inside_an_ape_marker(path)?;
                 pad_ape_tag_misread_as_id3v1(path)?;
                 let mut tag = vorbis_comments_from_packet(bytes).ok_or_else(|| {
                     TagIoError::UnsupportedFormat(
@@ -3153,6 +3156,7 @@ impl TagEngine {
             ensure_nothing_before_id3v2(path)?;
             ensure_ape_tag_header_where_the_write_expects_it(path)?;
             ensure_ape_tag_clear_of_wavpack_blocks(path)?;
+            ensure_no_id3v1_inside_an_ape_marker(path)?;
             pad_ape_tag_misread_as_id3v1(path)?;
             drop_id3v2_extended_header(path)?;
             let Some(container) = container_of(path)? else {
@@ -3226,6 +3230,7 @@ impl TagEngine {
             ensure_nothing_before_id3v2(path)?;
             ensure_ape_tag_header_where_the_write_expects_it(path)?;
             ensure_ape_tag_clear_of_wavpack_blocks(path)?;
+            ensure_no_id3v1_inside_an_ape_marker(path)?;
             pad_ape_tag_misread_as_id3v1(path)?;
             drop_id3v2_extended_header(path)?;
             let Some(container) = container_of(path)? else {
@@ -3295,6 +3300,7 @@ impl TagEngine {
                 ensure_nothing_before_id3v2(path)?;
                 ensure_ape_tag_header_where_the_write_expects_it(path)?;
                 ensure_ape_tag_clear_of_wavpack_blocks(path)?;
+                ensure_no_id3v1_inside_an_ape_marker(path)?;
                 pad_ape_tag_misread_as_id3v1(path)?;
                 drop_id3v2_extended_header(path)?;
                 // An AIFF's or a WAV's ID3v2 is a chunk this module writes itself
@@ -3351,6 +3357,7 @@ impl TagEngine {
                 ensure_nothing_before_id3v2(path)?;
                 ensure_ape_tag_header_where_the_write_expects_it(path)?;
                 ensure_ape_tag_clear_of_wavpack_blocks(path)?;
+                ensure_no_id3v1_inside_an_ape_marker(path)?;
                 pad_ape_tag_misread_as_id3v1(path)?;
                 drop_id3v2_extended_header(path)?;
                 let options = match (kind, revision) {
@@ -3489,6 +3496,7 @@ impl TagEngine {
                 ensure_nothing_before_id3v2(path)?;
                 ensure_ape_tag_header_where_the_write_expects_it(path)?;
                 ensure_ape_tag_clear_of_wavpack_blocks(path)?;
+                ensure_no_id3v1_inside_an_ape_marker(path)?;
                 pad_ape_tag_misread_as_id3v1(path)?;
                 drop_id3v2_extended_header(path)?;
                 // Same reason as `write`: going through the generic tag would drop an
@@ -5842,6 +5850,32 @@ fn tail_is_ape_tag_misread_as_id3v1(file: &mut std::fs::File) -> Result<bool, Ta
     file.seek(SeekFrom::End(-128))?;
     file.read_exact(&mut tail)?;
     Ok(is_ape_tag_misread_as_id3v1(&tail))
+}
+
+/// Refuse to write a file whose last 128 bytes start with the `TAG` of an
+/// `APETAGEX` marker that does not end the file (#948). The tag library takes
+/// `TAG` at that offset for an ID3v1 tag without checking, and a write puts the
+/// new ID3v1 fields over the 128 bytes; a fuzzed MP3 with an APE header in its
+/// audio 131 bytes from the end lost its last frames that way. When the file
+/// ends in that APE tag (its footer in the last 32 bytes) the tag is padded
+/// instead ([`pad_ape_tag_misread_as_id3v1`]). A real ID3v1 tag never starts
+/// this way: one after an APE tag follows its footer, which ends in zeros.
+fn ensure_no_id3v1_inside_an_ape_marker(path: &Path) -> Result<(), TagIoError> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    if file.metadata()?.len() < 131 {
+        return Ok(());
+    }
+    let mut tail = [0u8; 131];
+    file.seek(SeekFrom::End(-131))?;
+    file.read_exact(&mut tail)?;
+    if &tail[..8] != b"APETAGEX" || is_ape_tag_misread_as_id3v1(&tail[3..]) {
+        return Ok(());
+    }
+    Err(TagIoError::Malformed(format!(
+        "{} is damaged: an APE tag marker sits where an ID3v1 tag is looked for, with more data behind it, which a write would overwrite",
+        path.display()
+    )))
 }
 
 /// The shape of [`tail_is_ape_tag_misread_as_id3v1`], in the last 128 bytes.
