@@ -2900,10 +2900,21 @@ impl TagEngine {
                     }
                     drop_id3v2_extended_header(&file.path)?;
                     if file.format.uses_id3v2() {
-                        write_id3v2(&file.path, file.format.to_lofty(), &file.tags)
+                        write_id3v2(&file.path, file.format.to_lofty(), &file.tags)?;
                     } else {
-                        write_generic(file)
+                        write_generic(file)?;
                     }
+                    // A write the writer reports as done must leave a file the
+                    // app reads again (#957): an MP3 found past junk at its
+                    // start can stop reading once a tag goes in front. The
+                    // error puts the bytes back.
+                    if let Err(error) = TagEngine::read(&file.path) {
+                        return Err(TagIoError::Malformed(format!(
+                            "{} was not written: the write would have left it unreadable ({error})",
+                            file.path.display()
+                        )));
+                    }
+                    Ok(())
                 })
             })
         })

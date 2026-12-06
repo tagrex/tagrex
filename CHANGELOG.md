@@ -45,6 +45,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   Matroska one asked for whatever amount of memory the file stated; only the
   readers of the formats the app handles are left
   ([#956](https://github.com/tagrex/tagrex/issues/956)).
+- A write no longer leaves a file the app could read unreadable. A file read
+  as an MP3 past junk at its start could stop reading once a tag went in
+  front, and dropped out of the library; every write now reads the file
+  again, and when it no longer reads, the write fails and the file stays as
+  it was ([#957](https://github.com/tagrex/tagrex/issues/957)).
 
 ## [1.15.0] - 2026-12-06
 

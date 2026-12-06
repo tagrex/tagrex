@@ -6250,6 +6250,36 @@ fn a_misnamed_ogg_file_is_written_under_the_ogg_guard() {
     }
 }
 
+/// #957: a file from the fuzzer named `.aiff` that reads as an MP3 found past
+/// junk at its start. The write put an ID3v2 tag in front, reported success,
+/// and the file no longer read. A write never leaves a readable file
+/// unreadable: it fails and the file stays as it was.
+#[test]
+fn a_write_never_leaves_a_readable_file_unreadable() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let path = std::env::temp_dir().join(format!(
+        "tagrex-tag-engine-mp3-past-junk-{}.aiff",
+        std::process::id()
+    ));
+    std::fs::copy(fixtures.join("mp3-past-junk-named-aiff.aiff"), &path).expect("copy the fixture");
+    let before = std::fs::read(&path).expect("read the fixture");
+    let mut file = TagEngine::read(&path).expect("the file reads");
+    file.tags
+        .insert(TagField::Artist, "Fuzzed Artist".to_string());
+    file.tags
+        .insert(TagField::Album, "Fuzzed Album".to_string());
+    let written = TagEngine::write(&file);
+    let after = std::fs::read(&path).expect("read the file again");
+    let reread = TagEngine::read(&path);
+    std::fs::remove_file(&path).ok();
+    match written {
+        Ok(()) => {
+            reread.expect("a successful write left the file readable");
+        }
+        Err(_) => assert!(after == before, "a failed write changed the file"),
+    }
+}
+
 /// #955: a WavPack file from the fuzzer that starts with an ID3v2 header
 /// flagged as having an extended header. The write drops that header before
 /// the writer runs, the writer then fails, and the file used to stay 6 bytes
