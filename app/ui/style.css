@@ -5442,6 +5442,11 @@ td[data-field="year"],
 .files-foot .sel-primary[hidden] {
   display: none;
 }
+/* With the panel open its own main button is in view, so the footer copy
+   only shows while the panel is collapsed (#945). */
+body:not(.panel-collapsed) .files-foot .sel-primary {
+  display: none;
+}
 
 /* ---- TAGGER sub-tabs: ONLINE / EDITOR (#77) ----
    The tagger panel fills the mode column and manages its own scroll, so the

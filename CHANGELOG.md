@@ -88,6 +88,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The selection bar in the table footer shows the job's main button only
+  while the job panel is collapsed. With the panel open that button is
+  already in view, so the footer keeps just the bold count, the row menu
+  and the clear button
+  ([#945](https://github.com/tagrex/tagrex/issues/945)).
 - Opening or re-reading a folder reads up to six files at once instead of one
   after another. How much that saves depends on the disk: on a USB drive with
   an NTFS driver a library of 47,000 files read about a fifth faster, while

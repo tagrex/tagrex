@@ -35,6 +35,12 @@ before you have looked at anything.
 The selection count is always in the status bar at the bottom, and every panel
 that acts on it repeats the count in its own heading.
 
+While files are selected, the status bar also holds a **...** button with the
+row menu for the whole selection and an **x** that clears the selection. With
+the job panel collapsed it adds the job's main button as well (Preview changes,
+Preview rename, Export and so on), so the action stays in reach without opening
+the panel again.
+
 **A checkbox column** can be turned on in **Settings › Display** if you prefer
 ticking to clicking. It is off by default, and it brings a select-all checkbox in
 the table header with it. In the same place, **Shade every second row** stripes
