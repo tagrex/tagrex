@@ -337,6 +337,8 @@ export const uk = {
   "toolbar.regex": "Режим регулярних виразів",
   "toolbar.caseSensitive": "З урахуванням регістру",
   "toolbar.clearFilter": "Очистити фільтр",
+  "filter.termTitle": "{term}. Клацніть, щоб змінити.",
+  "filter.removeTerm": "Прибрати цю умову",
   "toolbar.presets": "Набори фільтра й сортування",
   "toolbar.presetsTitle": "Зберігати та застосовувати набори фільтра й сортування",
   "health.title": "Здоров'я бібліотеки",

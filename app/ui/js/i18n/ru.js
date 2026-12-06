@@ -336,6 +336,8 @@ export const ru = {
   "toolbar.regex": "Режим регулярных выражений",
   "toolbar.caseSensitive": "С учётом регистра",
   "toolbar.clearFilter": "Очистить фильтр",
+  "filter.termTitle": "{term}. Щёлкните, чтобы изменить.",
+  "filter.removeTerm": "Убрать это условие",
   "toolbar.presets": "Наборы фильтра и сортировки",
   "toolbar.presetsTitle": "Сохранять и применять наборы фильтра и сортировки",
   "health.title": "Здоровье библиотеки",

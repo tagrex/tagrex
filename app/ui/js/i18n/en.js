@@ -338,6 +338,8 @@ export const en = {
   "toolbar.regex": "Regular-expression mode",
   "toolbar.caseSensitive": "Case-sensitive",
   "toolbar.clearFilter": "Clear the filter",
+  "filter.termTitle": "{term}. Click to edit it.",
+  "filter.removeTerm": "Remove this condition",
   "toolbar.presets": "Filter and sort presets",
   "toolbar.presetsTitle": "Save and re-apply filter + sort presets",
   "health.title": "Library health",

@@ -157,7 +157,9 @@ export let filterError = false;
 export function setFilterError(value) {
   filterError = value;
 }
-export let filterQuery = { scope: null, needle: "", re: null };
+// `parts` are the conditions a row must all match (#937): the free text and
+// each `field:value` term, as `{ scope, needle, re }`.
+export let filterQuery = { parts: [] };
 export function setFilterQuery(value) {
   filterQuery = value;
 }

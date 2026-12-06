@@ -23,6 +23,7 @@ import { vinylPositionOf } from "./js/vinyl.js";
 import { initLaunchOpen } from "./js/dragdrop.js";
 import { readSession, resumeEnabled, sessionSnapshot, writeSession } from "./js/session.js";
 import { encodeTsv, isBlock, parseTsv, planBlockPaste, planFill } from "./js/cellrange.js";
+import { composeFilterQuery, formatFilterTerm, parseFilterQuery } from "./js/filterquery.js";
 import {
   beginApplyProgress,
   beginUndoProgress,
@@ -151,6 +152,7 @@ Object.assign(hooks, {
     updateStatus();
     retranslateOnline();
     retranslateHealth();
+    renderFilterChips(); // chips name their field in the current language (#937)
     retranslateBpm();
     retranslateAgent();
     renderSettingsNav();
@@ -338,40 +340,42 @@ function fieldValue(track, key) {
 }
 
 // Re-derive the parsed filter from the raw text + mode flags (#44). Runs on any
-// change to either, so `matchesFilter` stays a cheap per-row test. A leading
-// `field:` scopes the query to one column when the prefix names a known one;
-// otherwise the colon is treated as part of the query. In regex mode the pattern
-// is compiled once here, inside a try/catch, so an invalid pattern is flagged
-// (`filterError`) and can never throw from the render loop.
+// change to either, so `matchesFilter` stays a cheap per-row test. A `field:`
+// term scopes its value to one column when the prefix names a known one;
+// otherwise the colon is treated as part of the query. A query holds free text
+// and any number of terms, all of which a row must match (#937); the grammar
+// is in js/filterquery.js. In regex mode each pattern is compiled once here,
+// inside a try/catch, so an invalid pattern is flagged (`filterError`) and can
+// never throw from the render loop.
 function recompileFilter() {
   setFilterError(false);
-  let raw = filterText;
-  let scope = null;
-  const m = raw.match(/^([A-Za-z0-9_]+):(.*)$/);
-  if (m) {
-    const key = m[1].toLowerCase();
-    if (allColumnKeys().includes(key)) {
-      scope = key;
-      raw = m[2];
-    }
-  }
-  let re = null;
-  if (filterRegex && raw) {
-    try {
-      re = new RegExp(raw, filterCase ? "" : "i");
-    } catch (e) {
-      setFilterError(true);
-    }
-  }
-  setFilterQuery({ scope, needle: raw, re });
+  const keys = new Set(allColumnKeys());
+  const { free, terms } = parseFilterQuery(filterText, (key) => keys.has(key));
+  const parts = [{ scope: null, needle: free }, ...terms.map(({ key, value }) => ({ scope: key, needle: value }))]
+    .filter((part) => part.needle)
+    .map((part) => {
+      let re = null;
+      if (filterRegex) {
+        try {
+          re = new RegExp(part.needle, filterCase ? "" : "i");
+        } catch (e) {
+          setFilterError(true);
+        }
+      }
+      return { ...part, re };
+    });
+  setFilterQuery({ parts });
 }
 
 function matchesFilter(track) {
   // The library health check that is on (#436) narrows the table before the
   // filter box does.
   if (!healthAllows(track.path)) return false;
-  const { scope, needle, re } = filterQuery;
-  if (!needle) return true;
+  return filterQuery.parts.every((part) => matchesFilterPart(track, part));
+}
+
+// One condition of the filter: the free text, or one `field:value` term.
+function matchesFilterPart(track, { scope, needle, re }) {
   // A broken regex filters nothing (the box shows the error) so the UI never
   // hangs or empties out mid-keystroke.
   if (filterRegex && !re) return true;
@@ -399,6 +403,8 @@ function updateSortIndicators() {
 }
 
 // ---- filter mode + saved presets (#44) ----
+// The finished `field:value` terms shown as chips in the filter field (#937).
+let filterChips = [];
 // Reflect the current mode flags onto the two in-box toggles and the input's
 // error state, and re-derive the parsed query. Call after any change to the
 // filter text or flags, before renderTracks.
@@ -414,7 +420,7 @@ function syncFilterControls() {
   // The error and the empty state belong to the field around the box (#547):
   // the red border, and a clear button only when there is text to clear.
   box.parentElement.classList.toggle("has-error", filterError);
-  box.parentElement.classList.toggle("is-empty", !box.value);
+  box.parentElement.classList.toggle("is-empty", !box.value && !filterChips.length);
   box.title = filterError ? msg("app.invalidRegex") : "";
 }
 
@@ -463,11 +469,10 @@ function saveCurrentPreset(name) {
 // Re-apply a saved preset: restore the filter text/flags, sort, and grouping,
 // then reflect them onto every control and repaint.
 function applyPreset(p) {
-  setFilterText(p.filter || "");
+  showFilterQuery(p.filter || "");
   setFilterRegex(!!p.regex);
   setFilterCase(!!p.caseSensitive);
   saveFilterMode();
-  el("filter").value = filterText;
   syncFilterControls();
 
   setGroupBy(p.group || "", { rerender: false });
@@ -2310,8 +2315,7 @@ async function afterOpen(label) {
   setSortKey(null);
   setSortDir(1);
   setManualOrder(false);
-  setFilterText("");
-  el("filter").value = "";
+  showFilterQuery("");
   clearHealth(); // a check belongs to the library it was run on (#436)
   syncFilterControls(); // clears the parsed query + any regex-error state
   setGroupBy(dropFolders ? "drop" : groupByPref(), { persist: false, rerender: false });
@@ -2456,7 +2460,7 @@ function currentSessionSnapshot() {
     // An order made by hand is not a sort and is not kept.
     sortKey: manualOrder ? null : sortKey,
     sortDir,
-    filter: el("filter").value,
+    filter: filterText,
     selection,
     scrollTop: tableWrap.scrollTop,
   });
@@ -2474,8 +2478,7 @@ function restoreView(saved) {
   if (saved.mode !== currentMode) setMode(saved.mode);
   setSubtab(saved.subtab);
   if (saved.filter) {
-    el("filter").value = saved.filter;
-    setFilterText(saved.filter.trim());
+    showFilterQuery(saved.filter);
     syncFilterControls();
   }
   if (saved.sortKey && allColumnKeys().includes(saved.sortKey)) {
@@ -4543,17 +4546,110 @@ let filterTimer = null;
 el("filter").addEventListener("input", (e) => {
   // Keep the raw text — case matters in regex/case-sensitive mode; lowercasing
   // for a plain match happens in matchesFilter.
-  setFilterText(e.target.value.trim());
+  setFilterText(composeFilterQuery(e.target.value, filterChips));
   syncFilterControls();
   clearTimeout(filterTimer);
   filterTimer = setTimeout(renderTracks, 120);
 });
-// The field's clear button (#547): the same as deleting the text by hand.
+// The field's clear button (#547): the same as deleting the text by hand, and
+// the chips with it (#937).
 el("filter-clear").addEventListener("click", () => {
   const box = el("filter");
   box.value = "";
+  filterChips = [];
+  renderFilterChips();
   box.dispatchEvent(new Event("input", { bubbles: true }));
   box.focus();
+});
+
+// ---- filter terms as chips (#937) ----
+// A finished `field:value` term turns into a chip in the filter field; the
+// text box keeps the free text and the term being typed. The query string
+// (`filterText`) stays the source of truth: it is composed from the box and the
+// chips on every change, and a saved or preset query is split back into them.
+// `filterChips` itself is declared with the filter controls, which read it.
+
+// Show `query` in the field: its finished terms as chips, the rest as text.
+function showFilterQuery(query) {
+  const keys = new Set(allColumnKeys());
+  const { free, terms } = parseFilterQuery(String(query || "").trim(), (key) => keys.has(key));
+  filterChips = terms.filter((term) => term.value);
+  el("filter").value = free;
+  setFilterText(composeFilterQuery(free, filterChips));
+  renderFilterChips();
+}
+
+// Re-derive the query after the chips changed, and repaint.
+function filterChipsChanged() {
+  renderFilterChips();
+  el("filter").dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function renderFilterChips() {
+  const box = el("filter");
+  for (const chip of box.parentElement.querySelectorAll(".filter-term")) chip.remove();
+  filterChips.forEach((term, index) => {
+    const chip = document.createElement("span");
+    chip.className = "field-chip filter-term";
+    chip.dataset.index = String(index);
+    // The field shows the column's name in the current language; the query
+    // keeps the canonical one, which the tooltip spells.
+    const name = document.createElement("span");
+    name.className = "filter-term-text";
+    name.textContent = `${columnLabel(term.key)}: ${term.value}`;
+    chip.title = msg("filter.termTitle", { term: formatFilterTerm(term) });
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "icon";
+    remove.title = msg("filter.removeTerm");
+    remove.setAttribute("aria-label", msg("filter.removeTerm"));
+    remove.innerHTML = ico("close");
+    chip.append(name, remove);
+    box.before(chip);
+  });
+  box.parentElement.classList.toggle("is-empty", !box.value && !filterChips.length);
+}
+
+el("filter").addEventListener("keydown", (e) => {
+  const box = e.target;
+  if (e.isComposing) return;
+  // Enter finishes the terms typed so far: each becomes a chip, and the free
+  // text stays in the box.
+  if (e.key === "Enter") {
+    const keys = new Set(allColumnKeys());
+    const { free, terms } = parseFilterQuery(box.value, (key) => keys.has(key));
+    const done = terms.filter((term) => term.value);
+    if (!done.length) return;
+    e.preventDefault();
+    filterChips = [...filterChips, ...done];
+    box.value = free;
+    filterChipsChanged();
+    return;
+  }
+  // Backspace at the start of an empty box takes the last chip away.
+  if (e.key === "Backspace" && !box.value && filterChips.length) {
+    e.preventDefault();
+    filterChips = filterChips.slice(0, -1);
+    filterChipsChanged();
+  }
+});
+
+el("filter").parentElement.addEventListener("click", (e) => {
+  const chip = e.target.closest(".filter-term");
+  if (!chip) return;
+  const index = Number(chip.dataset.index);
+  const term = filterChips[index];
+  if (!term) return;
+  const box = el("filter");
+  filterChips = filterChips.filter((_, i) => i !== index);
+  // Its text goes back into the box for editing, after the free text, so the
+  // box still reads as free text followed by a term.
+  if (!e.target.closest("button")) {
+    box.value = [box.value.trim(), formatFilterTerm(term)].filter(Boolean).join(" ");
+  }
+  filterChipsChanged();
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length);
 });
 // Regex / case toggles (#44): flip the flag, persist, recompile, repaint.
 el("filter-regex").addEventListener("click", () => {

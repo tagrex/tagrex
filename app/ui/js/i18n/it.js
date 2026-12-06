@@ -336,6 +336,8 @@ export const it = {
   "toolbar.regex": "Modalità espressione regolare",
   "toolbar.caseSensitive": "Maiuscole/minuscole",
   "toolbar.clearFilter": "Svuota il filtro",
+  "filter.termTitle": "{term}. Fai clic per modificarla.",
+  "filter.removeTerm": "Rimuovi questa condizione",
   "toolbar.presets": "Preset filtro e ordinamento",
   "toolbar.presetsTitle": "Salva e riapplica preset di filtro + ordinamento",
   "health.title": "Salute della libreria",

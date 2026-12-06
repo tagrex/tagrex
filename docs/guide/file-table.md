@@ -79,14 +79,21 @@ The filter box narrows the visible rows as you type. Three things it does beyond
 plain substring matching:
 
 - **Field scope.** `artist:aphex` searches only the Artist column. Any known
-  column name works as a prefix.
+  column name works as a prefix. A value runs to the next term, so
+  `artist:aphex twin title:xtal` asks for both, and plain words before the
+  terms search every column. A row has to match all of them. Put a value in
+  double quotes only if it contains a `word:` of its own.
+- **Chips.** Press Enter and each finished term becomes a chip in the box,
+  showing the column's name and the value. The × on a chip removes that
+  condition, Backspace in an empty box removes the last one, and clicking a
+  chip puts it back into the box to edit.
 - **Regular expressions.** The `.*` toggle inside the box switches from
   substring to regex matching. A pattern that doesn't compile turns the box red
   rather than silently matching nothing.
 - **Case sensitivity.** The `Aa` toggle. Off by default.
 
-The × at the end of the box clears it; it shows only while there is text to
-clear.
+The × at the end of the box clears it, chips included; it shows only while
+there is something to clear.
 
 The filter sees the values the table shows, sorted the way the table is sorted,
 so a field-scoped query finds what your eye finds.

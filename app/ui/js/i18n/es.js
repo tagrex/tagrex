@@ -334,6 +334,8 @@ export const es = {
   "toolbar.regex": "Modo de expresiones regulares",
   "toolbar.caseSensitive": "Distinguir mayúsculas",
   "toolbar.clearFilter": "Vaciar el filtro",
+  "filter.termTitle": "{term}. Haz clic para editarla.",
+  "filter.removeTerm": "Quitar esta condición",
   "toolbar.presets": "Preajustes de filtro y orden",
   "toolbar.presetsTitle": "Guardar y volver a aplicar preajustes de filtro + orden",
   "health.title": "Salud de la biblioteca",

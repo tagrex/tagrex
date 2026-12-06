@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The table filter takes several `field:value` terms at once
+  (`artist:aphex twin title:xtal`), all of which a row has to match, with
+  plain words before them searching every column. Enter turns each finished
+  term into a chip in the filter field, labelled with the column's name; its
+  x removes that condition, Backspace in an empty box removes the last chip,
+  and clicking a chip puts it back into the box to edit. A query with a single
+  term means what it did before, and saved presets and the reopened view
+  keep the whole query
+  ([#937](https://github.com/tagrex/tagrex/issues/937)).
 - While files are selected, the table's footer is a selection bar: the
   selected count reads stronger, and beside it sit the current job's main
   button (Preview rename, Preview changes, Export and so on), a **...**

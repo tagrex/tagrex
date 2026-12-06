@@ -8207,6 +8207,13 @@ body.drag-active #drop-overlay {
 .field-chip .icon:hover {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
+/* Filter terms as chips (#937): the same chip as the health check, one per
+   finished `field:value` term. Several share the field, so each gives way
+   sooner; a click on its text puts it back into the box for editing. */
+.field-chip.filter-term {
+  max-width: 160px;
+  cursor: text;
+}
 .field:has(> .field-chip:not([hidden])) > input {
   padding-left: var(--space-2);
 }

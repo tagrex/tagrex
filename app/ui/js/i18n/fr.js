@@ -336,6 +336,8 @@ export const fr = {
   "toolbar.regex": "Mode expressions régulières",
   "toolbar.caseSensitive": "Respecter la casse",
   "toolbar.clearFilter": "Effacer le filtre",
+  "filter.termTitle": "{term}. Cliquez pour la modifier.",
+  "filter.removeTerm": "Retirer cette condition",
   "toolbar.presets": "Préréglages de filtre et de tri",
   "toolbar.presetsTitle": "Enregistrer et réappliquer des préréglages de filtre + tri",
   "health.title": "Santé de la bibliothèque",

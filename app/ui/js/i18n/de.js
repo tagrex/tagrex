@@ -332,6 +332,8 @@ export const de = {
   "toolbar.regex": "Modus für reguläre Ausdrücke",
   "toolbar.caseSensitive": "Groß-/Kleinschreibung beachten",
   "toolbar.clearFilter": "Filter leeren",
+  "filter.termTitle": "{term}. Zum Bearbeiten klicken.",
+  "filter.removeTerm": "Diese Bedingung entfernen",
   "toolbar.presets": "Filter- und Sortier-Presets",
   "toolbar.presetsTitle": "Presets für Filter + Sortierung speichern und wieder anwenden",
   "health.title": "Bibliotheksgesundheit",
