@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The website shows the screenshots reshot in 1.15: the three windows at the
+  top, the Tagger, the rename diff and the social preview image
+  ([#959](https://github.com/tagrex/tagrex/issues/959)).
+
 ## [1.15.1] - 2026-12-07
 
 A fix release. On macOS the window buttons stay where they belong after the
