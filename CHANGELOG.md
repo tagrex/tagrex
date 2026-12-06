@@ -39,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   writer, such as a dropped ID3v2 extended header, and does so for every
   format. A WavPack file whose write failed was left shorter
   ([#955](https://github.com/tagrex/tagrex/issues/955)).
+- A file of a listed type that holds Matroska data no longer closes the app
+  when its waveform is drawn or it is played. The player carried format
+  readers for Matroska and CAF, which the app does not handle, and the
+  Matroska one asked for whatever amount of memory the file stated; only the
+  readers of the formats the app handles are left
+  ([#956](https://github.com/tagrex/tagrex/issues/956)).
 
 ## [1.15.0] - 2026-12-06
 

@@ -727,6 +727,18 @@ mod tests {
         assert!(waveform(&path).is_err());
     }
 
+    // #956: from the fuzzer, a file named .aac holding Matroska data whose
+    // first element states a size of about 1.2e18 bytes. The Matroska reader
+    // allocated that and aborted the process; the player no longer has one,
+    // so the file is refused like any other it cannot decode.
+    #[test]
+    fn matroska_data_in_a_file_of_a_listed_type_is_refused() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/matroska-data-named-aac.aac");
+        assert!(open_decoder(&path).is_err());
+        assert!(waveform(&path).is_err());
+    }
+
     #[test]
     fn clock_tracks_elapsed_pause_and_seek() {
         let t0 = Instant::now();

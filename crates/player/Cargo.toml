@@ -20,9 +20,23 @@ serde = { version = "1", features = ["derive"] }
 # every format here, which is where seek support lives; `recording` and the
 # dither noise generator are not ours to carry. 0.23 changes only the audio I/O
 # layer underneath (cpal 0.18) and its error types (#511).
+#
+# Every codec, but only the format readers of the formats the app handles
+# (#956): the Matroska and CAF readers would still take a file of a listed type
+# whose content is theirs, and the Matroska one allocates what the file states.
 rodio = { version = "0.23", default-features = false, features = [
   "playback",
-  "symphonia-all",
+  "symphonia-aac",
+  "symphonia-adpcm",
+  "symphonia-aiff",
+  "symphonia-alac",
+  "symphonia-flac",
+  "symphonia-isomp4",
+  "symphonia-mpa",
+  "symphonia-ogg",
+  "symphonia-pcm",
+  "symphonia-vorbis",
+  "symphonia-wav",
 ] }
 # BPM detection (#536): a neural beat tracker on the pure-Rust `rten` ONNX
 # runtime, so no native library has to build on any of the release targets.
