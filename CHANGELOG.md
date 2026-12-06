@@ -134,6 +134,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   library's own queue and could wait seconds behind other work there, while
   the cover in the tag panel was already showing
   ([#942](https://github.com/tagrex/tagrex/issues/942)).
+- A damaged MP4 behind an ID3v2 tag is refused before the player opens it,
+  as a damaged MP4 on its own already was. Its sample table made the decoder
+  ask for 16 GB, which on Windows and Linux can close the whole app; the check
+  looked for the MP4 inside the tag instead of behind it, where the decoder
+  finds it. Found by the scheduled fuzz run
+  ([#946](https://github.com/tagrex/tagrex/issues/946)).
 
 ## [1.14.2] - 2026-12-02
 

@@ -16,10 +16,10 @@ use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
-/// How far into the file the `ftyp` box is looked for. The decoder finds the
-/// format by that marker, so a file that does not have one early on is not
-/// opened as MP4.
-const FTYP_SEARCH: u64 = 64 * 1024;
+/// How far the decoder looks for a format marker before it gives up, counted
+/// afresh after each ID3v2 tag it skips (#946). A file without an `ftyp` that
+/// soon is not opened as MP4.
+const PROBE_LIMIT: u64 = 1024 * 1024;
 
 /// Boxes that hold the boxes on the way down to the sample tables.
 const CONTAINERS: [&[u8; 4]; 5] = [b"moov", b"trak", b"mdia", b"minf", b"stbl"];
@@ -51,19 +51,45 @@ fn check<R: Read + Seek>(reader: &mut R, len: u64) -> Result<(), String> {
 }
 
 /// Where the box the decoder takes the file for starts: four bytes before the
-/// first `ftyp`, which is the box type, not its start.
+/// `ftyp` it finds, which is the box type, not its start.
+///
+/// Found as the decoder finds it (#946): it scans for format markers, and on
+/// an `ID3` it skips that tag by its stated size and scans on from its end,
+/// up to [`PROBE_LIMIT`] each time. A stray `ftyp` inside a tag is not where
+/// the decoder starts, and an MP4 behind a tag larger than one search window
+/// is still opened.
 fn find_ftyp<R: Read + Seek>(reader: &mut R, len: u64) -> io::Result<Option<u64>> {
-    let mut head = Vec::new();
-    reader.seek(SeekFrom::Start(0))?;
-    reader
-        .by_ref()
-        .take(FTYP_SEARCH.min(len))
-        .read_to_end(&mut head)?;
-    Ok(head
-        .windows(4)
-        .position(|window| window == b"ftyp")
-        .filter(|&at| at >= 4)
-        .map(|at| at as u64 - 4))
+    let mut from = 0u64;
+    while from < len {
+        // The window, plus the bytes a marker at its last position needs.
+        let mut head = Vec::new();
+        reader.seek(SeekFrom::Start(from))?;
+        reader
+            .by_ref()
+            .take((PROBE_LIMIT + 10).min(len - from))
+            .read_to_end(&mut head)?;
+        let mut skip_to = None;
+        for at in 0..head.len().min(PROBE_LIMIT as usize) {
+            let rest = &head[at..];
+            if rest.starts_with(b"ftyp") {
+                return Ok((from + at as u64).checked_sub(4));
+            }
+            if rest.starts_with(b"ID3") && rest.len() >= 10 {
+                // Seven bits of each of four size bytes, as the decoder
+                // reads them, after a ten-byte header.
+                let size = rest[6..10]
+                    .iter()
+                    .fold(0u64, |size, byte| (size << 7) | u64::from(byte & 0x7f));
+                skip_to = Some(from + at as u64 + 10 + size);
+                break;
+            }
+        }
+        match skip_to {
+            Some(next) => from = next,
+            None => return Ok(None),
+        }
+    }
+    Ok(None)
 }
 
 /// Walks the boxes from `pos` to `end`, going down into the containers on the
@@ -221,6 +247,47 @@ mod tests {
         stsz.extend_from_slice(&0u32.to_be_bytes());
         stsz.extend_from_slice(&0x6f6f_7600u32.to_be_bytes());
         assert!(checked(&file_with(&boxed(b"stsz", &stsz))).is_err());
+    }
+
+    fn id3v2(body: &[u8]) -> Vec<u8> {
+        let size = body.len() as u32;
+        let mut tag = b"ID3\x04\0\0".to_vec();
+        tag.extend(
+            (0..4)
+                .rev()
+                .map(|shift| ((size >> (shift * 7)) & 0x7f) as u8),
+        );
+        tag.extend_from_slice(body);
+        tag
+    }
+
+    fn impossible_mp4() -> Vec<u8> {
+        file_with(&boxed(b"stsc", &table(0x6f6f_7600, &[0; 12])))
+    }
+
+    // #946: the decoder skips an ID3v2 tag before it looks for the MP4, so a
+    // stray `ftyp` inside the tag is not where the check starts.
+    #[test]
+    fn an_mp4_behind_an_id3v2_tag_is_checked_where_the_decoder_opens_it() {
+        // A walk from the stray one would take the box after it for the
+        // rest of the file and never reach the MP4 behind the tag.
+        let mut stray = boxed(b"ftyp", b"M4A \0\0\0\0");
+        stray.extend_from_slice(b"\0\0\0\0free");
+        let mut bytes = id3v2(&stray);
+        bytes.extend(impossible_mp4());
+        assert!(checked(&bytes).is_err());
+    }
+
+    // #946: an MP4 behind a tag larger than one search window (a cover) is
+    // still found, as the decoder finds it.
+    #[test]
+    fn an_mp4_behind_a_large_id3v2_tag_is_checked() {
+        let mut bytes = id3v2(&vec![0; PROBE_LIMIT as usize + 4096]);
+        bytes.extend(impossible_mp4());
+        assert!(checked(&bytes).is_err());
+        let mut fine = id3v2(&vec![0; PROBE_LIMIT as usize + 4096]);
+        fine.extend(file_with(&boxed(b"stsc", &table(1, &[0; 12]))));
+        assert_eq!(checked(&fine), Ok(()));
     }
 
     #[test]

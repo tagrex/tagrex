@@ -711,6 +711,22 @@ mod tests {
         assert!(waveform(&path).is_err());
     }
 
+    // #946: from the fuzzer, a file named .aac that starts with an ID3v2 tag
+    // holding a stray `ftyp`, with an MP4 behind the tag whose sample table
+    // would make the decoder reserve 16 GB. The check starts where the decoder
+    // does, behind the tag, and refuses it.
+    #[test]
+    fn an_mp4_behind_an_id3v2_tag_with_an_impossible_table_is_refused() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/huge-sample-table-behind-id3v2.aac");
+        let err = open_decoder(&path).err().expect("the file opened");
+        assert!(
+            err.contains("sample tables"),
+            "refused for another reason: {err}"
+        );
+        assert!(waveform(&path).is_err());
+    }
+
     #[test]
     fn clock_tracks_elapsed_pause_and_seek() {
         let t0 = Instant::now();
