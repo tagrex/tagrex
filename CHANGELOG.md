@@ -19,6 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   for the right download
   ([#954](https://github.com/tagrex/tagrex/issues/954)).
 
+### Changed
+
+- The README images are reshot in 1.15 in both themes: the three windows,
+  the Tagger, the rename diff, the demo of a whole tag-and-rename batch, the
+  folder on disk after the rename and the social preview now show the current
+  interface, with visibly rounded window corners
+  ([#958](https://github.com/tagrex/tagrex/issues/958)).
+
 ### Fixed
 
 - On macOS the window buttons no longer stay at the system's default place,
