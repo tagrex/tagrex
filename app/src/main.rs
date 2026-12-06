@@ -1304,6 +1304,18 @@ async fn read_cover_summary(
         .await
 }
 
+/// The playing file's front cover for the player bar (#942). On the image
+/// queue, not the session's: the player needs no library to show a file's own
+/// cover, so it no longer waits behind whatever the library is doing.
+#[tauri::command]
+async fn read_track_cover(path: String) -> Result<Option<CoverArtDto>, ErrorDto> {
+    IMAGE_READ_QUEUE
+        .run(move || {
+            tagrex_commands::read_track_cover(&PathBuf::from(path)).map_err(ErrorDto::from)
+        })
+        .await
+}
+
 /// Each file's own folder image as its front cover (#824).
 #[tauri::command]
 async fn preview_folder_covers(
@@ -3135,6 +3147,7 @@ fn main() {
             preview_cover_set,
             export_cover,
             read_cover_summary,
+            read_track_cover,
             preview_folder_covers,
             preview_shrink_covers,
             has_folder_cover,

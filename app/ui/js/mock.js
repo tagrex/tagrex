@@ -1154,6 +1154,13 @@ function mockInvoke(cmd, args) {
       const notes = missing ? [{ code: "plan.noFolderImage", args: {}, count: missing }] : [];
       return Promise.resolve(plan("Embed each folder's image", { code: "plan.embedFolderCovers" }, changes, notes));
     }
+    case "read_track_cover": {
+      // The player's cover (#942): the track's front image, or null.
+      const t = findTrack(args.path);
+      if (!t) return null;
+      const set = t.coverSet || (t.cover ? [mockCoverImage(t.cover, "front")] : []);
+      return set.find((c) => c.kind === "front") || set[0] || null;
+    }
     case "read_cover_summary": {
       // Mock: a track's `cover` colour becomes its image set (#56) — the front
       // cover, plus whatever `coverSet` a previous preview_cover_set left on it.

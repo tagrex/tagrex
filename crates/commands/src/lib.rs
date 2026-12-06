@@ -7618,6 +7618,14 @@ pub fn read_cover_image(path: &Path) -> Result<CoverArtDto, AppError> {
     })
 }
 
+/// The front cover of the file the preview player is playing (#942): the
+/// front one, else the first image, as "the cover" means everywhere else.
+/// Needs no open library, so the player reads it without waiting behind the
+/// library's own work; `None` for a file with no image.
+pub fn read_track_cover(path: &Path) -> Result<Option<CoverArtDto>, AppError> {
+    Ok(TagEngine::read_cover(path)?.as_ref().map(cover_art_to_dto))
+}
+
 /// The tracks of a text list (#61): its lines, trimmed, without the blank
 /// ones. A pasted tracklist is spaced out more often than not, and a blank line
 /// is never a track — counting it would pair every later line with the wrong
@@ -9722,6 +9730,29 @@ mod tests {
         assert!(mixed.shared_set.is_empty());
         // The fan still shows one entry: both files' FRONT cover is the same.
         assert_eq!(mixed.samples.len(), 1);
+    }
+
+    // #942: the player's cover is the file's front image, read without a
+    // library, and nothing for a file without one.
+    #[test]
+    fn the_player_reads_a_tracks_front_cover_without_a_library() {
+        let dir = TempDir::new("track-cover");
+        let track = dir.tagged_flac("a.flac", "Autechre", "A");
+        assert_eq!(read_track_cover(&track).unwrap(), None);
+        let image = |kind: CoverKind, byte: u8| CoverArt {
+            mime: "image/png".to_string(),
+            data: vec![0x89, 0x50, byte],
+            kind,
+            description: String::new(),
+        };
+        TagEngine::write_covers(
+            &track,
+            &[image(CoverKind::Back, 2), image(CoverKind::Front, 1)],
+        )
+        .unwrap();
+        let front = read_track_cover(&track).unwrap().unwrap();
+        assert_eq!(front.kind, "front");
+        assert_eq!(front, cover_art_to_dto(&image(CoverKind::Front, 1)));
     }
 
     #[test]

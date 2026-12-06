@@ -85,6 +85,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   string ending in `d3/t5.flac`, which never matched the `\` Windows lists, so
   the Windows CI job passes again. Test-only; nothing shipped changes
   ([#933](https://github.com/tagrex/tagrex/issues/933)).
+- The cover in the player bar shows up as soon as a track starts, also when
+  tracks are switched quickly in a large library. It was read through the
+  library's own queue and could wait seconds behind other work there, while
+  the cover in the tag panel was already showing
+  ([#942](https://github.com/tagrex/tagrex/issues/942)).
 
 ## [1.14.2] - 2026-12-02
 
