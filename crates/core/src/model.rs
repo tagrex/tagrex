@@ -2595,15 +2595,6 @@ fn holds_ogg(path: &Path) -> Result<bool, TagIoError> {
     Ok(read.is_ok() && &magic == b"OggS")
 }
 
-/// Whether `path` starts as a RIFF (WAV) or FORM (AIFF) container, whatever
-/// its extension says.
-fn holds_iff(path: &Path) -> Result<bool, TagIoError> {
-    use std::io::Read;
-    let mut magic = [0u8; 4];
-    let read = std::fs::File::open(path)?.read_exact(&mut magic);
-    Ok(read.is_ok() && matches!(&magic, b"RIFF" | b"RF64" | b"FORM"))
-}
-
 /// The granule position of the last Ogg page in `bytes`, found from the end,
 /// or `None` when no page header is there.
 fn last_ogg_granule(bytes: &[u8]) -> Option<i64> {
@@ -4243,11 +4234,14 @@ fn write_id3v2(path: &Path, container: FileType, tags: &TagMap) -> Result<(), Ta
     // The container comes from the extension, and the tag library writes by
     // what the file holds, so a WAV or AIFF under another name is one too
     // (#891).
-    let original = if matches!(container, FileType::Wav | FileType::Aiff) || holds_iff(path)? {
-        Some(std::fs::read(path)?)
-    } else {
-        None
-    };
+    //
+    // Any other ID3v2 write needs the same (#951): the ID3v2 tag goes in
+    // first, and the ID3v1 and APE blocks beside it are saved afterwards by a
+    // backend call that tells the container by what the file now holds. A file
+    // whose new tag makes the rest look like another container fails there,
+    // with its ID3v2 tag already rewritten. One more read of the file per write
+    // buys a failed write that leaves the file as it was.
+    let original = Some(std::fs::read(path)?);
     let written = (|| {
         save_id3v2(path, container, tags, &before)?;
         if id3v2_write_landed(path, container, tags)? {

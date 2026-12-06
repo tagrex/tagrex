@@ -6205,6 +6205,39 @@ fn a_misnamed_ogg_file_is_written_under_the_ogg_guard() {
     }
 }
 
+/// #951: an MP3 from the fuzzer with an APE block at its end. With the new
+/// ID3v2 tag written, the backend takes the rest of the file for AAC and
+/// refuses to save the APE block there, so the write fails after the ID3v2 tag
+/// went in. A failed write puts the file back as it was.
+#[test]
+fn a_failed_write_to_an_mp3_with_an_ape_block_leaves_it_as_it_was() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let path = std::env::temp_dir().join(format!(
+        "tagrex-tag-engine-ape-turns-aac-{}.mp3",
+        std::process::id()
+    ));
+    std::fs::copy(
+        fixtures.join("ape-block-behind-a-tag-that-turns-it-aac.mp3"),
+        &path,
+    )
+    .expect("copy the fixture");
+    let before = std::fs::read(&path).expect("read the fixture");
+    let mut file = TagEngine::read(&path).expect("the file reads");
+    file.tags
+        .insert(TagField::Artist, "Fuzzed Artist".to_string());
+    file.tags
+        .insert(TagField::Album, "Fuzzed Album".to_string());
+    file.tags.insert(TagField::TrackNumber, "7".to_string());
+    file.tags
+        .insert(TagField::Custom("FUZZ".into()), "value".to_string());
+    let written = TagEngine::write(&file);
+    let after = std::fs::read(&path).expect("read the file again");
+    std::fs::remove_file(&path).ok();
+    if written.is_err() {
+        assert!(after == before, "a failed write changed the file");
+    }
+}
+
 /// #948: an MP3 from the fuzzer with an APE tag header in its audio 131 bytes
 /// from the end, so the `TAG` of its `APETAGEX` sits where an ID3v1 tag is looked
 /// for, and frames follow. A write put ID3v1 fields over those frames and left

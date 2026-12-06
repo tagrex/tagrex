@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   puts them back at their own place once the page has loaded and whenever the
   window gains or loses focus, is resized, or changes scale or theme
   ([#950](https://github.com/tagrex/tagrex/issues/950)).
+- A write to an MP3 that fails after its ID3v2 tag went in, such as one with an
+  APE block the tag library will not save once the new tag makes the rest of
+  the file look like another format, puts the file back as it was instead of
+  leaving the new ID3v2 tag in it. Until now only WAV and AIFF files were put
+  back ([#951](https://github.com/tagrex/tagrex/issues/951)).
 
 ## [1.15.0] - 2026-12-06
 
