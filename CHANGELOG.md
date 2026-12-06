@@ -92,6 +92,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Apply, Undo and Redo read again only the files they touched instead of
+  listing the whole library, and so does writing one file from EDITOR. On a
+  library of tens of thousands of files, changing one field of one file spent
+  most of its time re-reading every file; a folder rename, which moves every
+  file, still lists the whole library
+  ([#943](https://github.com/tagrex/tagrex/issues/943)).
 - The table row with keyboard focus has one frame around the whole row
   instead of a ring inside every cell, which met as thick bars between the
   cells of a selected row

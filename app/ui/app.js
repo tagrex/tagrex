@@ -24,6 +24,7 @@ import { initLaunchOpen } from "./js/dragdrop.js";
 import { readSession, resumeEnabled, sessionSnapshot, writeSession } from "./js/session.js";
 import { encodeTsv, isBlock, parseTsv, planBlockPaste, planFill } from "./js/cellrange.js";
 import { composeFilterQuery, formatFilterTerm, parseFilterQuery } from "./js/filterquery.js";
+import { mergeTrackRows } from "./js/rowmerge.js";
 import {
   beginApplyProgress,
   beginUndoProgress,
@@ -1512,10 +1513,11 @@ async function writeCellEdit(path, field, value) {
 
 // Bring one file's row up to date without re-sorting or regrouping the table:
 // the edited row stays under the pointer even when its column is the sort key,
-// and moves the next time the table is sorted or filtered.
+// and moves the next time the table is sorted or filtered. Only that file is
+// read again, not the whole library (#943).
 async function refreshTrackInPlace(path) {
   try {
-    const fresh = (await invoke("list_tracks", {})).find((track) => track.path === path);
+    const fresh = (await invoke("list_track_rows", { paths: [path] })).find((track) => track.path === path);
     const track = trackAt(path);
     if (fresh && track) Object.assign(track, fresh);
   } catch (e) {
@@ -2574,6 +2576,26 @@ async function previewEdits() {
 let applying = false;
 let undoing = false;
 
+// Bring the list up to date after a batch was applied, undone or redone
+// (#943). `touched` names every path the batch touched, before and after a
+// rename, and only those files are read again: on a large library listing
+// everything took far longer than writing one field. `null` (a folder rename
+// moves every file) lists the whole library, as before. The caller sorts.
+async function rereadAfterBatch(touched) {
+  if (!Array.isArray(touched)) {
+    setTracks(await invoke("list_tracks", {}));
+    return;
+  }
+  const fresh = await invoke("list_track_rows", { paths: touched });
+  setTracks(mergeTrackRows(tracks, touched, fresh, { natural: !sortKey }));
+}
+
+// Every path a plan touches: each change's file, and where a rename or a copy
+// puts it (#943).
+function touchedPaths(plan) {
+  return plan.changes.flatMap((change) => (change.rename_to ? [change.path, change.rename_to] : [change.path]));
+}
+
 async function apply() {
   if (!previewPlan || previewPlan.changes.length === 0) return;
   const wasRename = previewSource === "rename" || previewSource === "folder" || previewSource === "renameFile";
@@ -2620,7 +2642,7 @@ async function apply() {
     );
     const order = handOrder(renamed);
     if (folderRename) await followLibraryRoot();
-    setTracks(await invoke("list_tracks", {}));
+    await rereadAfterBatch(folderRename ? null : touchedPaths(appliedPlan));
     sortKeepingHandOrder(order); // the list came back in scan order (#196)
     carrySelection(renamed);
     // Mask columns render from disk, and an apply is exactly when what is on
@@ -2715,9 +2737,10 @@ async function undo(expectedId = null) {
     if (kept.length === 0) outcome = ["success", msg("app.undid")];
     else report(msg("app.undid"), undoKeptParts(kept));
     resetEdits();
-    if (undoneBatch.message?.code === FOLDER_RENAME_CODE) await followLibraryRoot();
+    const folderUndone = undoneBatch.message?.code === FOLDER_RENAME_CODE;
+    if (folderUndone) await followLibraryRoot();
     const order = handOrder();
-    setTracks(await invoke("list_tracks", {}));
+    await rereadAfterBatch(folderUndone ? null : result && result.touched);
     sortKeepingHandOrder(order); // the list came back in scan order (#196)
     carrySelection();
     invalidateCustomColumns();
@@ -2748,9 +2771,10 @@ async function redo() {
     if (!batch) return;
     outcome = ["success", msg("app.redid")];
     resetEdits();
-    if (batch.message?.code === FOLDER_RENAME_CODE) await followLibraryRoot();
+    const folderRedone = batch.message?.code === FOLDER_RENAME_CODE;
+    if (folderRedone) await followLibraryRoot();
     const order = handOrder();
-    setTracks(await invoke("list_tracks", {}));
+    await rereadAfterBatch(folderRedone ? null : batch.touched);
     sortKeepingHandOrder(order); // the list came back in scan order (#196)
     carrySelection();
     invalidateCustomColumns();

@@ -316,6 +316,9 @@ function mockInvoke(cmd, args) {
     history: [],
   };
   const s = mockInvoke.state;
+  // `window.mockCallLog = []` records every command asked for, to see which
+  // ones a flow uses (#943: an apply reads only the files it touched).
+  if (Array.isArray(window.mockCallLog)) window.mockCallLog.push(cmd);
   const findTrack = (p) => s.tracks.find((x) => x.path === p);
   // The first required placeholder (outside [...]) a track leaves empty, the
   // way the backend reports it (#411); null when the mask can render.
@@ -595,6 +598,11 @@ function mockInvoke(cmd, args) {
     }
     case "list_tracks":
       return Promise.resolve(s.tracks);
+    // The rows of the files a batch touched (#943); a path that is gone is left out.
+    case "list_track_rows": {
+      const wanted = new Set(args.paths);
+      return Promise.resolve(s.tracks.filter((t) => wanted.has(t.path)));
+    }
     // An open or a re-read with progress (#926). `window.mockListMs = 3000`
     // makes it take that long, long enough to see the card and press Stop.
     case "list_tracks_watched":
@@ -1110,7 +1118,8 @@ function mockInvoke(cmd, args) {
           emitMockEvent("tagrex://apply-progress", { done, total: files.length, path });
           await new Promise((resolve) => setTimeout(resolve, 200));
         }
-        return { kept: [] };
+        // The paths the batch touched (#943), for the table to read again.
+        return { kept: [], touched: folder ? [] : files };
       })();
     }
     // Redo (#775): the batch undone last comes back on top of the history. The
@@ -1125,7 +1134,7 @@ function mockInvoke(cmd, args) {
         }
         s.root = folder.to;
       }
-      return Promise.resolve(batch || null);
+      return Promise.resolve(batch ? { ...batch, touched: folder ? [] : batch.files || [] } : null);
     }
     case "redo_count":
       return Promise.resolve((s.redo || []).length);

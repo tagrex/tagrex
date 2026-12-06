@@ -287,6 +287,20 @@ async fn list_tracks(state: State<'_, AppState>) -> Result<Vec<TrackDto>, ErrorD
         .await
 }
 
+/// The rows of the files an apply, an undo or a redo touched (#943), read
+/// again without listing the whole library.
+#[tauri::command]
+async fn list_track_rows(
+    state: State<'_, AppState>,
+    paths: Vec<String>,
+) -> Result<Vec<TrackDto>, ErrorDto> {
+    let state = state.inner().clone();
+    let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    SESSION_QUEUE
+        .run(move || with_app(&state, |app| Ok(app.list_track_rows(&paths))))
+        .await
+}
+
 /// Asks a running [`list_tracks_watched`] to stop (#926). Read by the listing
 /// while it holds the session, so it is not part of the session.
 #[derive(Default)]
@@ -3109,6 +3123,7 @@ fn main() {
             open_drop,
             add_folder,
             list_tracks,
+            list_track_rows,
             list_tracks_watched,
             stop_listing,
             close_library,

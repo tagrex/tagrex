@@ -1715,6 +1715,10 @@ fn effective_cover_quality(quality: u8) -> u8 {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UndoReportDto {
     pub kept: Vec<KeptFieldDto>,
+    /// Every path the undone batch touched, before and after a rename (#943):
+    /// what the table reads again instead of the whole library.
+    #[serde(default)]
+    pub touched: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -1739,6 +1743,7 @@ impl From<&UndoReport> for UndoReportDto {
                     field: "cover".to_string(),
                 }))
                 .collect(),
+            touched: Vec::new(),
         }
     }
 }
@@ -1756,6 +1761,10 @@ pub struct BatchDto {
     #[serde(default)]
     pub notes: Vec<MessageDto>,
     pub applied_at: i64,
+    /// Every path the batch touched, before and after a rename, when it was
+    /// just applied again by Redo (#943); empty in the history list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub touched: Vec<String>,
 }
 
 /// What to search a provider for.
@@ -3211,6 +3220,28 @@ impl App {
     /// import) lines up against.
     pub fn list_tracks(&self) -> Vec<TrackDto> {
         self.list_tracks_with_progress(&mut |_| true).tracks
+    }
+
+    /// The rows of `paths` as [`App::list_tracks`] gives them (#943): the files
+    /// an apply, an undo or a redo touched, read again without listing the
+    /// whole library. A path that is no longer a file, or that resolves
+    /// outside the session's roots, is left out, so a file renamed away or a
+    /// copy taken back is simply not returned.
+    pub fn list_track_rows(&self, paths: &[PathBuf]) -> Vec<TrackDto> {
+        let roots: Vec<PathBuf> = self
+            .allowed_roots()
+            .iter()
+            .filter_map(|root| std::fs::canonicalize(root).ok())
+            .collect();
+        paths
+            .iter()
+            .filter(|path| {
+                std::fs::canonicalize(path).is_ok_and(|resolved| {
+                    resolved.is_file() && roots.iter().any(|root| resolved.starts_with(root))
+                })
+            })
+            .map(|path| self.track_row(path))
+            .collect()
     }
 
     /// [`list_tracks`](Self::list_tracks), telling `progress` how far it has got
@@ -6552,13 +6583,15 @@ impl App {
         // An undo that kept some newer values left the files neither as the
         // batch found them nor as it left them: there is nothing exact to redo,
         // and what was stacked before it no longer follows on.
+        let mut dto = UndoReportDto::from(&report);
+        dto.touched = plan.as_ref().map(touched_paths).unwrap_or_default();
         match plan {
             Some(plan) if report.kept.is_empty() && report.kept_covers.is_empty() => {
                 self.redo_plans.push(plan)
             }
             _ => self.redo_plans.clear(),
         }
-        Ok(UndoReportDto::from(&report))
+        Ok(dto)
     }
 
     /// How many undone batches Redo can bring back (#775).
@@ -6584,7 +6617,9 @@ impl App {
         let batch = Executor::apply_with(&plan, &mut self.journal, &roots, progress, &never)?;
         self.follow_folder_rename(&plan, false);
         self.redo_plans.pop();
-        Ok(Some(BatchDto::from(&batch)))
+        let mut dto = BatchDto::from(&batch);
+        dto.touched = touched_paths(&plan);
+        Ok(Some(dto))
     }
 
     /// Recorded batches for the currently open library, newest first. The undo
@@ -7927,6 +7962,20 @@ fn fill_by_length(aligned: &mut [Option<usize>], locals: &[TrackRef], candidates
     }
 }
 
+/// Every path `plan` touches (#943): each change's file, and where a rename or
+/// a copy put it. What the table reads again after the plan is applied, undone
+/// or redone.
+fn touched_paths(plan: &ChangePlan) -> Vec<String> {
+    let mut paths = Vec::new();
+    for change in &plan.changes {
+        paths.push(change.path.to_string_lossy().into_owned());
+        if let Some(to) = &change.rename_to {
+            paths.push(to.to_string_lossy().into_owned());
+        }
+    }
+    paths
+}
+
 /// Order two paths the way a file manager lists them (#526): runs of digits as
 /// numbers, so `2 Fired Up` comes before `10 Throw`, and letters without regard
 /// to case. This is the folder order the table shows with no column sort, and
@@ -8682,6 +8731,7 @@ impl From<&BatchHeader> for BatchDto {
             message: stored.map(|s| s.message),
             notes,
             applied_at: batch.applied_at,
+            touched: Vec::new(),
         }
     }
 }
@@ -11737,6 +11787,57 @@ mod tests {
             .unwrap()
             .expect("a batch to redo");
         assert!(renamed.exists() && !track.exists());
+    }
+
+    /// #943: undo and redo name the paths their batch touched, and the rows
+    /// of just those paths read back without listing the library: a file
+    /// renamed away is left out, the one under its other name comes back.
+    #[test]
+    fn undo_and_redo_name_what_they_touched_and_those_rows_read_alone() {
+        let dir = TempDir::new("touched");
+        let track = dir.tagged_flac("x.flac", "Artist", "Title");
+        let other = dir.tagged_flac("y.flac", "Other", "Song");
+        let mut app = open_app(&dir);
+        let mut nothing = |_: &ApplyProgress| {};
+        let renamed = dir.0.join("Artist - Title.flac");
+        let plan = app
+            .preview_rename("%artist% - %title%", std::slice::from_ref(&track))
+            .unwrap();
+        let batch = app.apply(&plan).unwrap();
+        let touched = vec![
+            track.to_string_lossy().into_owned(),
+            renamed.to_string_lossy().into_owned(),
+        ];
+
+        let report = app.undo(batch.id).unwrap();
+        assert_eq!(report.touched, touched);
+        let paths: Vec<PathBuf> = report.touched.iter().map(PathBuf::from).collect();
+        let rows = app.list_track_rows(&paths);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].path, track.to_string_lossy());
+        assert_eq!(
+            rows[0].tags.get("artist").map(String::as_str),
+            Some("Artist")
+        );
+
+        let redone = app
+            .redo_with(&mut nothing)
+            .unwrap()
+            .expect("a batch to redo");
+        assert_eq!(redone.touched, touched);
+        let rows = app.list_track_rows(&paths);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].path, renamed.to_string_lossy());
+        // The history list carries no paths.
+        assert!(app
+            .history()
+            .unwrap()
+            .iter()
+            .all(|batch| batch.touched.is_empty()));
+        // A file outside the session's roots is never read.
+        let outside = TempDir::new("touched-outside");
+        let stranger = outside.tagged_flac("z.flac", "No", "One");
+        assert!(app.list_track_rows(&[stranger, other.clone()]).len() == 1);
     }
 
     #[test]
