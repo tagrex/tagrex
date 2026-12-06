@@ -21,10 +21,10 @@ use tauri::{Manager, State};
 use tagrex_commands::{
     ActionGroupDto, AddFolderDto, AlignMatchDto, App, AppError, BatchDto, BlockTargetsDto,
     CandidateDto, CoverArtDto, CoverExportDto, CoverSummaryDto, DropResultDto, DuplicateFileDto,
-    DuplicateGroupDto, ErrorDto, ImportFieldDto, ImportSelectionDto, ImportTrackDto, ListProgress,
-    ListingDto, NameProbeDto, NameProbesDto, PlaceholderDto, PlanDto, ProviderHub, ReleaseDto,
-    SaveImagesDto, SearchQueryDto, SettingsDto, TagEditDto, TextLinesDto, TextProbeDto, TrackDto,
-    TransformRuleDto, UndoReportDto,
+    DuplicateGroupDto, ErrorDto, FileDetailsDto, ImportFieldDto, ImportSelectionDto,
+    ImportTrackDto, ListProgress, ListingDto, NameProbeDto, NameProbesDto, PlaceholderDto, PlanDto,
+    ProviderHub, ReleaseDto, SaveImagesDto, SearchQueryDto, SettingsDto, TagEditDto, TextLinesDto,
+    TextProbeDto, TrackDto, TransformRuleDto, UndoReportDto,
 };
 use tagrex_core::plan::UndoMode;
 use tagrex_player::{Player, PlayerStatus};
@@ -1314,6 +1314,17 @@ async fn read_cover_summary(
             with_app(&state, |app| {
                 app.read_cover_summary(&paths).map_err(ErrorDto::from)
             })
+        })
+        .await
+}
+
+/// What a table row's hover card shows beyond the row (#938). On the image
+/// queue, like the player's cover: a hover must not wait behind the library.
+#[tauri::command]
+async fn read_file_details(path: String) -> Result<FileDetailsDto, ErrorDto> {
+    IMAGE_READ_QUEUE
+        .run(move || {
+            tagrex_commands::read_file_details(&PathBuf::from(path)).map_err(ErrorDto::from)
         })
         .await
 }
@@ -3124,6 +3135,7 @@ fn main() {
             add_folder,
             list_tracks,
             list_track_rows,
+            read_file_details,
             list_tracks_watched,
             stop_listing,
             close_library,

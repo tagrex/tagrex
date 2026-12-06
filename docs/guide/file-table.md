@@ -210,6 +210,16 @@ Hovering a column header names the mask placeholder that addresses it.
 
 Column layout is remembered between sessions.
 
+## File details on hover
+
+Rest the pointer on a row's file name or cover cell for a moment and a card
+shows what the table only shows with extra columns: the cover, title and
+artist, the folder, the format with bitrate, sample rate and channels, the
+length, the file size, the tag blocks the file carries and the cover's
+dimensions. The card is read-only. Moving away, scrolling, clicking or
+pressing any key closes it, and it never opens while a mouse button is held,
+while a cell is being edited or while a plan is staged.
+
 ## Presets
 
 **Presets** saves the current filter *and* sort under a name, and re-applies both

@@ -7661,6 +7661,41 @@ pub fn read_track_cover(path: &Path) -> Result<Option<CoverArtDto>, AppError> {
     Ok(TagEngine::read_cover(path)?.as_ref().map(cover_art_to_dto))
 }
 
+/// What a table row's hover card shows beyond the row itself (#938): the
+/// file's size, its audio properties and its front cover with the cover's
+/// dimensions. Each is `None` when the file does not say.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FileDetailsDto {
+    pub size_bytes: Option<u64>,
+    pub bitrate_kbps: Option<u32>,
+    pub sample_rate_hz: Option<u32>,
+    pub channels: Option<u8>,
+    pub cover: Option<CoverArtDto>,
+    pub cover_width: Option<u32>,
+    pub cover_height: Option<u32>,
+    pub cover_bytes: Option<u64>,
+}
+
+/// [`FileDetailsDto`] for one file (#938). Read-only, and needs no session, so
+/// a hover never waits behind what the library is doing.
+pub fn read_file_details(path: &Path) -> Result<FileDetailsDto, AppError> {
+    let read = TagEngine::read_with_props(path)?;
+    let cover = TagEngine::read_cover(path)?;
+    let dimensions = cover
+        .as_ref()
+        .and_then(|art| tagrex_core::cover::cover_dimensions(&art.data));
+    Ok(FileDetailsDto {
+        size_bytes: std::fs::metadata(path).ok().map(|meta| meta.len()),
+        bitrate_kbps: read.props.bitrate_kbps,
+        sample_rate_hz: read.props.sample_rate_hz,
+        channels: read.props.channels,
+        cover_bytes: cover.as_ref().map(|art| art.data.len() as u64),
+        cover_width: dimensions.map(|(width, _)| width),
+        cover_height: dimensions.map(|(_, height)| height),
+        cover: cover.as_ref().map(cover_art_to_dto),
+    })
+}
+
 /// The tracks of a text list (#61): its lines, trimmed, without the blank
 /// ones. A pasted tracklist is spaced out more often than not, and a blank line
 /// is never a track — counting it would pair every later line with the wrong
@@ -15120,6 +15155,48 @@ mod tests {
             TagEngine::read_covers(&a).unwrap()[0].kind,
             CoverKind::Front
         );
+    }
+
+    // #938: the hover card's details come from one file, with the front
+    // cover's dimensions read off its header, and nothing for a file without
+    // a cover.
+    #[test]
+    fn file_details_name_size_audio_and_cover_dimensions() {
+        let dir = TempDir::new("file-details");
+        let bare = dir.tagged_flac("bare.flac", "Artist", "Title");
+        let details = read_file_details(&bare).unwrap();
+        assert_eq!(
+            details.size_bytes,
+            Some(std::fs::metadata(&bare).unwrap().len())
+        );
+        assert!(details.sample_rate_hz.is_some());
+        assert_eq!((details.cover.is_none(), details.cover_width), (true, None));
+
+        let track = dir.tagged_flac("a.flac", "Artist", "Title");
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(6, 3, |x, _| {
+            image::Rgb([(x * 40) as u8, 10, 20])
+        }))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+        let bytes = png.len() as u64;
+        let front = CoverArt {
+            mime: "image/png".to_string(),
+            data: png,
+            kind: CoverKind::Front,
+            description: String::new(),
+        };
+        TagEngine::write_covers(&track, std::slice::from_ref(&front)).unwrap();
+        let details = read_file_details(&track).unwrap();
+        assert_eq!(
+            (
+                details.cover_width,
+                details.cover_height,
+                details.cover_bytes
+            ),
+            (Some(6), Some(3), Some(bytes))
+        );
+        assert_eq!(details.cover.unwrap().mime, "image/png");
     }
 
     // #893: a cover turned a quarter turn is staged as an image set, written

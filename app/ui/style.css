@@ -855,6 +855,79 @@ button.io > .ico,
 .tooltip[hidden] {
   display: none;
 }
+
+/* A table row's hover card (#938): a read-only sheet of what the row does not
+   show, in the menus' surface. Never takes the pointer, so moving onto it
+   cannot keep it open or start anything. */
+.hover-card {
+  position: fixed;
+  z-index: 190;
+  width: 340px;
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  pointer-events: none;
+  overflow: hidden;
+}
+.hover-card[hidden] {
+  display: none;
+}
+.hover-card .hc-head {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+}
+.hover-card .hc-cover {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  background: var(--panel);
+}
+.hover-card .hc-names {
+  min-width: 0;
+}
+.hover-card .hc-title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hover-card .hc-artist {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hover-card .hc-path {
+  margin-top: 4px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.hover-card .hc-sep {
+  margin: 0 4px;
+  opacity: 0.6;
+}
+.hover-card .hc-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: var(--space-3);
+  row-gap: 2px;
+  margin: var(--space-3) 0 0;
+}
+.hover-card .hc-facts dt {
+  color: var(--muted);
+}
+.hover-card .hc-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
 /* The keyboard shortcut after the text (#432) — set apart, never split. */
 .tip-kbd {
   margin-left: 8px;

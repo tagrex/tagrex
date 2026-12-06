@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Resting the pointer on a row's file name or cover cell shows a read-only
+  card with the file's details: the cover, title and artist, the folder as
+  breadcrumbs, format, bitrate, sample rate and channels, length, file size,
+  the tag blocks it carries and the cover's dimensions. Moving away, a key,
+  a scroll or a click closes it, and it never opens while a button is held,
+  a cell is edited or a plan is staged
+  ([#938](https://github.com/tagrex/tagrex/issues/938)).
 - The table filter takes several `field:value` terms at once
   (`artist:aphex twin title:xtal`), all of which a row has to match, with
   plain words before them searching every column. Enter turns each finished

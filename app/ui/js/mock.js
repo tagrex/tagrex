@@ -598,6 +598,23 @@ function mockInvoke(cmd, args) {
     }
     case "list_tracks":
       return Promise.resolve(s.tracks);
+    // A row's hover card (#938): size, audio properties and the front cover.
+    // A track with a `cover` colour gets a square of it as its image.
+    case "read_file_details": {
+      const t = findTrack(args.path);
+      if (!t) return Promise.reject("not found");
+      const svg = t.cover ? `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><rect width="600" height="600" fill="${t.cover}"/></svg>` : null;
+      return Promise.resolve({
+        size_bytes: (t.duration_secs || 200) * 40000,
+        bitrate_kbps: 320,
+        sample_rate_hz: 44100,
+        channels: 2,
+        cover: svg ? { mime: "image/svg+xml", data_base64: btoa(svg), kind: "front", description: "" } : null,
+        cover_width: svg ? 600 : null,
+        cover_height: svg ? 600 : null,
+        cover_bytes: svg ? svg.length : null,
+      });
+    }
     // The rows of the files a batch touched (#943); a path that is gone is left out.
     case "list_track_rows": {
       const wanted = new Set(args.paths);

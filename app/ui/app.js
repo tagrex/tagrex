@@ -98,6 +98,7 @@ import { EXTENDED_FIELDS, KNOWN_CUSTOM_LABELS, VIRTUAL_COLUMNS, fieldLabel } fro
 import { initPlaceholderReference } from "./js/placeholders.js";
 import { initMaskPresets } from "./js/maskpresets.js";
 import { initTooltips } from "./js/tooltip.js";
+import { initHoverCard } from "./js/hovercard.js";
 import { comboOf, formatCombo, initShortcuts } from "./js/shortcuts.js";
 import { bpmRunning, retranslateBpm, stopBpm } from "./js/bpm.js";
 import { isFieldLocked, loadFieldLocks, pushFieldLocks } from "./js/locks.js";
@@ -4819,6 +4820,7 @@ syncCssLabels();
 // The app's own tooltips over the chrome (#230), for the controls that are a
 // glyph and nothing else.
 initTooltips();
+initHoverCard();
 // Keyboard shortcuts (#432): one registry, rebindable in Settings. Select-all
 // has no button to press, so it hands its own handler in.
 initShortcuts({

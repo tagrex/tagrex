@@ -11,6 +11,16 @@ use image::imageops::FilterType;
 use image::{DynamicImage, Rgb, RgbImage};
 use std::io::Cursor;
 
+/// An image's width and height from its header alone, or `None` when the
+/// bytes are not an image this build reads (#938).
+pub fn cover_dimensions(data: &[u8]) -> Option<(u32, u32)> {
+    image::ImageReader::new(Cursor::new(data))
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()
+}
+
 /// Downscale `art` so its longer side is at most `max_px`, re-encoding as JPEG
 /// at `quality` (1..=100). Aspect ratio is preserved.
 ///
