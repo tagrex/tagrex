@@ -1223,6 +1223,8 @@ export const uk = {
   "status.partialOf": "{files} з {total}",
   "status.readRest": "Дочитати",
   "status.readRestTitle": "Відкриття було зупинено, тож у таблиці лише частина файлів теки. Прочитати решту; уже показані не читаються знову.",
+  "selBar.moreTitle": "Дії з вибраними файлами",
+  "selBar.clearTitle": "Зняти виділення",
   "app.typePath": "Введіть шлях до бібліотеки й натисніть «Відкрити»",
   "app.dblClickEdit": "Двічі клацніть, щоб редагувати",
   "app.lockedCell": "Заблоковано — розблокуйте на панелі EDITOR",

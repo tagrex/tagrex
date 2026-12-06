@@ -1223,6 +1223,8 @@ export const it = {
   "status.partialOf": "{files} di {total}",
   "status.readRest": "Leggi il resto",
   "status.readRestTitle": "L’apertura è stata interrotta, quindi la tabella elenca solo parte dei file della cartella. Leggi gli altri, senza rileggere quelli già elencati.",
+  "selBar.moreTitle": "Azioni sui file selezionati",
+  "selBar.clearTitle": "Annulla la selezione",
   "app.typePath": "Digita un percorso della libreria, poi premi Apri",
   "app.dblClickEdit": "Doppio clic per modificare",
   "app.lockedCell": "Bloccato: sbloccalo nel pannello EDITOR",

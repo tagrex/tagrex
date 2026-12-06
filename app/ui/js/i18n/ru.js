@@ -1222,6 +1222,8 @@ export const ru = {
   "status.partialOf": "{files} из {total}",
   "status.readRest": "Дочитать",
   "status.readRestTitle": "Открытие было остановлено, поэтому в таблице только часть файлов папки. Прочитать остальные; уже показанные заново не читаются.",
+  "selBar.moreTitle": "Действия с выбранными файлами",
+  "selBar.clearTitle": "Снять выделение",
   "app.typePath": "Введите путь к библиотеке и нажмите «Открыть»",
   "app.dblClickEdit": "Двойной щелчок — править",
   "app.lockedCell": "Заблокировано — разблокируйте в панели EDITOR",

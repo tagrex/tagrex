@@ -1223,6 +1223,8 @@ export const fr = {
   "status.partialOf": "{files} sur {total}",
   "status.readRest": "Lire le reste",
   "status.readRestTitle": "L’ouverture a été arrêtée : le tableau ne liste qu’une partie des fichiers du dossier. Lire les autres, sans relire ceux déjà listés.",
+  "selBar.moreTitle": "Actions sur les fichiers sélectionnés",
+  "selBar.clearTitle": "Désélectionner tout",
   "app.typePath": "Saisissez un chemin de bibliothèque, puis appuyez sur Ouvrir",
   "app.dblClickEdit": "Double-clic pour modifier",
   "app.lockedCell": "Verrouillé — déverrouillez-le dans le panneau EDITOR",

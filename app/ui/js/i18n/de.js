@@ -1219,6 +1219,8 @@ export const de = {
   "status.partialOf": "{files} von {total}",
   "status.readRest": "Rest lesen",
   "status.readRestTitle": "Das Öffnen wurde angehalten, daher listet die Tabelle nur einen Teil der Dateien des Ordners. Die übrigen lesen, ohne die bereits gelisteten erneut zu lesen.",
+  "selBar.moreTitle": "Aktionen für die ausgewählten Dateien",
+  "selBar.clearTitle": "Auswahl aufheben",
   "app.typePath": "Bibliothekspfad eingeben, dann Öffnen drücken",
   "app.dblClickEdit": "Zum Bearbeiten doppelklicken",
   "app.lockedCell": "Gesperrt — im Panel EDITOR entsperren",

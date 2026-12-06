@@ -1280,6 +1280,7 @@ function renderTracks() {
 // file count (or `visible/total` when a filter is active, replacing the old
 // `Files (N)` toolbar label) plus the selection count.
 function updateStatus() {
+  syncSelectionBar();
   const total = tracks.length;
   if (!total) {
     statusSel.textContent = "";
@@ -1307,7 +1308,16 @@ function updateStatus() {
     readRest.addEventListener("click", refreshLibrary);
     statusSel.append(" · ", readRest);
   }
-  statusSel.append(` · ${tn("count.selected", selected)}${staged}`);
+  // With files selected and nothing staged the footer is the selection bar
+  // (#936): the selected count reads stronger than the idle count beside it.
+  if (selected && !diffByPath) {
+    const strong = document.createElement("b");
+    strong.className = "status-selected";
+    strong.textContent = tn("count.selected", selected);
+    statusSel.append(" · ", strong);
+  } else {
+    statusSel.append(` · ${tn("count.selected", selected)}${staged}`);
+  }
   // A filter hides rows without deselecting them (#809): selected files out of
   // sight still take part in the next action, so the bar counts them.
   const hidden = filtering && selected ? tracks.filter((track) => selection.has(track.path) && !matchesFilter(track)).length : 0;
@@ -1319,6 +1329,57 @@ function updateStatus() {
     statusSel.append(note);
   }
 }
+
+// ---- the selection bar (#936) ----
+// The panel button the bar offers: the main button of the job on screen. It is
+// looked up rather than copied, so the bar always does what that button does,
+// under its own label. DEDUPLICATOR scans the library, not the selection, and
+// sub-tabs with no main button (ONLINE searches from its own field) offer none.
+function selectionPrimary() {
+  if (document.body.classList.contains("mode-deduplicator")) return null;
+  const panel = document.querySelector(".mode-panel:not([hidden])");
+  if (!panel) return null;
+  return [...panel.querySelectorAll("button.primary")].find((b) => !b.closest("[hidden]")) || null;
+}
+
+function syncSelectionBar() {
+  const bar = el("sel-actions");
+  const on = tracks.length > 0 && selection.size > 0 && !diffByPath;
+  bar.hidden = !on;
+  if (!on) return;
+  const target = selectionPrimary();
+  const button = el("sel-primary");
+  button.hidden = !target;
+  if (!target) return;
+  button.replaceChildren(...[...target.childNodes].map((node) => node.cloneNode(true)));
+  button.disabled = target.disabled;
+  button.title = target.title || target.textContent.trim();
+}
+
+el("sel-primary").addEventListener("click", () => {
+  const target = selectionPrimary();
+  if (target && !target.disabled) target.click();
+});
+el("sel-more").addEventListener("click", (e) => {
+  const paths = selectedPaths();
+  if (!paths.length || diffByPath) return;
+  // Play plays the row the keyboard is on when it is selected, else the first
+  // selected file in table order.
+  const path = selection.has(activeRowPath) ? activeRowPath : paths[0];
+  const track = trackAt(path);
+  showFileCtx(0, 0, null, null, {
+    path,
+    unreadable: !!(track && track.unreadable),
+    above: e.currentTarget.getBoundingClientRect(),
+  });
+});
+// Letting go of the selection, as a plain click below the rows does (#346).
+el("sel-clear").addEventListener("click", () => {
+  if (!selection.size) return;
+  selection.clear();
+  selAnchor = null;
+  syncSelectionUI();
+});
 
 function resetEdits() {
   edits.clear();
@@ -2755,6 +2816,8 @@ function setMode(name) {
   // Uncollapse when a tab is clicked, so switching modes always reveals the panel.
   document.body.classList.remove("panel-collapsed");
   (MODE_REFRESH[name] || (() => {}))();
+  // The selection bar offers the new job's main button (#936).
+  syncSelectionBar();
 }
 
 // Refresh the TAGGER field grid for the selection. The Discogs card list
@@ -2893,8 +2956,11 @@ function hideFileCtx() {
   fileCtxCell = null;
 }
 
-function showFileCtx(x, y, tr, td = null) {
-  const path = tr.dataset.path;
+// The selection bar's "..." opens it with no row under the pointer (#936):
+// `opts` then names the row Play plays and whether it reads, and `above` is the
+// button's rectangle the menu opens over.
+function showFileCtx(x, y, tr, td = null, opts = {}) {
+  const path = tr ? tr.dataset.path : opts.path;
   // Right-clicking inside the selection acts on all of it; right-clicking
   // outside narrows to that row and SELECTS it, so nothing is ever done to
   // files the user cannot see are involved.
@@ -2907,7 +2973,7 @@ function showFileCtx(x, y, tr, td = null) {
   fileCtxPaths = selectedPaths();
   fileCtxRow = path;
   const many = fileCtxPaths.length > 1;
-  const unreadable = tr.classList.contains("unreadable");
+  const unreadable = tr ? tr.classList.contains("unreadable") : !!opts.unreadable;
   fileCtx.querySelector('[data-cmd="play"]').disabled = unreadable;
   fileCtx.querySelector('[data-cmd="rename"]').disabled = many || unreadable;
   const reveal = fileCtx.querySelector('[data-cmd="reveal"]');
@@ -2949,6 +3015,11 @@ function showFileCtx(x, y, tr, td = null) {
   fileCtx.hidden = false;
   const r = fileCtx.getBoundingClientRect();
   const pad = 8;
+  // Over the bar's button, its right edge on the button's.
+  if (opts.above) {
+    x = opts.above.right - r.width;
+    y = opts.above.top - r.height - 4;
+  }
   fileCtx.style.left = Math.max(pad, Math.min(x, window.innerWidth - r.width - pad)) + "px";
   fileCtx.style.top = Math.max(pad, Math.min(y, window.innerHeight - r.height - pad)) + "px";
 }
@@ -3413,6 +3484,8 @@ function setSubtab(name) {
   // Each sub-tab is its own chain context — ONLINE and FROM NAME have one,
   // EDITOR deliberately has none (#236).
   syncTransformPlacement();
+  // The selection bar offers this sub-tab's main button, if it has one (#936).
+  syncSelectionBar();
 }
 document.querySelectorAll(".subtab").forEach((tab) => {
   tab.addEventListener("click", () => setSubtab(tab.dataset.subtab));

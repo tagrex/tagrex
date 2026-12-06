@@ -301,6 +301,15 @@
              table it describes rather than in the status bar. -->
         <div class="files-foot">
           <span id="status-sel" class="muted"></span>
+          <!-- The selection's own actions (#936): the panel's main button, the
+               row menu for the whole selection, and letting go of it. Shown
+               only while files are selected and no plan is staged; painted by
+               syncSelectionBar in app.js. -->
+          <span id="sel-actions" class="sel-actions" hidden>
+            <button id="sel-primary" class="btn sel-primary with-ico" type="button"></button>
+            <button id="sel-more" class="icon" type="button" data-i18n-title="selBar.moreTitle" title="Actions on the selected files" data-i18n-aria-label="selBar.moreTitle" aria-label="Actions on the selected files"><svg class="ico"><use href="#i-more"/></svg></button>
+            <button id="sel-clear" class="icon" type="button" data-i18n-title="selBar.clearTitle" title="Clear the selection" data-i18n-aria-label="selBar.clearTitle" aria-label="Clear the selection"><svg class="ico"><use href="#i-close"/></svg></button>
+          </span>
         </div>
 
         <!-- In-table diff-state action bar (#117): floats over the file table

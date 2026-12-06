@@ -5258,6 +5258,45 @@ td[data-field="year"],
 #status-sel .status-read-rest {
   font-size: inherit;
 }
+/* The selection bar (#936): the count of selected files reads stronger than
+   the idle count, and its actions sit at the footer's end, small enough to
+   keep the footer at its own height so the table does not jump. */
+#status-sel .status-selected {
+  font-weight: 600;
+  color: var(--text);
+}
+.sel-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.sel-actions[hidden] {
+  display: none;
+}
+.files-foot .sel-actions button.icon {
+  width: 20px;
+  height: 20px;
+}
+.files-foot .sel-actions button.icon > svg {
+  width: 14px;
+  height: 14px;
+}
+.files-foot .sel-primary {
+  height: 20px;
+  padding: 0 var(--space-3);
+  margin-right: var(--space-2);
+  font-size: 11px;
+  gap: 4px;
+}
+.files-foot .sel-primary .ico {
+  width: 12px;
+  height: 12px;
+}
+.files-foot .sel-primary[hidden] {
+  display: none;
+}
 
 /* ---- TAGGER sub-tabs: ONLINE / EDITOR (#77) ----
    The tagger panel fills the mode column and manages its own scroll, so the

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- While files are selected, the table's footer is a selection bar: the
+  selected count reads stronger, and beside it sit the current job's main
+  button (Preview rename, Preview changes, Export and so on), a **...**
+  button with the row menu for the whole selection, and a button that clears
+  the selection. With a plan staged the footer stays a plain count
+  ([#936](https://github.com/tagrex/tagrex/issues/936)).
 - The activity card that reports a finished Apply (tags written, files
   renamed, a release imported, covers changed) carries an **Undo** button
   that takes back exactly that batch, with the same checks as Undo in the

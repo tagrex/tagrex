@@ -1221,6 +1221,8 @@ export const es = {
   "status.partialOf": "{files} de {total}",
   "status.readRest": "Leer el resto",
   "status.readRestTitle": "La apertura se detuvo, así que la tabla solo lista parte de los archivos de la carpeta. Leer los demás, sin volver a leer los ya listados.",
+  "selBar.moreTitle": "Acciones sobre los archivos seleccionados",
+  "selBar.clearTitle": "Quitar la selección",
   "app.typePath": "Escribe una ruta de biblioteca y pulsa Abrir",
   "app.dblClickEdit": "Doble clic para editar",
   "app.lockedCell": "Bloqueado: desbloquéalo en el panel EDITOR",

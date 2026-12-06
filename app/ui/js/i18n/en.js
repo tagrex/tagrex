@@ -1225,6 +1225,8 @@ export const en = {
   "status.partialOf": "{files} of {total}",
   "status.readRest": "Read the rest",
   "status.readRestTitle": "The open was stopped, so the table lists only some of the folder's files. Read the others, without reading again the ones already listed.",
+  "selBar.moreTitle": "Actions on the selected files",
+  "selBar.clearTitle": "Clear the selection",
   "app.typePath": "Type a library path, then press Open",
   "app.dblClickEdit": "Double-click to edit",
   "app.lockedCell": "Locked — unlock it in the EDITOR panel",
