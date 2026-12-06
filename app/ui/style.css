@@ -1758,8 +1758,21 @@ td.error {
 #tracks tbody tr:focus-visible {
   outline: none;
 }
+/* One frame around the whole row, not a ring in every cell (#944): the top
+   and bottom edge on each cell, the left edge on the first visible cell (the
+   checkbox cell only when that column is shown) and the right edge on the
+   last. Rings in every cell met as double bars between the cells. */
 #tracks tbody tr:focus-visible td {
-  box-shadow: var(--ring-inset);
+  --row-ring-top: inset 0 var(--ring-width) 0 0 var(--ring-color);
+  --row-ring-bottom: inset 0 calc(-1 * var(--ring-width)) 0 0 var(--ring-color);
+  box-shadow: var(--row-ring-top), var(--row-ring-bottom);
+}
+body.show-checkbox #tracks tbody tr:focus-visible td.sel,
+body:not(.show-checkbox) #tracks tbody tr:focus-visible td.sel + td {
+  box-shadow: inset var(--ring-width) 0 0 0 var(--ring-color), var(--row-ring-top), var(--row-ring-bottom);
+}
+#tracks tbody tr:focus-visible td:last-child {
+  box-shadow: inset calc(-1 * var(--ring-width)) 0 0 0 var(--ring-color), var(--row-ring-top), var(--row-ring-bottom);
 }
 
 /* Compact, information-dense main table (the reference is tight). Monospace

@@ -92,6 +92,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The table row with keyboard focus has one frame around the whole row
+  instead of a ring inside every cell, which met as thick bars between the
+  cells of a selected row
+  ([#944](https://github.com/tagrex/tagrex/issues/944)).
 - The hover fill of the folder path in the path row sits 2px inside the
   field, like the fills of the tools beside it, instead of running into the
   field's border on the left
