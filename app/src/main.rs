@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 mod blocking;
 mod mcp;
 mod media_session;
+mod traffic_lights;
 mod update;
 mod window_controls;
 
@@ -3065,6 +3066,15 @@ fn main() {
                 if window.label() == "main" && hold_close(window.app_handle()) {
                     api.prevent_close();
                 }
+            }
+            // The macOS window buttons back at their configured place (#950).
+            if traffic_lights::relayouts(event) {
+                traffic_lights::pin(window);
+            }
+        })
+        .on_page_load(|webview, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Finished {
+                traffic_lights::pin_soon(&webview.window());
             }
         })
         .plugin(tauri_plugin_dialog::init())

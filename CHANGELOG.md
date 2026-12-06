@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   to the site. It is published from `site/` by a GitHub Pages workflow
   ([#949](https://github.com/tagrex/tagrex/issues/949)).
 
+### Fixed
+
+- On macOS the window buttons no longer stay at the system's default place,
+  above the wordmark, after the restart that follows an in-app update: the app
+  puts them back at their own place once the page has loaded and whenever the
+  window gains or loses focus, is resized, or changes scale or theme
+  ([#950](https://github.com/tagrex/tagrex/issues/950)).
+
 ## [1.15.0] - 2026-12-06
 
 A release for large libraries. Opening a folder of tens of thousands of files
