@@ -2854,11 +2854,19 @@ impl TagEngine {
             // two in step, rewrote ID3v1 with the nothing it had read. So the others
             // are tried in turn, and the first one that names the track is read
             // instead — see [`names_the_track`] for why a field alone is not enough.
+            // The same goes for a block that holds fields but no names (#960): an
+            // APE block a gain tool wrote with only ReplayGain items hid the
+            // artist and title of the ID3v1 tag beside it. The block that names
+            // the track fills in only what the chosen block does not state: the
+            // gain values stay in view, and where both state a field the chosen
+            // block still wins, so a free-text genre is not replaced by the
+            // nearest one of ID3v1's fixed list.
             let candidates: Vec<TagType> = first_choice
                 .into_iter()
                 .chain(present.iter().copied().filter(|t| Some(*t) != first_choice))
                 .collect();
             let mut chosen = first_choice;
+            let mut first_fields = TagMap::new();
 
             let mut tags = TagMap::new();
             for candidate in candidates {
@@ -2902,15 +2910,24 @@ impl TagEngine {
                     }
                 }
                 if Some(candidate) == first_choice {
-                    if !tags.is_empty() {
+                    if names_the_track(&tags) {
                         break;
                     }
+                    first_fields = std::mem::take(&mut tags);
                 } else if names_the_track(&tags) {
                     chosen = Some(candidate);
+                    for (field, value) in std::mem::take(&mut first_fields) {
+                        if !value.trim().is_empty() {
+                            tags.insert(field, value);
+                        }
+                    }
                     break;
                 } else {
                     tags.clear();
                 }
+            }
+            if !first_fields.is_empty() {
+                tags = first_fields;
             }
 
             // Which blocks the file carries, in the order it carries them, with the

@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   now reads as the WAV it is, its tags go into an `ID3 ` chunk, and its audio
   is left as it was
   ([#953](https://github.com/tagrex/tagrex/issues/953)).
+- A tag block that holds only ReplayGain values, such as the APE block a gain
+  tool adds to an MP3, no longer hides the artist, title and album stated in
+  the file's other tag. The track is read from the block that names it, the
+  gain values stay in view, and where both blocks state a field the block
+  first in the read priority still wins
+  ([#960](https://github.com/tagrex/tagrex/issues/960)).
 
 ## [1.15.1] - 2026-12-07
 

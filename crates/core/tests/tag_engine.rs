@@ -3609,6 +3609,85 @@ fn a_zero_filled_id3v1_tag_is_not_read_in_place_of_an_empty_id3v2_tag() {
     );
 }
 
+/// #960: a block with fields but no names (a gain tool's ReplayGain items) hid
+/// the artist and title of the ID3v1 tag beside it. The names are read from
+/// ID3v1 and the gain value stays in view, a field both blocks state keeps the
+/// chosen block's value, and when no block names the track the gain-only block
+/// is read as before.
+#[test]
+fn a_block_with_only_replaygain_does_not_hide_the_names_in_id3v1() {
+    use lofty::config::WriteOptions;
+    use lofty::id3::v1::Id3v1Tag;
+    use lofty::prelude::TagExt;
+
+    let gain = |name: &str, genre: Option<&str>| {
+        let mut body = vec![0u8];
+        body.extend_from_slice(b"REPLAYGAIN_TRACK_GAIN\0-3.24 dB");
+        let path = std::env::temp_dir().join(format!(
+            "tagrex-tag-engine-test-gain-only-{name}-{}.mp3",
+            std::process::id()
+        ));
+        let mut frames = id3v23_frame(b"TXXX", &body);
+        if let Some(genre) = genre {
+            let mut body = vec![0u8];
+            body.extend_from_slice(genre.as_bytes());
+            frames.extend_from_slice(&id3v23_frame(b"TCON", &body));
+        }
+        let mut bytes = id3v23_tag(&frames);
+        bytes.extend_from_slice(&minimal_mp3());
+        std::fs::write(&path, bytes).expect("write fixture");
+        path
+    };
+    let has_gain = |tags: &BTreeMap<TagField, String>| tags.values().any(|v| v == "-3.24 dB");
+
+    let path = gain("named", Some("Funky Electro"));
+    let mut v1 = Id3v1Tag::new();
+    v1.title = Some("V1 Title".to_string());
+    v1.artist = Some("V1 Artist".to_string());
+    v1.genre = Some(12);
+    v1.save_to_path(&path, WriteOptions::default()).unwrap();
+    let read = TagEngine::read_with_props(&path).expect("read tags");
+    std::fs::remove_file(&path).ok();
+    assert_eq!(
+        read.file.tags.get(&TagField::Title).map(String::as_str),
+        Some("V1 Title"),
+        "the ID3v1 names are hidden: {:?}",
+        read.file.tags
+    );
+    assert_eq!(
+        read.file.tags.get(&TagField::Artist).map(String::as_str),
+        Some("V1 Artist")
+    );
+    assert!(has_gain(&read.file.tags), "got {:?}", read.file.tags);
+    // Where both blocks state a field, the chosen one still wins.
+    assert_eq!(
+        read.file.tags.get(&TagField::Genre).map(String::as_str),
+        Some("Funky Electro")
+    );
+    assert!(
+        read.blocks
+            .iter()
+            .any(|block| block.kind == TagBlockKind::Id3v1 && block.read_from),
+        "got {:?}",
+        read.blocks
+    );
+
+    let path = gain("unnamed", None);
+    let mut v1 = Id3v1Tag::new();
+    v1.genre = Some(0);
+    v1.save_to_path(&path, WriteOptions::default()).unwrap();
+    let read = TagEngine::read_with_props(&path).expect("read tags");
+    std::fs::remove_file(&path).ok();
+    assert!(has_gain(&read.file.tags), "got {:?}", read.file.tags);
+    assert!(
+        read.blocks
+            .iter()
+            .any(|block| block.kind == TagBlockKind::Id3v2 && block.read_from),
+        "got {:?}",
+        read.blocks
+    );
+}
+
 /// #618: setting a BPM on an M4A took the tempo atoms out with a swap, which
 /// moved the first value of a multi-value field out of its place.
 #[test]
