@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 A fix release about files that read with less than they hold. An MP3 whose
 only other tag holds ReplayGain values, as a gain tool leaves it, shows the
 artist, title and album its ID3v1 tag states again, and a WAV with MP3 audio
-inside reads and takes tags under either name.
+inside reads and takes tags under either name. The bundled JSON library is
+updated past two published advisories.
 
 ### Changed
 
@@ -38,6 +39,15 @@ inside reads and takes tags under either name.
   the rows the previous build read and kept between launches, so a change in
   how files read shows up as soon as the new build opens the library
   ([#961](https://github.com/tagrex/tagrex/issues/961)).
+
+### Security
+
+- The bundled JSON library is updated to `serde_json` 1.0.157, which fixes a
+  stack overflow on deeply nested input (RUSTSEC-2026-0650) and a `RawValue`
+  read from a map that skipped validation (RUSTSEC-2026-0649). The app parses
+  JSON from the online sources, the update manifest and the assistant
+  connector, so the first one was reachable
+  ([#962](https://github.com/tagrex/tagrex/issues/962)).
 
 ## [1.15.1] - 2026-12-07
 
