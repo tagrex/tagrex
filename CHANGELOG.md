@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   gain values stay in view, and where both blocks state a field the block
   first in the read priority still wins
   ([#960](https://github.com/tagrex/tagrex/issues/960)).
+- A new build of the same version reads the library again instead of showing
+  the rows the previous build read and kept between launches, so a change in
+  how files read shows up as soon as the new build opens the library
+  ([#961](https://github.com/tagrex/tagrex/issues/961)).
 
 ## [1.15.1] - 2026-12-07
 

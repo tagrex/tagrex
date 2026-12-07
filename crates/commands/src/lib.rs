@@ -2676,14 +2676,39 @@ enum ListedRead {
 /// What decides how a file reads into its table row (#928): the app version,
 /// whose reading may change from one release to the next, and the read
 /// settings. Rows kept under another signature are not reused.
+///
+/// The build too (#961): a rebuild that changes how files read keeps the
+/// version, so it showed the rows the build before it had read.
 fn read_signature(settings: &SettingsDto) -> String {
     format!(
-        "{}|{}|{}|{}",
+        "{}|{}|{}|{}|{}",
         env!("CARGO_PKG_VERSION"),
+        build_identity(),
         settings.read_priority.join(","),
         settings.multi_value_separator,
         settings.legacy_code_page
     )
+}
+
+/// The running executable's size and modification time (#961), taken once per
+/// process: a rebuild, an update or another installed copy changes it. Empty
+/// when the executable cannot be found, which leaves the version to decide.
+fn build_identity() -> &'static str {
+    static IDENTITY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    IDENTITY.get_or_init(|| {
+        let Some(meta) = std::env::current_exe()
+            .ok()
+            .and_then(|exe| std::fs::metadata(exe).ok())
+        else {
+            return String::new();
+        };
+        let modified = meta
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |since| since.as_nanos());
+        format!("{}@{modified}", meta.len())
+    })
 }
 
 /// A table row from one probe of `path`: tags, playing time (#172) and tag
@@ -13844,6 +13869,21 @@ mod tests {
         *app.read_signature.borrow_mut() = "other settings".to_string();
         app.list_tracks();
         assert_eq!(app.read_cache.borrow().len(), 0);
+    }
+
+    /// #961: the signature names the build, so a rebuild with the same version
+    /// does not show the rows the build before it read. Steady within a run.
+    #[test]
+    fn the_read_signature_names_the_build() {
+        let exe = std::fs::metadata(std::env::current_exe().unwrap()).unwrap();
+        let identity = build_identity();
+        assert!(
+            identity.starts_with(&format!("{}@", exe.len())),
+            "got {identity}"
+        );
+        let settings = SettingsDto::default();
+        assert!(read_signature(&settings).contains(identity));
+        assert_eq!(read_signature(&settings), read_signature(&settings));
     }
 
     #[test]
