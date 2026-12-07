@@ -13,6 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   top, the Tagger, the rename diff and the social preview image
   ([#959](https://github.com/tagrex/tagrex/issues/959)).
 
+### Fixed
+
+- A WAV holding MP3 audio without the `fact` chunk such files are meant to
+  carry reads and takes tags. Named `.mp3` it was read as an MP3 with none of
+  its tags and refused every write; named `.wav` it did not read at all. It
+  now reads as the WAV it is, its tags go into an `ID3 ` chunk, and its audio
+  is left as it was
+  ([#953](https://github.com/tagrex/tagrex/issues/953)).
+
 ## [1.15.1] - 2026-12-07
 
 A fix release. On macOS the window buttons stay where they belong after the
