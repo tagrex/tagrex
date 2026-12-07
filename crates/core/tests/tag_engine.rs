@@ -6250,6 +6250,60 @@ fn a_misnamed_ogg_file_is_written_under_the_ogg_guard() {
     }
 }
 
+/// #953: a WAV holding MP3 audio (format tag 0x55) with no `fact` chunk, which
+/// the tag library refuses as a WAV. Named `.mp3` it was read as an MP3 with
+/// none of its tags and took no write; named `.wav` it did not read at all.
+/// Under either name it now reads as the WAV it is, takes a write into an
+/// `ID3 ` chunk, and keeps its audio byte for byte.
+#[test]
+fn a_wav_holding_mp3_audio_reads_and_takes_a_write_under_either_name() {
+    let audio = minimal_mp3();
+    let mut fmt = Vec::new();
+    fmt.extend_from_slice(&0x55u16.to_le_bytes()); // MPEG Layer 3
+    fmt.extend_from_slice(&2u16.to_le_bytes()); // channels
+    fmt.extend_from_slice(&44_100u32.to_le_bytes()); // sample rate
+    fmt.extend_from_slice(&40_000u32.to_le_bytes()); // average bytes per second
+    fmt.extend_from_slice(&1u16.to_le_bytes()); // block align
+    fmt.extend_from_slice(&0u16.to_le_bytes()); // bits per sample
+    fmt.extend_from_slice(&12u16.to_le_bytes()); // extra bytes
+    fmt.extend_from_slice(&[1, 0, 2, 0, 0, 0, 0x40, 0x01, 1, 0, 0x71, 0x05]);
+    let mut body = b"WAVE".to_vec();
+    body.extend_from_slice(b"fmt ");
+    body.extend_from_slice(&(fmt.len() as u32).to_le_bytes());
+    body.extend_from_slice(&fmt);
+    body.extend_from_slice(b"data");
+    body.extend_from_slice(&(audio.len() as u32).to_le_bytes());
+    body.extend_from_slice(&audio);
+    let mut bytes = b"RIFF".to_vec();
+    bytes.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&body);
+
+    for ext in ["mp3", "wav"] {
+        let path = std::env::temp_dir().join(format!(
+            "tagrex-tag-engine-mp3-in-wav-{}.{ext}",
+            std::process::id()
+        ));
+        std::fs::write(&path, &bytes).unwrap();
+        let mut file = TagEngine::read(&path).expect("the file reads");
+        assert_eq!(file.format, AudioFormat::Wav, "as .{ext}");
+        file.tags.insert(TagField::Artist, "New Artist".to_string());
+        let written = TagEngine::write(&file);
+        let after = std::fs::read(&path).unwrap();
+        let reread = TagEngine::read(&path);
+        std::fs::remove_file(&path).ok();
+        written.unwrap_or_else(|err| panic!("the write as .{ext} failed: {err}"));
+        let reread = reread.expect("the file still reads");
+        assert_eq!(
+            reread.tags.get(&TagField::Artist).map(String::as_str),
+            Some("New Artist"),
+            "as .{ext}"
+        );
+        assert_eq!(&after[..4], b"RIFF");
+        // Everything up to the end of the audio is as it was, but the size.
+        assert_eq!(after[8..bytes.len()], bytes[8..], "as .{ext}");
+    }
+}
+
 /// #957: a file from the fuzzer named `.aiff` that reads as an MP3 found past
 /// junk at its start. The write put an ID3v2 tag in front, reported success,
 /// and the file no longer read. A write never leaves a readable file

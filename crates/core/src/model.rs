@@ -1697,6 +1697,9 @@ fn container_of(path: &Path) -> Result<Option<FileType>, TagIoError> {
 ///
 /// So is a file ending in an APE tag the backend would take for an ID3v1 tag
 /// (#710), as a copy with that tag padded: it then finds the real one.
+///
+/// And a WAV whose audio is not PCM and that has no `fact` chunk (#953), as a
+/// copy with one: see [`wav_fact_chunk_to_add`].
 fn buffered(path: &Path) -> Result<TagSource, TagIoError> {
     use std::io::{Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path)?;
@@ -1709,8 +1712,10 @@ fn buffered(path: &Path) -> Result<TagSource, TagIoError> {
         None
     };
     let misread = tail_is_ape_tag_misread_as_id3v1(&mut file)?;
+    let len = file.metadata()?.len();
+    let no_fact = read && !leading && wav_fact_chunk_to_add(&mut file, len)?.is_some();
     file.seek(SeekFrom::Start(0))?;
-    if leading || chunk.is_some() || misread {
+    if leading || chunk.is_some() || misread || no_fact {
         let mut raw = Vec::new();
         file.read_to_end(&mut raw)?;
         let fixed = match chunk {
@@ -1719,6 +1724,11 @@ fn buffered(path: &Path) -> Result<TagSource, TagIoError> {
             None => None,
         };
         let fixed = fixed.unwrap_or(raw);
+        let fixed = if no_fact {
+            with_wav_fact_chunk(fixed)?
+        } else {
+            fixed
+        };
         return Ok(TagSource::memory(if misread {
             with_ape_tag_padded(fixed)
         } else {
@@ -1726,6 +1736,94 @@ fn buffered(path: &Path) -> Result<TagSource, TagIoError> {
         }));
     }
     TagSource::file(file)
+}
+
+/// Where a WAV needs a `fact` chunk the tag library insists on, and that chunk
+/// (#953): `None` for any other file.
+///
+/// The library refuses a WAV whose audio is not PCM and that has no `fact`
+/// chunk, which the format asks for but some writers leave out: a WAV holding
+/// MP3 audio was read by its `.mp3` name instead, with none of its tags, and
+/// took no write, while under a `.wav` name it did not read at all. The chunk
+/// states the audio's length in samples; the file does not, so it is reckoned
+/// from the audio's size and its average byte rate, which is what the library
+/// would have done for the duration without one. It goes right after the
+/// `fmt ` chunk. Walked by seeking, so the audio is never read.
+fn wav_fact_chunk_to_add<R: std::io::Read + std::io::Seek>(
+    source: &mut R,
+    len: u64,
+) -> Result<Option<(u64, [u8; 12])>, TagIoError> {
+    use std::io::SeekFrom;
+    const PCM: u16 = 1;
+    const IEEE_FLOAT: u16 = 3;
+    const EXTENSIBLE: u16 = 0xFFFE;
+    let mut head = [0u8; 12];
+    source.seek(SeekFrom::Start(0))?;
+    if source.read_exact(&mut head).is_err() || &head[0..4] != b"RIFF" || &head[8..12] != b"WAVE" {
+        return Ok(None);
+    }
+    // After the `fmt ` chunk: (where it ends, format, sample rate, byte rate).
+    let mut fmt: Option<(u64, u16, u32, u32)> = None;
+    let mut audio_len = None;
+    let mut pos = 12u64;
+    while pos + 8 <= len {
+        let mut chunk = [0u8; 24];
+        source.seek(SeekFrom::Start(pos))?;
+        let got = source.read(&mut chunk)?;
+        if got < 8 {
+            break;
+        }
+        let size = u64::from(u32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]));
+        let end = pos + 8 + size + (size & 1);
+        match &chunk[..4] {
+            b"fact" => return Ok(None),
+            b"fmt " if size >= 16 && got >= 24 => {
+                let format = u16::from_le_bytes([chunk[8], chunk[9]]);
+                let rate = u32::from_le_bytes([chunk[12], chunk[13], chunk[14], chunk[15]]);
+                let bytes = u32::from_le_bytes([chunk[16], chunk[17], chunk[18], chunk[19]]);
+                fmt = Some((end, format, rate, bytes));
+            }
+            b"data" => audio_len = Some(size.min(len.saturating_sub(pos + 8))),
+            _ => {}
+        }
+        pos = end;
+    }
+    let (Some((at, format, rate, bytes)), Some(audio_len)) = (fmt, audio_len) else {
+        return Ok(None);
+    };
+    if matches!(format, PCM | IEEE_FLOAT | EXTENSIBLE) || rate == 0 || bytes == 0 || audio_len == 0
+    {
+        return Ok(None);
+    }
+    let samples = (u128::from(audio_len) * u128::from(rate) / u128::from(bytes))
+        .clamp(1, u128::from(u32::MAX)) as u32;
+    let mut fact = [0u8; 12];
+    fact[..4].copy_from_slice(b"fact");
+    fact[4..8].copy_from_slice(&4u32.to_le_bytes());
+    fact[8..].copy_from_slice(&samples.to_le_bytes());
+    Ok(Some((at, fact)))
+}
+
+/// `raw`, a WAV [`wav_fact_chunk_to_add`] finds wanting, with that chunk in
+/// and the container's size kept in step (#953).
+fn with_wav_fact_chunk(raw: Vec<u8>) -> Result<Vec<u8>, TagIoError> {
+    let len = raw.len() as u64;
+    let Some((at, fact)) = wav_fact_chunk_to_add(&mut Cursor::new(&raw), len)? else {
+        return Ok(raw);
+    };
+    let Ok(at) = usize::try_from(at) else {
+        return Ok(raw);
+    };
+    if at > raw.len() {
+        return Ok(raw);
+    }
+    let mut out = Vec::with_capacity(raw.len() + fact.len());
+    out.extend_from_slice(&raw[..at]);
+    out.extend_from_slice(&fact);
+    out.extend_from_slice(&raw[at..]);
+    let size = u32::from_le_bytes([out[4], out[5], out[6], out[7]]).saturating_add(12);
+    out[4..8].copy_from_slice(&size.to_le_bytes());
+    Ok(out)
 }
 
 /// Where an AIFF's or a WAV's `ID3 ` chunk payload sits, as offset and length,
