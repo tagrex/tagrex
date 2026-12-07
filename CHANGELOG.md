@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.15.2] - 2026-12-07
+
+A fix release about files that read with less than they hold. An MP3 whose
+only other tag holds ReplayGain values, as a gain tool leaves it, shows the
+artist, title and album its ID3v1 tag states again, and a WAV with MP3 audio
+inside reads and takes tags under either name.
+
 ### Changed
 
 - The website shows the screenshots reshot in 1.15: the three windows at the
