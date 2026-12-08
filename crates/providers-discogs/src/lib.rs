@@ -380,40 +380,21 @@ fn parse_release(body: &str) -> Result<Release, ProviderError> {
                         .map(str::to_string);
                     continue;
                 }
+                // An index track (#967): the title of a work, with the playable
+                // parts inside it.
+                if entry.get("type_").and_then(Value::as_str) == Some("index") {
+                    push_index_tracks(entry, &current_section, &cleaner, &mut tracks);
+                    continue;
+                }
                 if !is_track(entry) {
                     continue;
                 }
-                let position = entry
-                    .get("position")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                tracks.push(ReleaseTrack {
-                    // A multi-disc Discogs release carries the disc in the
-                    // position itself (`1-05`), which is the only place it says
-                    // so — the tracklist is flat (#146).
-                    disc: disc_from_position(&position),
-                    position,
-                    artist: join_artists(entry.get("artists"), &cleaner),
-                    title: entry
-                        .get("title")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_string(),
-                    duration_secs: entry
-                        .get("duration")
-                        .and_then(Value::as_str)
-                        .and_then(parse_duration),
-                    // Discogs tracklists don't carry ISRCs, and a database
-                    // of physical releases states neither tempo nor key.
-                    isrc: None,
-                    bpm: None,
-                    key: None,
-                    section: current_section.clone(),
-                    composers: Vec::new(),
-                    lyricists: Vec::new(),
-                    remixers: Vec::new(),
-                });
+                tracks.push(release_track(
+                    entry,
+                    position_of(entry),
+                    join_artists(entry.get("artists"), &cleaner),
+                    current_section.clone(),
+                ));
             }
             tracks
         })
@@ -445,6 +426,113 @@ fn parse_release(body: &str) -> Result<Release, ProviderError> {
         cover_image_url: primary_image_url(root.get("images")),
         images: parse_images(root.get("images")),
     })
+}
+
+/// One tracklist entry as a release track, at `position`, credited to
+/// `artist`, in `section`.
+fn release_track(
+    entry: &Value,
+    position: String,
+    artist: Option<String>,
+    section: Option<String>,
+) -> ReleaseTrack {
+    ReleaseTrack {
+        // A multi-disc Discogs release carries the disc in the position itself
+        // (`1-05`), which is the only place it says so — the tracklist is flat
+        // (#146).
+        disc: disc_from_position(&position),
+        position,
+        artist,
+        title: entry
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        duration_secs: entry
+            .get("duration")
+            .and_then(Value::as_str)
+            .and_then(parse_duration),
+        // Discogs tracklists don't carry ISRCs, and a database of physical
+        // releases states neither tempo nor key.
+        isrc: None,
+        bpm: None,
+        key: None,
+        section,
+        composers: Vec::new(),
+        lyricists: Vec::new(),
+        remixers: Vec::new(),
+    }
+}
+
+/// An entry's position as Discogs spells it, empty when it states none.
+fn position_of(entry: &Value) -> String {
+    entry
+        .get("position")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// The tracks an index entry stands for (#967). Discogs lists the movements of
+/// a work, or the parts of a suite, as `sub_tracks` of an entry titled after
+/// the work, and those entries were skipped together with the index.
+///
+/// Sub-tracks that carry a sub-index after their track number (`A1a`, `2.b`)
+/// are the parts of one physical track, which is the track at the parent
+/// position with the index's own title, length and artists. Sub-tracks with
+/// positions of their own are separate tracks, grouped under the work's title
+/// the way a heading groups the tracks after it (#328), and a sub-track that
+/// names no artist is the index's.
+fn push_index_tracks(
+    index: &Value,
+    section: &Option<String>,
+    cleaner: &TransformChain,
+    tracks: &mut Vec<ReleaseTrack>,
+) {
+    let parts: Vec<&Value> = index
+        .get("sub_tracks")
+        .and_then(Value::as_array)
+        .map(|parts| parts.iter().filter(|part| is_track(part)).collect())
+        .unwrap_or_default();
+    let Some(first) = parts.first() else {
+        return;
+    };
+    let index_artist = join_artists(index.get("artists"), cleaner);
+    if let Some(parent) = sub_track_parent(&position_of(first)) {
+        tracks.push(release_track(
+            index,
+            parent.to_string(),
+            index_artist,
+            section.clone(),
+        ));
+        return;
+    }
+    let work = index
+        .get("title")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+        .map(str::to_string)
+        .or_else(|| section.clone());
+    for part in parts {
+        let artist = join_artists(part.get("artists"), cleaner).or_else(|| index_artist.clone());
+        tracks.push(release_track(part, position_of(part), artist, work.clone()));
+    }
+}
+
+/// The physical track a sub-indexed position is part of (#967): `A1` for
+/// `A1a` or `A1.a`, `2` for `2b` or `2.b`. `None` for a position that is a
+/// track of its own (`3`, `B2`, `1-05`).
+fn sub_track_parent(position: &str) -> Option<&str> {
+    let position = position.trim();
+    if let Some((parent, sub)) = position.rsplit_once('.') {
+        let parent_ok = parent.chars().last().is_some_and(char::is_alphanumeric);
+        let sub_ok = !sub.is_empty() && sub.chars().all(char::is_alphanumeric);
+        return (parent_ok && sub_ok).then_some(parent);
+    }
+    let parent = position.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let follows_a_number = parent.ends_with(|c: char| c.is_ascii_digit());
+    (parent.len() < position.len() && follows_a_number).then_some(parent)
 }
 
 /// The release format descriptor from a Discogs release `formats` array (#106).
@@ -985,6 +1073,105 @@ mod tests {
                 Some("Disc Two \u{2014} SZCD 002"),
             ]
         );
+    }
+
+    /// #967: an index track's sub-tracks were skipped with it. Separate
+    /// movements become tracks grouped under the work; sub-indexed parts become
+    /// the one physical track they make up.
+    #[test]
+    fn index_tracks_become_the_tracks_they_stand_for() {
+        let body = r#"{
+            "id": 967,
+            "title": "Works",
+            "artists": [{"name": "Orchestra"}],
+            "tracklist": [
+                {"type_": "heading", "position": "", "title": "Side A"},
+                {"type_": "track", "position": "A1", "title": "Overture", "duration": "4:00"},
+                {"type_": "index", "position": "", "title": "Suite No. 1",
+                 "artists": [{"name": "Composer (2)", "anv": "J. Composer", "join": ""}],
+                 "sub_tracks": [
+                    {"type_": "track", "position": "A2", "title": "I. Allegro", "duration": "5:10"},
+                    {"type_": "track", "position": "A3", "title": "II. Adagio", "duration": "7:20",
+                     "artists": [{"name": "Soloist"}]}
+                 ]},
+                {"type_": "track", "position": "A4", "title": "Interlude"},
+                {"type_": "heading", "position": "", "title": "Side B"},
+                {"type_": "index", "position": "B1", "title": "Medley", "duration": "9:30",
+                 "sub_tracks": [
+                    {"type_": "track", "position": "B1a", "title": "Part One"},
+                    {"type_": "track", "position": "B1b", "title": "Part Two"}
+                 ]},
+                {"type_": "index", "position": "", "title": "Dotted",
+                 "sub_tracks": [
+                    {"type_": "track", "position": "B2.a", "title": "One"},
+                    {"type_": "track", "position": "B2.b", "title": "Two"}
+                 ]},
+                {"type_": "index", "position": "", "title": "Empty", "sub_tracks": []}
+            ]
+        }"#;
+        let release = parse_release(body).unwrap();
+
+        type Row<'a> = (
+            &'a str,
+            &'a str,
+            Option<&'a str>,
+            Option<&'a str>,
+            Option<u64>,
+        );
+        let rows: Vec<Row> = release
+            .tracks
+            .iter()
+            .map(|t| {
+                (
+                    t.position.as_str(),
+                    t.title.as_str(),
+                    t.artist.as_deref(),
+                    t.section.as_deref(),
+                    t.duration_secs,
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                ("A1", "Overture", None, Some("Side A"), Some(240)),
+                (
+                    "A2",
+                    "I. Allegro",
+                    Some("J. Composer"),
+                    Some("Suite No. 1"),
+                    Some(310)
+                ),
+                (
+                    "A3",
+                    "II. Adagio",
+                    Some("Soloist"),
+                    Some("Suite No. 1"),
+                    Some(440)
+                ),
+                ("A4", "Interlude", None, Some("Side A"), None),
+                ("B1", "Medley", None, Some("Side B"), Some(570)),
+                ("B2", "Dotted", None, Some("Side B"), None),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_sub_index_names_the_track_it_is_part_of() {
+        for (position, parent) in [
+            ("A1a", Some("A1")),
+            ("A1.a", Some("A1")),
+            ("2b", Some("2")),
+            ("2.b", Some("2")),
+            ("1-05a", Some("1-05")),
+            ("3", None),
+            ("B2", None),
+            ("1-05", None),
+            ("B", None),
+            ("", None),
+        ] {
+            assert_eq!(sub_track_parent(position), parent, "{position:?}");
+        }
     }
 
     /// The release that raised #146 turned out NOT to be multi-disc: one CD,

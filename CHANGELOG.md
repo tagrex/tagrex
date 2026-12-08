@@ -30,6 +30,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A Discogs release that lists the movements of a work or the parts of a
+  suite as sub-tracks of an index track no longer drops them from the
+  tracklist. Movements with positions of their own become tracks grouped
+  under the work's title, and parts of one physical track (`A1a`, `A1b`)
+  become that one track
+  ([#967](https://github.com/tagrex/tagrex/issues/967)).
 - Beatport search results load their covers at the size they are drawn at,
   150 px for the card and 500 px for a tile, instead of the 1400 px cover an
   import embeds: one page of results downloads about a twentieth of what it
