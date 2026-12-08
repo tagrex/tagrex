@@ -16,6 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   import writes" setting in Settings, ticked by default, and an assistant's
   import proposal carries them too
   ([#966](https://github.com/tagrex/tagrex/issues/966)).
+- Discogs releases fill those credits from their release and track credits:
+  Composed By, Written-By, Music By and Songwriter as the composer, Lyrics By
+  and Words By as the lyricist, Remix as the remixer. A release credit lands
+  on the tracks it names (a position, a list, a range such as `A1 to A3`, or
+  a whole side), under the name the release credits, without the numeric
+  disambiguation suffix
+  ([#968](https://github.com/tagrex/tagrex/issues/968)).
+- Beatport releases fill the remixer of each track from the remixers the
+  store lists; the title stays as it was
+  ([#969](https://github.com/tagrex/tagrex/issues/969)).
 
 ### Changed
 

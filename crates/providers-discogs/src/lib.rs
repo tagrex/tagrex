@@ -360,7 +360,7 @@ fn parse_release(body: &str) -> Result<Release, ProviderError> {
     let genres = string_array(root.get("genres"));
     let styles = string_array(root.get("styles"));
 
-    let tracks = root
+    let mut tracks = root
         .get("tracklist")
         .and_then(Value::as_array)
         .map(|entries| {
@@ -394,11 +394,28 @@ fn parse_release(body: &str) -> Result<Release, ProviderError> {
                     position_of(entry),
                     join_artists(entry.get("artists"), &cleaner),
                     current_section.clone(),
+                    track_credits(&[entry], &cleaner),
                 ));
             }
             tracks
         })
         .unwrap_or_default();
+    // The release's own credits (#968), each on the tracks its `tracks` field
+    // names, after the ones the track states itself.
+    let positions: Vec<String> = tracks.iter().map(|track| track.position.clone()).collect();
+    for track in &mut tracks {
+        let mut credits = Credits {
+            composers: std::mem::take(&mut track.composers),
+            lyricists: std::mem::take(&mut track.lyricists),
+            remixers: std::mem::take(&mut track.remixers),
+        };
+        credits.add_from(root.get("extraartists"), &cleaner, |named| {
+            credit_covers(named, &track.position, &positions)
+        });
+        track.composers = credits.composers;
+        track.lyricists = credits.lyricists;
+        track.remixers = credits.remixers;
+    }
 
     Ok(Release {
         id,
@@ -429,12 +446,13 @@ fn parse_release(body: &str) -> Result<Release, ProviderError> {
 }
 
 /// One tracklist entry as a release track, at `position`, credited to
-/// `artist`, in `section`.
+/// `artist`, in `section`, with the `credits` its entries state.
 fn release_track(
     entry: &Value,
     position: String,
     artist: Option<String>,
     section: Option<String>,
+    credits: Credits,
 ) -> ReleaseTrack {
     ReleaseTrack {
         // A multi-disc Discogs release carries the disc in the position itself
@@ -458,9 +476,9 @@ fn release_track(
         bpm: None,
         key: None,
         section,
-        composers: Vec::new(),
-        lyricists: Vec::new(),
-        remixers: Vec::new(),
+        composers: credits.composers,
+        lyricists: credits.lyricists,
+        remixers: credits.remixers,
     }
 }
 
@@ -499,11 +517,15 @@ fn push_index_tracks(
     };
     let index_artist = join_artists(index.get("artists"), cleaner);
     if let Some(parent) = sub_track_parent(&position_of(first)) {
+        // The credits of the work and of every part are the physical track's.
+        let mut entries = vec![index];
+        entries.extend(parts.iter().copied());
         tracks.push(release_track(
             index,
             parent.to_string(),
             index_artist,
             section.clone(),
+            track_credits(&entries, cleaner),
         ));
         return;
     }
@@ -516,7 +538,14 @@ fn push_index_tracks(
         .or_else(|| section.clone());
     for part in parts {
         let artist = join_artists(part.get("artists"), cleaner).or_else(|| index_artist.clone());
-        tracks.push(release_track(part, position_of(part), artist, work.clone()));
+        let credits = track_credits(&[index, part], cleaner);
+        tracks.push(release_track(
+            part,
+            position_of(part),
+            artist,
+            work.clone(),
+            credits,
+        ));
     }
 }
 
@@ -533,6 +562,163 @@ fn sub_track_parent(position: &str) -> Option<&str> {
     let parent = position.trim_end_matches(|c: char| c.is_ascii_alphabetic());
     let follows_a_number = parent.ends_with(|c: char| c.is_ascii_digit());
     (parent.len() < position.len() && follows_a_number).then_some(parent)
+}
+
+/// The kinds of credit an import writes (#968).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CreditKind {
+    Composer,
+    Lyricist,
+    Remixer,
+}
+
+/// The credits of one release track, each name listed once per kind.
+#[derive(Debug, Default)]
+struct Credits {
+    composers: Vec<String>,
+    lyricists: Vec<String>,
+    remixers: Vec<String>,
+}
+
+impl Credits {
+    fn add(&mut self, kind: CreditKind, name: &str) {
+        let list = match kind {
+            CreditKind::Composer => &mut self.composers,
+            CreditKind::Lyricist => &mut self.lyricists,
+            CreditKind::Remixer => &mut self.remixers,
+        };
+        if !list.iter().any(|known| known.eq_ignore_ascii_case(name)) {
+            list.push(name.to_string());
+        }
+    }
+
+    /// Add the credits of a Discogs `extraartists` array, those whose
+    /// `tracks` field `applies` accepts.
+    fn add_from(
+        &mut self,
+        extraartists: Option<&Value>,
+        cleaner: &TransformChain,
+        applies: impl Fn(&str) -> bool,
+    ) {
+        for credit in extraartists.and_then(Value::as_array).into_iter().flatten() {
+            let kinds = credit_kinds(credit.get("role").and_then(Value::as_str).unwrap_or(""));
+            if kinds.is_empty() {
+                continue;
+            }
+            if !applies(credit.get("tracks").and_then(Value::as_str).unwrap_or("")) {
+                continue;
+            }
+            let Some(name) = credit_name(credit, cleaner) else {
+                continue;
+            };
+            for kind in kinds {
+                self.add(kind, &name);
+            }
+        }
+    }
+}
+
+/// The credits the tracklist entries of one track state themselves: the
+/// track's own, and for a part of a work the work's too. A credit there is
+/// the track's whatever its `tracks` field says.
+fn track_credits(entries: &[&Value], cleaner: &TransformChain) -> Credits {
+    let mut credits = Credits::default();
+    for entry in entries {
+        credits.add_from(entry.get("extraartists"), cleaner, |_| true);
+    }
+    credits
+}
+
+/// The kinds a Discogs role names (#968). A role can list several roles
+/// separated by commas, each with a bracketed detail (`Remix [Additional]`,
+/// `Written-By [Uncredited]`), which says nothing about the kind.
+fn credit_kinds(role: &str) -> Vec<CreditKind> {
+    let mut bare = String::with_capacity(role.len());
+    let mut depth = 0usize;
+    for c in role.chars() {
+        match c {
+            '[' => depth += 1,
+            ']' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => bare.push(c),
+            _ => {}
+        }
+    }
+    let mut kinds = Vec::new();
+    for part in bare.split(',') {
+        let kind = match part.trim().to_ascii_lowercase().as_str() {
+            "composed by" | "written-by" | "written by" | "music by" | "songwriter" => {
+                CreditKind::Composer
+            }
+            "lyrics by" | "words by" => CreditKind::Lyricist,
+            "remix" => CreditKind::Remixer,
+            _ => continue,
+        };
+        if !kinds.contains(&kind) {
+            kinds.push(kind);
+        }
+    }
+    kinds
+}
+
+/// The name a credit goes under: as credited on this release (`anv`) when it
+/// says, else the artist's name, without the numeric disambiguation suffix.
+fn credit_name(credit: &Value, cleaner: &TransformChain) -> Option<String> {
+    let anv = credit
+        .get("anv")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let name = credit
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let name = cleaner.apply(if anv.is_empty() { name } else { anv });
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// Whether a release-level credit whose `tracks` field reads `named` covers
+/// the track at `position` (#968). Empty is the whole release; otherwise a
+/// comma-separated list of positions (`A1`), ranges (`A1 to A3`, in tracklist
+/// order) and bare sides (`B`, every track on it). A part of a track (`A1a`)
+/// names the track it is part of.
+fn credit_covers(named: &str, position: &str, positions: &[String]) -> bool {
+    let named = named.trim();
+    if named.is_empty() {
+        return true;
+    }
+    let whole = |part: &str| -> String {
+        let part = part.trim();
+        sub_track_parent(part).unwrap_or(part).to_ascii_uppercase()
+    };
+    let here = whole(position);
+    let index_of = |part: &str| {
+        let part = whole(part);
+        positions.iter().position(|known| whole(known) == part)
+    };
+    named.split(',').any(|part| {
+        let lowered = part.to_ascii_lowercase();
+        if let Some(at) = lowered.find(" to ") {
+            let (from, to) = (&part[..at], &part[at + 4..]);
+            return match (index_of(from), index_of(to), index_of(position)) {
+                (Some(from), Some(to), Some(here)) => (from.min(to)..=from.max(to)).contains(&here),
+                _ => false,
+            };
+        }
+        let part = whole(part);
+        if part.is_empty() {
+            return false;
+        }
+        if part == here {
+            return true;
+        }
+        // A bare side: every track whose position is that side and a number.
+        part.chars().all(|c| c.is_ascii_alphabetic())
+            && here
+                .strip_prefix(part.as_str())
+                .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+    })
 }
 
 /// The release format descriptor from a Discogs release `formats` array (#106).
@@ -1172,6 +1358,152 @@ mod tests {
         ] {
             assert_eq!(sub_track_parent(position), parent, "{position:?}");
         }
+    }
+
+    /// #968: credits from the release and from each track, shaped the way the
+    /// release endpoint returns them, land on the tracks they name.
+    #[test]
+    fn credits_land_on_the_tracks_they_name() {
+        let body = r#"{
+            "id": 968,
+            "title": "Jazz It Up",
+            "artists": [{"name": "Reel 2 Real", "anv": "", "join": "", "role": "", "tracks": "", "id": 1}],
+            "extraartists": [
+                {"name": "Erick Morillo", "anv": "", "join": "", "role": "Written-By, Producer", "tracks": "", "id": 2,
+                 "resource_url": "https://api.discogs.com/artists/2"},
+                {"name": "Mark Quashie (2)", "anv": "The Mad Stuntman", "join": "", "role": "Lyrics By", "tracks": "A1, A2", "id": 3},
+                {"name": "Ralphi Rosario", "anv": "", "join": "", "role": "Mixed By", "tracks": "A1", "id": 4},
+                {"name": "Junior Vasquez (2)", "anv": "", "join": "", "role": "Remix [Additional]", "tracks": "B1 to B2", "id": 5},
+                {"name": "Armand Van Helden", "anv": "", "join": "", "role": "Remix", "tracks": "B", "id": 6},
+                {"name": "Hidden Writer", "anv": "", "join": "", "role": "Written By [Uncredited]", "tracks": "A3a", "id": 7},
+                {"name": "erick morillo", "anv": "", "join": "", "role": "Music By", "tracks": "B3", "id": 2}
+            ],
+            "tracklist": [
+                {"type_": "track", "position": "A1", "title": "Jazz It Up (Original)",
+                 "extraartists": [
+                    {"name": "DJ X (9)", "anv": "", "join": "", "role": "Remix", "tracks": "", "id": 8}
+                 ]},
+                {"type_": "track", "position": "A2", "title": "Jazz It Up (Jazzapella)", "extraartists": []},
+                {"type_": "index", "position": "", "title": "Medley",
+                 "extraartists": [
+                    {"name": "Medley Arranger", "anv": "", "join": "", "role": "Songwriter", "tracks": "", "id": 9}
+                 ],
+                 "sub_tracks": [
+                    {"type_": "track", "position": "A3a", "title": "First Part"},
+                    {"type_": "track", "position": "A3b", "title": "Second Part",
+                     "extraartists": [
+                        {"name": "Poet", "anv": "", "join": "", "role": "Words By", "tracks": "", "id": 10}
+                     ]}
+                 ]},
+                {"type_": "track", "position": "B1", "title": "Mix One"},
+                {"type_": "track", "position": "B2", "title": "Mix Two"},
+                {"type_": "track", "position": "B3", "title": "Mix Three"}
+            ]
+        }"#;
+        let release = parse_release(body).unwrap();
+
+        type Row<'a> = (&'a str, Vec<&'a str>, Vec<&'a str>, Vec<&'a str>);
+        let credits: Vec<Row> = release
+            .tracks
+            .iter()
+            .map(|t| {
+                fn names(list: &[String]) -> Vec<&str> {
+                    list.iter().map(String::as_str).collect()
+                }
+                (
+                    t.position.as_str(),
+                    names(&t.composers),
+                    names(&t.lyricists),
+                    names(&t.remixers),
+                )
+            })
+            .collect();
+        assert_eq!(
+            credits,
+            vec![
+                (
+                    "A1",
+                    vec!["Erick Morillo"],
+                    vec!["The Mad Stuntman"],
+                    vec!["DJ X"]
+                ),
+                (
+                    "A2",
+                    vec!["Erick Morillo"],
+                    vec!["The Mad Stuntman"],
+                    vec![]
+                ),
+                (
+                    "A3",
+                    vec!["Medley Arranger", "Erick Morillo", "Hidden Writer"],
+                    vec!["Poet"],
+                    vec![]
+                ),
+                (
+                    "B1",
+                    vec!["Erick Morillo"],
+                    vec![],
+                    vec!["Junior Vasquez", "Armand Van Helden"]
+                ),
+                (
+                    "B2",
+                    vec!["Erick Morillo"],
+                    vec![],
+                    vec!["Junior Vasquez", "Armand Van Helden"]
+                ),
+                (
+                    "B3",
+                    vec!["Erick Morillo"],
+                    vec![],
+                    vec!["Armand Van Helden"]
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_role_names_its_kinds_whatever_the_detail_and_case() {
+        use CreditKind::*;
+        for (role, kinds) in [
+            ("Remix", vec![Remixer]),
+            ("remix [Additional, Uncredited]", vec![Remixer]),
+            ("Written-By, Producer", vec![Composer]),
+            ("Producer, Written By [Uncredited]", vec![Composer]),
+            ("Composed By, Lyrics By", vec![Composer, Lyricist]),
+            ("Music By, Words By, Songwriter", vec![Composer, Lyricist]),
+            ("Remix, Producer, Remix [Edit]", vec![Remixer]),
+            ("Mixed By", vec![]),
+            ("Remixed By", vec![]),
+            ("", vec![]),
+        ] {
+            assert_eq!(credit_kinds(role), kinds, "{role:?}");
+        }
+    }
+
+    #[test]
+    fn a_credit_names_tracks_by_position_list_range_and_side() {
+        let positions: Vec<String> = ["A1", "A2", "A3", "B1", "B2", "C"]
+            .iter()
+            .map(|p| p.to_string())
+            .collect();
+        let covered = |named: &str| -> Vec<&str> {
+            positions
+                .iter()
+                .filter(|position| credit_covers(named, position, &positions))
+                .map(String::as_str)
+                .collect()
+        };
+        assert_eq!(covered(""), vec!["A1", "A2", "A3", "B1", "B2", "C"]);
+        assert_eq!(covered("A2"), vec!["A2"]);
+        assert_eq!(covered("a1, B2"), vec!["A1", "B2"]);
+        assert_eq!(covered("A2 to B1"), vec!["A2", "A3", "B1"]);
+        assert_eq!(covered("B1 to A2"), vec!["A2", "A3", "B1"]);
+        assert_eq!(covered("A1, A3 to B1"), vec!["A1", "A3", "B1"]);
+        assert_eq!(covered("B"), vec!["B1", "B2"]);
+        assert_eq!(covered("C"), vec!["C"]);
+        assert_eq!(covered("A2b"), vec!["A2"]);
+        assert_eq!(covered("D1"), Vec::<&str>::new());
+        assert_eq!(covered("A1 to D9"), Vec::<&str>::new());
     }
 
     /// The release that raised #146 turned out NOT to be multi-disc: one CD,
