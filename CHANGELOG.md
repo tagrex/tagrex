@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   import embeds: one page of results downloads about a twentieth of what it
   did. The cover an import embeds is still 1400 px
   ([#963](https://github.com/tagrex/tagrex/issues/963)).
+- At some window heights the "Keep scrolling for more results" line under
+  the ONLINE results and the carets on the release cards no longer flicker.
+  The line took its room from the list, so a list that fit only without it
+  showed and hid it again on every frame
+  ([#964](https://github.com/tagrex/tagrex/issues/964)).
 
 ## [1.15.2] - 2026-12-07
 

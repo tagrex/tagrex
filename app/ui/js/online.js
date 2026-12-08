@@ -105,6 +105,20 @@ function listOverflows() {
   return !!scroller && scroller.scrollHeight > scroller.clientHeight + 1;
 }
 
+// Whether the list would scroll with the footer gone (#964). The footer takes
+// its height from the list, so judged with the footer shown, a list that fits
+// only without it flipped the "keep scrolling" hint on and off without end.
+function listOverflowsWithoutFooter() {
+  const scroller = onlineScroller();
+  if (!scroller) return false;
+  const footer = el("release-more");
+  let room = scroller.clientHeight;
+  if (footer && !footer.hidden) {
+    room += footer.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom;
+  }
+  return scroller.scrollHeight > room + 1;
+}
+
 // The next page, when the user has scrolled close to the end of a list that
 // scrolls (#812). Waits for the card lookups of the last page, as the button did.
 function maybeLoadMoreOnScroll() {
@@ -222,7 +236,7 @@ function updateLoadMoreUi() {
   // (#814). A list that fits says so with a hint (#815); the button is for
   // where scrolling deliberately does not load, after Stop or a failed page.
   const button = !busy && searchHasMore && autoMorePaused;
-  const scrollHint = !busy && searchHasMore && !autoMorePaused && !listOverflows();
+  const scrollHint = !busy && searchHasMore && !autoMorePaused && !listOverflowsWithoutFooter();
   const loadingMore = loadingResults && searchPage > 0;
   el("load-more").hidden = !button;
   el("scroll-for-more").hidden = !scrollHint;
