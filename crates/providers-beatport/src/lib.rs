@@ -163,16 +163,20 @@ impl MetadataProvider for BeatportProvider {
     /// here is digital, so filtering by Vinyl or CD could only ever return
     /// nothing.
     fn search(&self, query: &SearchQuery) -> Result<Vec<ReleaseCandidate>, ProviderError> {
-        // A release page link in the box is that release (#970).
-        if let Some(id) = query.album.as_deref().and_then(release_id_in) {
-            if query.page > 1 {
+        // A release id or page link in the box is that release (#970, #971).
+        // A number that is no release id is searched for as text, and pages
+        // like any search; only a link has nothing beyond its one result.
+        if let Some((id, link)) = query.album.as_deref().and_then(release_id_in) {
+            if query.page <= 1 {
+                match self.fetch_release(&ReleaseId(id)) {
+                    Ok(release) => return Ok(vec![ReleaseCandidate::from_release(&release)]),
+                    Err(ProviderError::NotFound) if !link => {}
+                    Err(ProviderError::NotFound) => return Ok(Vec::new()),
+                    Err(other) => return Err(other),
+                }
+            } else if link {
                 return Ok(Vec::new());
             }
-            return match self.fetch_release(&ReleaseId(id)) {
-                Ok(release) => Ok(vec![ReleaseCandidate::from_release(&release)]),
-                Err(ProviderError::NotFound) => Ok(Vec::new()),
-                Err(other) => Err(other),
-            };
         }
         let joined = [
             query.artist.as_deref(),
@@ -214,11 +218,14 @@ impl MetadataProvider for BeatportProvider {
     }
 }
 
-/// The release id a store page link names (#970):
-/// `beatport.com/release/<slug>/<id>`, with or without a language prefix and a
-/// trailing slash. A bare number is not taken, since it reads as a search.
-fn release_id_in(text: &str) -> Option<String> {
+/// The release id a search box text names, and whether it came from a page
+/// link: a bare number (#971), or a `beatport.com/release/<slug>/<id>` link
+/// (#970), with or without a language prefix and a trailing slash.
+fn release_id_in(text: &str) -> Option<(String, bool)> {
     let text = text.trim();
+    if !text.is_empty() && text.chars().all(|c| c.is_ascii_digit()) {
+        return Some((text.to_string(), false));
+    }
     let lower = text.to_ascii_lowercase();
     if !lower.contains("beatport.com/") {
         return None;
@@ -232,7 +239,7 @@ fn release_id_in(text: &str) -> Option<String> {
         .filter(|part| !part.is_empty());
     let _slug = parts.next()?;
     let id = parts.next()?;
-    (id.chars().all(|c| c.is_ascii_digit())).then(|| id.to_string())
+    (id.chars().all(|c| c.is_ascii_digit())).then(|| (id.to_string(), true))
 }
 
 /// Clean a query before it goes into the store's single free-text box (#168).
@@ -648,17 +655,20 @@ mod tests {
     /// #970: a store page link in the search box is that release.
     #[test]
     fn a_release_link_in_the_box_names_the_release() {
+        let link = |id: &str| Some((id.to_string(), true));
         assert_eq!(
-            release_id_in("https://www.beatport.com/release/ride-my-tempo/123456"),
-            Some("123456".into())
+            release_id_in(
+                "https://www.beatport.com/release/ride-my-tempo/7673396?srsltid=AY6E961G"
+            ),
+            link("7673396")
         );
         assert_eq!(
             release_id_in("https://www.beatport.com/de/release/ride-my-tempo/123456/?ref=x"),
-            Some("123456".into())
+            link("123456")
         );
         assert_eq!(
             release_id_in("beatport.com/release/test-ep/4321"),
-            Some("4321".into())
+            link("4321")
         );
         assert_eq!(
             release_id_in("https://www.beatport.com/track/ride/987"),
@@ -668,7 +678,12 @@ mod tests {
             release_id_in("https://www.beatport.com/release/no-id"),
             None
         );
-        assert_eq!(release_id_in("123456"), None);
+        // A bare id from such a link (#971); the link's tracking token is not one.
+        assert_eq!(release_id_in(" 7673396 "), Some(("7673396".into(), false)));
+        assert_eq!(
+            release_id_in("AY6E961Gop5hIFz8bAk3nrMAE0w8zRTq7xbUuE8XLkD6dhWlfsaDbnw2"),
+            None
+        );
         assert_eq!(release_id_in("Ida Corr Ride My Tempo"), None);
     }
 

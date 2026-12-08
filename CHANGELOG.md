@@ -53,6 +53,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   under the work's title, and parts of one physical track (`A1a`, `A1b`)
   become that one track
   ([#967](https://github.com/tagrex/tagrex/issues/967)).
+- A bare Beatport release id in the ONLINE search box finds that release, as
+  a release page link already did; a number that is no release is searched
+  for as text. Scrolling to the next page after a release id or link no
+  longer repeats the release or empties the list, on Beatport and Discogs
+  ([#971](https://github.com/tagrex/tagrex/issues/971)).
 - Beatport search results load their covers at the size they are drawn at,
   150 px for the card and 500 px for a tile, instead of the 1400 px cover an
   import embeds: one page of results downloads about a twentieth of what it

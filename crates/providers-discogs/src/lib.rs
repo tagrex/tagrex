@@ -162,16 +162,19 @@ impl MetadataProvider for DiscogsProvider {
         // A release id or page link in the box is that release (#970). The
         // free-text search matched the digits inside barcodes instead.
         if let Some((id, link)) = query.album.as_deref().and_then(release_id_in) {
-            if query.page > 1 {
+            if query.page <= 1 {
+                match self.fetch_release(&ReleaseId(id)) {
+                    Ok(release) => return Ok(vec![ReleaseCandidate::from_release(&release)]),
+                    // A link to no release finds nothing; a number that is no
+                    // release id may still be a catalogue number, so search on.
+                    Err(ProviderError::NotFound) if link => return Ok(Vec::new()),
+                    Err(ProviderError::NotFound) => {}
+                    Err(other) => return Err(other),
+                }
+            } else if link {
+                // A link has one result; a number that fell back to the text
+                // search loads its further pages like any search (#971).
                 return Ok(Vec::new());
-            }
-            match self.fetch_release(&ReleaseId(id)) {
-                Ok(release) => return Ok(vec![ReleaseCandidate::from_release(&release)]),
-                // A link to no release finds nothing; a number that is no
-                // release id may still be a catalogue number, so search on.
-                Err(ProviderError::NotFound) if link => return Ok(Vec::new()),
-                Err(ProviderError::NotFound) => {}
-                Err(other) => return Err(other),
             }
         }
         let mut params: Vec<(&str, &str)> = vec![("type", "release")];
