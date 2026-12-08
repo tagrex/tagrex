@@ -33,7 +33,7 @@ import { edits, tag, tracks } from "./state.js";
 // A title, an ISRC and a URL identify one recording; a track/disc number and a
 // tempo are per-file numbers. Offering a list of them would be noise in front
 // of the value being typed.
-const NO_SUGGEST = new Set(["title", "isrc", "url", "track", "tracktotal", "disc", "bpm"]);
+const NO_SUGGEST = new Set(["title", "isrc", "url", "track", "tracktotal", "disc", "bpm", "trackpair", "discpair"]);
 
 // How many rows the list shows. Enough to cover an album's worth of spellings,
 // short enough that the answer is visible without reading a menu.

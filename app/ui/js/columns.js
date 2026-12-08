@@ -8,7 +8,8 @@
 import { el, escapeHtml, ico, toast } from "./dom.js";
 import { invoke } from "./invoke.js";
 import { hooks } from "./hooks.js";
-import { EXTENDED_FIELDS, VIRTUAL_COLUMNS, customLabel, fieldLabel } from "./fields.js";
+import { EXTENDED_FIELDS, PAIRED_COLUMNS, VIRTUAL_COLUMNS, customLabel, fieldLabel } from "./fields.js";
+import { pairFieldsOf } from "./trackpair.js";
 import { t } from "./i18n.js";
 import { isFieldLocked } from "./locks.js";
 import { placeholderToken } from "./placeholders.js";
@@ -39,6 +40,8 @@ import {
 const COLUMNS_STORAGE_KEY = "tagrex.columns";
 const COLUMN_WIDTHS_STORAGE_KEY = "tagrex.colWidths";
 const COLUMN_MIN_WIDTH = 48;
+// What a number/total column reads, shown beside its name in the menu (#972).
+const PAIR_EXAMPLES = { trackpair: "3/12", discpair: "1/2" };
 
 // ---- configurable columns (#43) ----
 // "file" plus every modeled tag field, the pool the user picks columns from.
@@ -46,6 +49,7 @@ function allColumnKeys() {
   return [
     "file",
     ...EXTENDED_FIELDS.map(([key]) => key),
+    ...PAIRED_COLUMNS.map(([key]) => key),
     ...VIRTUAL_COLUMNS.map(([key]) => key),
     ...customColumns.map((c) => customColumnKey(c.id)),
   ];
@@ -166,6 +170,7 @@ function defaultColumnWidth(key) {
   if (key === "file") return 240;
   if (key === "cover") return 56; // one glyph (#730)
   if (["year", "track", "tracktotal", "disc", "bpm", "key", "length"].includes(key)) return 70;
+  if (pairFieldsOf(key)) return 80; // "12/12" (#972)
   if (["artist", "title", "album", "albumartist", "composer"].includes(key)) return 160;
   return 130;
 }
@@ -504,7 +509,9 @@ function renderTableHead() {
     // A locked column says so in its header (#48): its cells refuse to be
     // edited and no operation will change them, and a column that quietly did
     // less than the rest would read as a bug.
-    const lockedColumn = isFieldLocked(key);
+    // A number/total column (#972) is locked when either of its fields is.
+    const lockedColumn = (pairFieldsOf(key) || [key]).some((field) => isFieldLocked(field));
+    if (pairFieldsOf(key)) th.classList.add("align-right");
     if (lockedColumn) {
       th.classList.add("locked");
       th.title = t("columns.lockedTitle", { title: th.title });
@@ -784,6 +791,15 @@ function colMenuRow(key, visible) {
   label.textContent = isFile ? t("column.alwaysShown", { name: columnLabel(key) }) : columnLabel(key);
 
   row.append(grip, box, label);
+  // A number/total column (#972) shows what its cells read, so it cannot be
+  // taken for the total column beside it ("Track/Total" vs "Track Total").
+  const example = PAIR_EXAMPLES[key];
+  if (example) {
+    const hint = document.createElement("span");
+    hint.className = "col-menu-example";
+    hint.textContent = example;
+    row.append(hint);
+  }
 
   // A mask column is defined by the user, so it can be edited and deleted from
   // the same row that shows it (#150). A tag column has nothing to edit.

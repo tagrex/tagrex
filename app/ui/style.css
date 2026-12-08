@@ -6325,6 +6325,11 @@ body:not(.panel-collapsed) .files-foot .sel-primary {
 .col-menu-label {
   color: var(--text);
 }
+.col-menu-example {
+  margin-left: var(--space-2);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 .col-menu-sep {
   margin: var(--space-2) var(--space-2) var(--space-1);
   font-size: var(--text-2xs);
@@ -6343,6 +6348,12 @@ body:not(.panel-collapsed) .files-foot .sel-primary {
 #tracks th.align-right,
 #tracks td.align-right {
   text-align: right;
+}
+/* A number/total column (#972): right-aligned in tabular figures, so the
+   slashes of "3/12" and "10/12" line up. */
+#tracks td.pair-cell {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 /* The edit/remove buttons on a mask column's row in the picker. They sit at the
    end, so the label keeps the space it needs. */

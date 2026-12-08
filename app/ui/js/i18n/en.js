@@ -1061,6 +1061,8 @@ export const en = {
   "field.track": "Track",
   "field.tracktotal": "Track Total",
   "field.disc": "Disc",
+  "field.trackpair": "Track/Total",
+  "field.discpair": "Disc/Total",
   "field.year": "Year",
   "field.genre": "Genre",
   "field.comment": "Comment",

@@ -71,6 +71,14 @@ const VIRTUAL_COLUMNS = [
   ["cover", "Cover"],
 ];
 
+// Columns that show a number and its total together, "3/12" (#972). Editable,
+// unlike the virtual columns: typing into one writes the two fields it shows
+// (js/trackpair.js holds how).
+const PAIRED_COLUMNS = [
+  ["trackpair", "Track/Total"],
+  ["discpair", "Disc/Total"],
+];
+
 // The display name for a field or virtual column (#50).
 //
 // The English labels above stay where they are: they are the fallback and they
@@ -83,6 +91,7 @@ function fieldLabel(key) {
   if (catalogued !== `field.${key}`) return catalogued;
   const known =
     EXTENDED_FIELDS.find(([field]) => field === key) ||
+    PAIRED_COLUMNS.find(([field]) => field === key) ||
     VIRTUAL_COLUMNS.find(([field]) => field === key);
   return known ? known[1] : key;
 }
@@ -100,4 +109,4 @@ function customLabel(name) {
 // file, #127). Not a valid absolute path, so it can't collide with a folder key.
 const DROP_LOOSE_KEY = "::loose::";
 
-export { EXTENDED_FIELDS, KNOWN_CUSTOM_LABELS, VIRTUAL_COLUMNS, DROP_LOOSE_KEY, fieldLabel, customLabel };
+export { EXTENDED_FIELDS, KNOWN_CUSTOM_LABELS, PAIRED_COLUMNS, VIRTUAL_COLUMNS, DROP_LOOSE_KEY, fieldLabel, customLabel };

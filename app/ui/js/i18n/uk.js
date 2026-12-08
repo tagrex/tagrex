@@ -1060,6 +1060,8 @@ export const uk = {
   "field.track": "Трек",
   "field.tracktotal": "Усього треків",
   "field.disc": "Диск",
+  "field.trackpair": "Трек/Усього",
+  "field.discpair": "Диск/Усього",
   "field.year": "Рік",
   "field.genre": "Жанр",
   "field.comment": "Коментар",

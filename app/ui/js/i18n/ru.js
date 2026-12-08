@@ -1059,6 +1059,8 @@ export const ru = {
   "field.track": "Трек",
   "field.tracktotal": "Всего треков",
   "field.disc": "Диск",
+  "field.trackpair": "Трек/Всего",
+  "field.discpair": "Диск/Всего",
   "field.year": "Год",
   "field.genre": "Жанр",
   "field.comment": "Комментарий",

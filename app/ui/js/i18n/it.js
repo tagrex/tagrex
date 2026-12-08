@@ -1059,6 +1059,8 @@ export const it = {
   "field.track": "Traccia",
   "field.tracktotal": "Totale tracce",
   "field.disc": "Disco",
+  "field.trackpair": "Traccia/Totale",
+  "field.discpair": "Disco/Totale",
   "field.year": "Anno",
   "field.genre": "Genere",
   "field.comment": "Commento",

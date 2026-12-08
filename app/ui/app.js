@@ -25,6 +25,7 @@ import { readSession, resumeEnabled, sessionSnapshot, writeSession } from "./js/
 import { encodeTsv, isBlock, parseTsv, planBlockPaste, planFill } from "./js/cellrange.js";
 import { composeFilterQuery, formatFilterTerm, parseFilterQuery } from "./js/filterquery.js";
 import { mergeTrackRows } from "./js/rowmerge.js";
+import { pairEdits, pairFieldsOf, pairSortValue, renderPair } from "./js/trackpair.js";
 import {
   beginApplyProgress,
   beginUndoProgress,
@@ -275,6 +276,36 @@ function virtualCellText(track, key, pending) {
   return null;
 }
 
+// The text of a number/total column (#972), pending edits laid over the file's
+// values, or null when `key` is no such column.
+function pairCellText(track, key, pending) {
+  const fields = pairFieldsOf(key);
+  if (!fields) return null;
+  const [number, total] = fields.map((field) => (pending && pending.has(field) ? pending.get(field) : tag(track, field)));
+  return renderPair(number, total);
+}
+
+// Whether `field` takes `value`, as its own cell would, for one part of a
+// number/total cell (#972). A total is a plain integer even where the separate
+// check has no rule for it (the disc total has no column of its own).
+function pairPartValid(field, value) {
+  if (!validateFieldValue(field, value).ok) return false;
+  return !field.endsWith("total") || value === "" || /^\d+$/.test(value);
+}
+
+// A column a value can be typed or pasted into: a tag field, or a number/total
+// pair of them (#972).
+function isTagColumn(key) {
+  return !!pairFieldsOf(key) || EXTENDED_FIELDS.some(([field]) => field === key);
+}
+
+// A number/total column (#972) is locked when either of its fields is: a
+// cell that wrote the number and quietly dropped the total would do less
+// than it shows.
+function columnFieldLocked(key) {
+  return (pairFieldsOf(key) || [key]).some((field) => isFieldLocked(field));
+}
+
 // What the Cover column says about a file (#730): "embedded", "missing", or
 // "unknown" for a file whose tags were not read, which must never pass for
 // missing. `has_cover` is only false for a file that was read (#447).
@@ -326,6 +357,9 @@ function sortValue(track, key) {
   // Ascending puts the files without a cover first, then the ones not known,
   // which is where you would go looking for them (#730).
   if (key === "cover") return String(["missing", "unknown", "embedded"].indexOf(coverState(track)));
+  // By number, then total (#972); the caller compares in natural order.
+  const pair = pairFieldsOf(key);
+  if (pair) return pairSortValue(track.tags[pair[0]], track.tags[pair[1]]);
   // A mask column sorts on what it renders, which is what the eye compares.
   if (customColumnOf(key)) return customColumnValue(key, track.path).toLowerCase();
   return (key === "file" ? fileName(track.path) : track.tags[key] || "").toLowerCase();
@@ -337,6 +371,8 @@ function fieldValue(track, key) {
   if (key === "file") return fileName(track.path);
   const derived = virtualCellText(track, key, edits.get(track.path));
   if (derived !== null) return derived;
+  const pair = pairCellText(track, key, edits.get(track.path));
+  if (pair !== null) return pair;
   if (customColumnOf(key)) return customColumnValue(key, track.path);
   return track.tags[key] || "";
 }
@@ -383,9 +419,14 @@ function matchesFilterPart(track, { scope, needle, re }) {
   if (filterRegex && !re) return true;
   // Scope to one column, or search the file name plus every tag value so a
   // column the user added (#43) is filterable too.
+  // A number/total column on screen (#972) is searched as it reads, "2/12".
   const hay = scope
     ? fieldValue(track, scope)
-    : [fileName(track.path), ...Object.values(track.tags)].join(" ");
+    : [
+        fileName(track.path),
+        ...Object.values(track.tags),
+        ...visibleColumns.filter((key) => pairFieldsOf(key)).map((key) => fieldValue(track, key)),
+      ].join(" ");
   if (re) return re.test(hay);
   return filterCase ? hay.includes(needle) : hay.toLowerCase().includes(needle.toLowerCase());
 }
@@ -661,15 +702,18 @@ function buildTrackRow(track, groupKey) {
       tr.appendChild(td);
       continue;
     }
-    const original = tag(track, field);
-    const edited = pending && pending.has(field);
-    const value = edited ? pending.get(field) : original;
+    // A number/total column (#972) shows the two fields as one value, pending
+    // edits to either laid over the file's.
+    const pair = pairFieldsOf(field);
+    const original = pair ? pairCellText(track, field, null) : tag(track, field);
+    const edited = pair ? pair.some((part) => pending && pending.has(part)) : pending && pending.has(field);
+    const value = pair ? pairCellText(track, field, pending) : edited ? pending.get(field) : original;
     const td = document.createElement("td");
     // A locked column keeps its cell shape and its dirty/error states, and
     // simply refuses to be edited (#48). Still marked `editable` so the diff and
     // the column machinery treat it like any other tag column — what `locked`
     // takes away is the double-click.
-    td.className = "editable" + (isFieldLocked(field) ? " locked" : "");
+    td.className = "editable" + (pair ? " pair-cell" : "") + (columnFieldLocked(field) ? " locked" : "");
     // Not editable until double-clicked (single click selects the row).
     // The "double-click to edit" hint is a self-managed tooltip (see cellTip
     // below), not a native title — same-text neighbours made the OS bubble
@@ -708,6 +752,9 @@ function fillDiffRow(tr, track) {
         td.className = "position-cell";
         td.textContent = derived;
         if (field === "cover") paintCoverCell(td, track);
+      } else if (pairFieldsOf(field)) {
+        td.className = "pair-cell";
+        td.textContent = pairCellText(track, field, null);
       } else {
         td.textContent = tag(track, field);
       }
@@ -1421,6 +1468,10 @@ function remapEditsAfterRename(plan) {
 }
 
 function onCellEdit(td) {
+  if (pairFieldsOf(td.dataset.field)) {
+    onPairCellEdit(td);
+    return;
+  }
   const { path, field, original } = td.dataset;
   const value = td.textContent.trim();
   const unstage = () => {
@@ -1449,6 +1500,40 @@ function onCellEdit(td) {
   }
 }
 
+// A number/total cell being typed in (#972): the parts the text states are
+// staged against the file's values, each checked as its own cell would be.
+// Text either field refuses lights up the cell and stages nothing.
+function onPairCellEdit(td) {
+  const { path, field } = td.dataset;
+  const [number, total] = pairFieldsOf(field);
+  const track = trackAt(path);
+  const unstage = (key) => {
+    if (!edits.has(path)) return;
+    edits.get(path).delete(key);
+    if (edits.get(path).size === 0) edits.delete(path);
+  };
+  const parts = pairEdits(field, td.textContent, pairPartValid);
+  if (!parts || !track) {
+    td.classList.add("error");
+    td.classList.remove("dirty");
+    unstage(number);
+    unstage(total);
+    return;
+  }
+  td.classList.remove("error");
+  const stated = new Map(parts);
+  for (const key of [number, total]) {
+    if (!stated.has(key) || stated.get(key) === tag(track, key)) {
+      unstage(key);
+      continue;
+    }
+    if (!edits.has(path)) edits.set(path, new Map());
+    edits.get(path).set(key, stated.get(key));
+  }
+  const pending = edits.get(path);
+  td.classList.toggle("dirty", [number, total].some((key) => pending && pending.has(key)));
+}
+
 // ---- writing a cell edit (#507) ----
 // A cell is written the moment it is committed — Enter, or leaving it — as one
 // batch of its own in the undo journal, so the undo arrow and ⌘Z take it back
@@ -1471,35 +1556,46 @@ function commitCellEdit(td) {
   // the file says and the reason is shown, rather than leaving text on screen
   // that is not in the file.
   if (td.classList.contains("error")) {
-    const { hint } = validateFieldValue(field, td.textContent.trim());
+    // A number/total cell (#972) takes numbers on either side of its slash.
+    const { hint } = pairFieldsOf(field)
+      ? { hint: msg("editor.hintNumbers") }
+      : validateFieldValue(field, td.textContent.trim());
     td.textContent = original;
     td.classList.remove("error");
     if (hint) toast(hint, true);
     return;
   }
-  const value = edits.get(path)?.get(field);
-  if (value === undefined) return; // nothing changed
+  // A number/total cell (#972) writes whichever of its two fields it changed,
+  // as one batch.
+  const fields = pairFieldsOf(field) || [field];
+  const pending = edits.get(path);
+  const changes = fields.filter((key) => pending && pending.has(key)).map((key) => ({ field: key, value: pending.get(key) }));
+  if (!changes.length) return; // nothing changed
+  const value = changes.map((change) => `${change.field}=${change.value}`).join("\u0000");
   const key = `${path}\u0000${field}`;
   if (queuedCellWrites.get(key) === value) return;
   queuedCellWrites.set(key, value);
   cellWrites = cellWrites.then(async () => {
-    await writeCellEdit(path, field, value);
+    await writeCellEdit(path, changes);
     if (queuedCellWrites.get(key) === value) queuedCellWrites.delete(key);
   });
 }
 
-async function writeCellEdit(path, field, value) {
+async function writeCellEdit(path, changes) {
   while (applying || undoing) await new Promise((resolve) => setTimeout(resolve, 50));
   // Taken off the pending set whatever happens next: written, refused, or
   // failed, the cell then shows what the file says.
   const pending = edits.get(path);
-  if (pending?.get(field) === value) {
-    pending.delete(field);
-    if (pending.size === 0) edits.delete(path);
+  for (const { field, value } of changes) {
+    if (pending?.get(field) === value) pending.delete(field);
   }
+  if (pending && pending.size === 0) edits.delete(path);
   applying = true;
   try {
-    const plan = await invoke("preview_tag_edits", { edits: [{ path, field, value }], cover: null });
+    const plan = await invoke("preview_tag_edits", {
+      edits: changes.map(({ field, value }) => ({ path, field, value })),
+      cover: null,
+    });
     if (plan.changes.length > 0) {
       await invoke("apply_plan", { plan });
       await refreshHistory();
@@ -1601,7 +1697,7 @@ function cancelCellEdit(td) {
   const { path, field, original } = td.dataset;
   const pending = edits.get(path);
   if (pending) {
-    pending.delete(field);
+    for (const key of pairFieldsOf(field) || [field]) pending.delete(key);
     if (pending.size === 0) edits.delete(path);
   }
   td.textContent = original;
@@ -1712,7 +1808,9 @@ function fieldsWithoutColumn(plan) {
   const changed = new Set(plan.changes.flatMap((c) => (c.tag_changes || []).map((t) => t.field)));
   const known = EXTENDED_FIELDS.map(([key]) => key).filter((key) => changed.has(key));
   const custom = [...changed].filter((key) => !known.includes(key)).sort();
-  return [...known, ...custom].filter((key) => !visibleColumns.includes(key));
+  // A number/total column on screen shows both of its fields (#972).
+  const shown = new Set(visibleColumns.flatMap((key) => pairFieldsOf(key) || [key]));
+  return [...known, ...custom].filter((key) => !shown.has(key));
 }
 
 // What a lock kept out of the staged plan (#48).
@@ -1816,6 +1914,7 @@ function diffDir(path) {
 // The state + text of one field cell for one file: unchanged | dirty | error |
 // cleared. `track` supplies the current value for an unchanged cell.
 function diffCell(change, field, track) {
+  if (pairFieldsOf(field)) return diffPairCell(change, field, track);
   const tc = (change.tag_changes || []).find((t) => t.field === field);
   const current = track ? (track.tags[field] || "") : "";
   if (!tc) return { text: current, cls: "unchanged" + (current ? "" : " empty") };
@@ -1826,6 +1925,30 @@ function diffCell(change, field, track) {
   }
   if (nv === "") return { text: "", cls: "dirty cleared", title: msg("app.clearedWas", { old: ov }), old: ov };
   return { text: nv, cls: "dirty", title: msg("app.was", { old: ov || "∅" }), old: ov };
+}
+
+// A number/total cell in the diff (#972): the pair as it will read, from the
+// changes to either field and the file's values for the other.
+function diffPairCell(change, field, track) {
+  const [number, total] = pairFieldsOf(field);
+  const find = (key) => (change.tag_changes || []).find((t) => t.field === key);
+  const current = (key) => (track ? track.tags[key] || "" : "");
+  const side = (key, which) => {
+    const tc = find(key);
+    if (!tc) return current(key);
+    const value = which === "new" ? tc.new : tc.old;
+    return value == null ? "" : String(value);
+  };
+  const changes = [find(number), find(total)].filter(Boolean);
+  const now = renderPair(current(number), current(total));
+  if (!changes.length) return { text: now, cls: "pair-cell unchanged" + (now ? "" : " empty") };
+  const nv = renderPair(side(number, "new"), side(total, "new"));
+  const ov = renderPair(side(number, "old"), side(total, "old"));
+  if (changes.some((tc) => tc.invalid)) {
+    return { text: nv, cls: "pair-cell error", title: msg("app.invalidValue", { field: diffLabel(field), value: nv, old: ov || "∅" }), old: ov };
+  }
+  if (nv === "") return { text: "", cls: "pair-cell dirty cleared", title: msg("app.clearedWas", { old: ov }), old: ov };
+  return { text: nv, cls: "pair-cell dirty", title: msg("app.was", { old: ov || "∅" }), old: ov };
 }
 
 // The newest batch in the history, as last read (#935): the activity card's
@@ -3027,7 +3150,7 @@ function showFileCtx(x, y, tr, td = null, opts = {}) {
     td && td.dataset.field && !unreadable
       ? { path, field: td.dataset.field, value: td.textContent.trim(), locked: td.classList.contains("locked") }
       : null;
-  const writableCell = fileCtxCell && !fileCtxCell.locked && EXTENDED_FIELDS.some(([f]) => f === fileCtxCell.field);
+  const writableCell = fileCtxCell && !fileCtxCell.locked && isTagColumn(fileCtxCell.field);
   fileCtx.querySelector('[data-cmd="paste-here"]').disabled = !writableCell;
   const fill = fileCtx.querySelector('[data-cmd="fill"]');
   fill.hidden = !(writableCell && many);
@@ -3265,7 +3388,8 @@ document.addEventListener("keydown", (e) => {
 function cellAccepts(path, key, value) {
   const track = trackAt(path);
   if (!track || track.unreadable) return "readonly";
-  if (!EXTENDED_FIELDS.some(([field]) => field === key)) return "readonly";
+  if (!isTagColumn(key)) return "readonly";
+  if (pairFieldsOf(key)) return pairEdits(key, value, pairPartValid) ? "ok" : "invalid";
   return validateFieldValue(key, value).ok ? "ok" : "invalid";
 }
 
@@ -3370,6 +3494,15 @@ async function stageCells(plan, kind) {
   }
   // A typed cell still being written is not folded into this plan.
   await cellWrites;
+  // A number/total value (#972) is the edits to the fields it states.
+  plan = {
+    ...plan,
+    edits: plan.edits.flatMap((edit) =>
+      pairFieldsOf(edit.field)
+        ? (pairEdits(edit.field, edit.value, pairPartValid) || []).map(([field, value]) => ({ path: edit.path, field, value }))
+        : [edit]
+    ),
+  };
   for (const { path, field, value } of plan.edits) {
     if (!edits.has(path)) edits.set(path, new Map());
     edits.get(path).set(field, value);

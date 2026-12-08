@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Two optional columns show a number and its total in one cell: Track/Total
+  as `3/12` and Disc/Total as `1/2`, or the number alone when there is no
+  total. They sort by number, then total, and edit both fields at once:
+  `4/12` sets both, `4` only the number, `/12` only the total, and an empty
+  cell clears the number. Copy, paste and fill read and write the same form,
+  the filter finds what the cell shows, and the column is locked when either
+  field is. The separate Track and Track Total columns stay
+  ([#972](https://github.com/tagrex/tagrex/issues/972)).
 - An online import fills Composer, Lyricist and Remixer from the credits the
   release states for each track, each list joined the way several artists
   are. A track the release credits nobody on keeps what the file has: an
