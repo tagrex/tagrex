@@ -47,6 +47,13 @@ const TRACKS_PER_PAGE: u32 = 100;
 /// so the resolution is ours to choose rather than something to discover.
 const IMAGE_SIZE: u32 = 1400;
 
+/// The sizes a search hit asks for (#963). Its images are only drawn, never
+/// embedded: the card's cover is 72 px, sharp at 150 on a 2x display, and the
+/// larger one is for a grid of tiles. The cover an import embeds comes from
+/// the release fetch, at [`IMAGE_SIZE`].
+const THUMB_SIZE: u32 = 150;
+const TILE_SIZE: u32 = 500;
+
 /// What the store sells: one digital medium, no discs, no sides.
 const FORMAT: &str = "Digital";
 
@@ -274,7 +281,12 @@ fn parse_search_response(body: &str) -> Result<Vec<ReleaseCandidate>, ProviderEr
 
 fn candidate_from(release: &Value) -> ReleaseCandidate {
     let label = label_of(release);
-    let images = images_of(release);
+    let image_at = |size| {
+        images_of(release, size)
+            .into_iter()
+            .next()
+            .map(|image| image.url)
+    };
     ReleaseCandidate {
         id: ReleaseId(id_of(release)),
         artist: artist_string(release.get("artists")),
@@ -283,8 +295,8 @@ fn candidate_from(release: &Value) -> ReleaseCandidate {
         // Beatport states no relevance score; the app re-scores every candidate
         // against the query text anyway (#53).
         score: 0.0,
-        thumb_url: images.first().map(|image| image.url.clone()),
-        cover_url: images.first().map(|image| image.url.clone()),
+        thumb_url: image_at(THUMB_SIZE),
+        cover_url: image_at(TILE_SIZE),
         // Beatport is a single global store; a release has no country.
         country: None,
         label: label.as_ref().map(|label| label.name.clone()),
@@ -348,7 +360,7 @@ fn parse_release(release_body: &str, tracks_body: &str) -> Result<Release, Provi
     }
 
     let label = label_of(&release);
-    let images = images_of(&release);
+    let images = images_of(&release, IMAGE_SIZE);
     Ok(Release {
         id: ReleaseId(id_of(&release)),
         artist: artist_string(release.get("artists")),
@@ -424,9 +436,9 @@ fn label_of(release: &Value) -> Option<ReleaseLabel> {
 }
 
 /// A release carries one cover. The CDN URL is templated with the size, so ask
-/// for a large one; a response that only states a fixed `uri` is taken as is,
-/// with unknown dimensions.
-fn images_of(release: &Value) -> Vec<ReleaseImage> {
+/// for `size`; a response that only states a fixed `uri` is taken as is, with
+/// unknown dimensions.
+fn images_of(release: &Value, size: u32) -> Vec<ReleaseImage> {
     let Some(image) = release.get("image") else {
         return Vec::new();
     };
@@ -434,10 +446,10 @@ fn images_of(release: &Value) -> Vec<ReleaseImage> {
         if dynamic.contains("{w}") || dynamic.contains("{h}") {
             return vec![ReleaseImage {
                 url: dynamic
-                    .replace("{w}", &IMAGE_SIZE.to_string())
-                    .replace("{h}", &IMAGE_SIZE.to_string()),
-                width: IMAGE_SIZE,
-                height: IMAGE_SIZE,
+                    .replace("{w}", &size.to_string())
+                    .replace("{h}", &size.to_string()),
+                width: size,
+                height: size,
             }];
         }
     }
@@ -623,11 +635,26 @@ mod tests {
         assert_eq!(hit.label.as_deref(), Some("Test Records"));
         assert_eq!(hit.catalog_number.as_deref(), Some("TR001"));
         assert_eq!(hit.format.as_deref(), Some("Digital"));
-        // The templated CDN URL wins over the fixed one, at the size we ask for.
+        // The templated CDN URL wins over the fixed one, at a size for drawing
+        // rather than embedding (#963): small for the card, medium for a tile.
+        assert_eq!(
+            hit.thumb_url.as_deref(),
+            Some("https://cdn/150x150/img.jpg")
+        );
         assert_eq!(
             hit.cover_url.as_deref(),
-            Some("https://cdn/1400x1400/img.jpg")
+            Some("https://cdn/500x500/img.jpg")
         );
+    }
+
+    /// #963: a hit that states only a fixed image URL has no size to choose,
+    /// so both its images are that URL, as before.
+    #[test]
+    fn a_search_hit_without_a_size_template_keeps_its_fixed_image() {
+        let body = r#"{"releases":[{"id":1,"name":"A","image":{"uri":"https://cdn/plain.jpg"}}]}"#;
+        let hit = &parse_search_response(body).unwrap()[0];
+        assert_eq!(hit.thumb_url.as_deref(), Some("https://cdn/plain.jpg"));
+        assert_eq!(hit.cover_url.as_deref(), Some("https://cdn/plain.jpg"));
     }
 
     #[test]
@@ -670,6 +697,15 @@ mod tests {
         // A missing length is unknown, not zero.
         assert_eq!(release.tracks[1].duration_secs, None);
         assert_eq!(release.tracks[1].isrc, None);
+        // The cover an import embeds stays at the full size (#963).
+        assert_eq!(
+            release.cover_image_url.as_deref(),
+            Some("https://cdn/1400x1400/img.jpg")
+        );
+        assert_eq!(
+            (release.images[0].width, release.images[0].height),
+            (1400, 1400)
+        );
     }
 
     #[test]

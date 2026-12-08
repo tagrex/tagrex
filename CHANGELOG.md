@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Beatport search results load their covers at the size they are drawn at,
+  150 px for the card and 500 px for a tile, instead of the 1400 px cover an
+  import embeds: one page of results downloads about a twentieth of what it
+  did. The cover an import embeds is still 1400 px
+  ([#963](https://github.com/tagrex/tagrex/issues/963)).
+
 ## [1.15.2] - 2026-12-07
 
 A fix release about files that read with less than they hold. An MP3 whose
