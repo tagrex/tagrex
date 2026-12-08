@@ -354,7 +354,9 @@ fn parse_release(release_body: &str, tracks_body: &str) -> Result<Release, Provi
             section: None,
             composers: Vec::new(),
             lyricists: Vec::new(),
-            remixers: Vec::new(),
+            // The store lists the remixers of each mix (#969); the title keeps
+            // the mix name as it is.
+            remixers: remixer_names(value.get("remixers")),
         });
         // Genre lives on the track, not the release; collected in listing order,
         // deduplicated, so a release that mixes two styles keeps both.
@@ -500,6 +502,15 @@ fn string(value: &Value, key: &str) -> String {
 
 /// The `name` of a `{id, name}` object, which is how the API states every
 /// artist, label, genre and sub-genre.
+/// The remixers a track lists (#969), each once, in the store's order.
+fn remixer_names(remixers: Option<&Value>) -> Vec<String> {
+    let mut names = Vec::new();
+    for remixer in remixers.and_then(Value::as_array).into_iter().flatten() {
+        push_unique(&mut names, named(Some(remixer)));
+    }
+    names
+}
+
 fn named(value: Option<&Value>) -> Option<String> {
     value
         .and_then(|value| value.get("name"))
@@ -587,12 +598,14 @@ mod tests {
           "artists": [{"id": 1, "name": "Alpha"}],
           "length_ms": 384000, "isrc": "GBABC1900001",
           "bpm": 132, "key": {"id": 3, "name": "A Minor"},
+          "remixers": [],
           "genre": {"id": 5, "name": "Techno"},
           "sub_genre": {"id": 51, "name": "Peak Time"}
         },
         {
           "id": 12, "name": "Second", "mix_name": "Beta Remix", "number": 2,
           "artists": [{"id": 1, "name": "Alpha"}, {"id": 2, "name": "Beta"}],
+          "remixers": [{"id": 2, "name": "Beta"}, {"id": 3, "name": " Gamma "}, {"id": 2, "name": "Beta"}],
           "length_ms": 0,
           "genre": {"id": 5, "name": "Techno"},
           "sub_genre": {"id": 52, "name": "Hypnotic"}
@@ -697,6 +710,10 @@ mod tests {
         assert_eq!(release.tracks[0].isrc.as_deref(), Some("GBABC1900001"));
         assert_eq!(release.tracks[1].title, "Second (Beta Remix)");
         assert_eq!(release.tracks[1].artist.as_deref(), Some("Alpha, Beta"));
+        // The remixers each mix lists (#969), each once; none for the original.
+        assert!(release.tracks[0].remixers.is_empty());
+        assert_eq!(release.tracks[1].remixers, vec!["Beta", "Gamma"]);
+        assert!(release.tracks[1].composers.is_empty());
         // A missing length is unknown, not zero.
         assert_eq!(release.tracks[1].duration_secs, None);
         assert_eq!(release.tracks[1].isrc, None);
