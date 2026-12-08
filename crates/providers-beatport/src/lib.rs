@@ -163,6 +163,17 @@ impl MetadataProvider for BeatportProvider {
     /// here is digital, so filtering by Vinyl or CD could only ever return
     /// nothing.
     fn search(&self, query: &SearchQuery) -> Result<Vec<ReleaseCandidate>, ProviderError> {
+        // A release page link in the box is that release (#970).
+        if let Some(id) = query.album.as_deref().and_then(release_id_in) {
+            if query.page > 1 {
+                return Ok(Vec::new());
+            }
+            return match self.fetch_release(&ReleaseId(id)) {
+                Ok(release) => Ok(vec![ReleaseCandidate::from_release(&release)]),
+                Err(ProviderError::NotFound) => Ok(Vec::new()),
+                Err(other) => Err(other),
+            };
+        }
         let joined = [
             query.artist.as_deref(),
             query.album.as_deref(),
@@ -201,6 +212,27 @@ impl MetadataProvider for BeatportProvider {
         )?;
         parse_release(&release, &tracks)
     }
+}
+
+/// The release id a store page link names (#970):
+/// `beatport.com/release/<slug>/<id>`, with or without a language prefix and a
+/// trailing slash. A bare number is not taken, since it reads as a search.
+fn release_id_in(text: &str) -> Option<String> {
+    let text = text.trim();
+    let lower = text.to_ascii_lowercase();
+    if !lower.contains("beatport.com/") {
+        return None;
+    }
+    let at = lower.find("/release/")?;
+    let mut parts = text[at + "/release/".len()..]
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .split('/')
+        .filter(|part| !part.is_empty());
+    let _slug = parts.next()?;
+    let id = parts.next()?;
+    (id.chars().all(|c| c.is_ascii_digit())).then(|| id.to_string())
 }
 
 /// Clean a query before it goes into the store's single free-text box (#168).
@@ -612,6 +644,33 @@ mod tests {
         }
       ]
     }"#;
+
+    /// #970: a store page link in the search box is that release.
+    #[test]
+    fn a_release_link_in_the_box_names_the_release() {
+        assert_eq!(
+            release_id_in("https://www.beatport.com/release/ride-my-tempo/123456"),
+            Some("123456".into())
+        );
+        assert_eq!(
+            release_id_in("https://www.beatport.com/de/release/ride-my-tempo/123456/?ref=x"),
+            Some("123456".into())
+        );
+        assert_eq!(
+            release_id_in("beatport.com/release/test-ep/4321"),
+            Some("4321".into())
+        );
+        assert_eq!(
+            release_id_in("https://www.beatport.com/track/ride/987"),
+            None
+        );
+        assert_eq!(
+            release_id_in("https://www.beatport.com/release/no-id"),
+            None
+        );
+        assert_eq!(release_id_in("123456"), None);
+        assert_eq!(release_id_in("Ida Corr Ride My Tempo"), None);
+    }
 
     #[test]
     fn a_query_loses_its_punctuation_and_medium_markers() {

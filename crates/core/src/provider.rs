@@ -122,6 +122,28 @@ pub struct ReleaseCandidate {
     pub catalog_number: Option<String>,
 }
 
+impl ReleaseCandidate {
+    /// A fetched release as the one search hit it is (#970): what a source
+    /// returns when the search box held that release's id or page link, so its
+    /// card shows the real artist, title and cover. Scored as an exact match.
+    pub fn from_release(release: &Release) -> Self {
+        let label = release.labels.first();
+        Self {
+            id: release.id.clone(),
+            artist: release.artist.clone(),
+            title: release.title.clone(),
+            year: release.year,
+            score: 1.0,
+            thumb_url: release.cover_image_url.clone(),
+            cover_url: release.cover_image_url.clone(),
+            country: release.country.clone(),
+            label: label.map(|label| label.name.clone()),
+            format: release.format.clone(),
+            catalog_number: label.and_then(|label| label.catalog_number.clone()),
+        }
+    }
+}
+
 /// One track of a fetched release.
 #[derive(Debug, Clone)]
 pub struct ReleaseTrack {

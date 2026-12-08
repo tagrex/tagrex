@@ -159,6 +159,21 @@ impl MetadataProvider for DiscogsProvider {
     }
 
     fn search(&self, query: &SearchQuery) -> Result<Vec<ReleaseCandidate>, ProviderError> {
+        // A release id or page link in the box is that release (#970). The
+        // free-text search matched the digits inside barcodes instead.
+        if let Some((id, link)) = query.album.as_deref().and_then(release_id_in) {
+            if query.page > 1 {
+                return Ok(Vec::new());
+            }
+            match self.fetch_release(&ReleaseId(id)) {
+                Ok(release) => return Ok(vec![ReleaseCandidate::from_release(&release)]),
+                // A link to no release finds nothing; a number that is no
+                // release id may still be a catalogue number, so search on.
+                Err(ProviderError::NotFound) if link => return Ok(Vec::new()),
+                Err(ProviderError::NotFound) => {}
+                Err(other) => return Err(other),
+            }
+        }
         let mut params: Vec<(&str, &str)> = vec![("type", "release")];
         if let Some(artist) = &query.artist {
             params.push(("artist", artist));
@@ -197,6 +212,37 @@ impl MetadataProvider for DiscogsProvider {
         let body = self.get(&format!("{API_BASE}/releases/{}", id.0), &[])?;
         parse_release(&body)
     }
+}
+
+/// The release id a search box text names (#970), and whether it came from a
+/// page link: a bare number (`537768`), the site's `[r537768]` notation, or a
+/// `discogs.com/…/release/537768-Artist-Title` link. `None` for anything else.
+fn release_id_in(text: &str) -> Option<(String, bool)> {
+    let text = text.trim();
+    let digits = |value: &str| {
+        let id: String = value.chars().take_while(char::is_ascii_digit).collect();
+        (!id.is_empty()).then_some(id)
+    };
+    if !text.is_empty() && text.chars().all(|c| c.is_ascii_digit()) {
+        return Some((text.to_string(), false));
+    }
+    if let Some(inner) = text
+        .strip_prefix("[r")
+        .and_then(|rest| rest.strip_suffix(']'))
+    {
+        return inner
+            .chars()
+            .all(|c| c.is_ascii_digit())
+            .then(|| digits(inner))
+            .flatten()
+            .map(|id| (id, false));
+    }
+    let lower = text.to_ascii_lowercase();
+    if !lower.contains("discogs.com/") {
+        return None;
+    }
+    let at = lower.find("/release/")?;
+    digits(&text[at + "/release/".len()..]).map(|id| (id, true))
 }
 
 /// Strips Discogs' numeric disambiguation suffix (`Artist (3)` -> `Artist`).
@@ -1044,6 +1090,32 @@ mod tests {
         ] {
             assert!(!is_discogs_https(url), "{url}");
         }
+    }
+
+    /// #970: what in the search box is a release lookup rather than a search.
+    #[test]
+    fn a_release_id_or_link_in_the_box_names_the_release() {
+        let id = |text: &str| release_id_in(text);
+        assert_eq!(id("537768"), Some(("537768".into(), false)));
+        assert_eq!(id("  537768 "), Some(("537768".into(), false)));
+        assert_eq!(id("[r537768]"), Some(("537768".into(), false)));
+        assert_eq!(
+            id("https://www.discogs.com/release/537768-Various-Three-DJs-In-A-Box-Volume-II"),
+            Some(("537768".into(), true))
+        );
+        assert_eq!(
+            id("https://www.discogs.com/de/release/537768"),
+            Some(("537768".into(), true))
+        );
+        assert_eq!(
+            id("discogs.com/release/613346-Reel-2-Real"),
+            Some(("613346".into(), true))
+        );
+        assert_eq!(id("https://www.discogs.com/master/12345-Some-Master"), None);
+        assert_eq!(id("https://example.com/release/537768"), None);
+        assert_eq!(id("Three DJs In A Box"), None);
+        assert_eq!(id("AS 5606"), None);
+        assert_eq!(id(""), None);
     }
 
     #[test]

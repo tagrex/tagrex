@@ -26,6 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Beatport releases fill the remixer of each track from the remixers the
   store lists; the title stays as it was
   ([#969](https://github.com/tagrex/tagrex/issues/969)).
+- A release id or release page link typed into the ONLINE search box finds
+  that release instead of searching for it as text: a Discogs release number
+  or `discogs.com/release/…` link, a MusicBrainz release MBID or
+  `musicbrainz.org/release/…` link, or a `beatport.com/release/…` link. A
+  number that is no Discogs release is still searched for as before, so an
+  all-digit catalogue number keeps working
+  ([#970](https://github.com/tagrex/tagrex/issues/970)).
 
 ### Changed
 

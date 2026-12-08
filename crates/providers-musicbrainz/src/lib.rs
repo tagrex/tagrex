@@ -166,6 +166,17 @@ impl MetadataProvider for MusicBrainzProvider {
     }
 
     fn search(&self, query: &SearchQuery) -> Result<Vec<ReleaseCandidate>, ProviderError> {
+        // A release MBID or page link in the box is that release (#970).
+        if let Some(mbid) = query.album.as_deref().and_then(release_mbid_in) {
+            if query.page > 1 {
+                return Ok(Vec::new());
+            }
+            return match self.fetch_release(&ReleaseId(mbid)) {
+                Ok(release) => Ok(vec![ReleaseCandidate::from_release(&release)]),
+                Err(ProviderError::NotFound) => Ok(Vec::new()),
+                Err(other) => Err(other),
+            };
+        }
         let (query_str, dismax) = build_query(query);
         // An empty query would make MusicBrainz reject the request; nothing to
         // search for, so return no candidates.
@@ -202,6 +213,33 @@ impl MetadataProvider for MusicBrainzProvider {
         )?;
         parse_release(&body)
     }
+}
+
+/// The release MBID a search box text names (#970): the bare id, or a
+/// `musicbrainz.org/release/<mbid>` link. An MBID of another kind of entity
+/// (an artist, a recording) is not a release, so a link must say `release`.
+fn release_mbid_in(text: &str) -> Option<String> {
+    let text = text.trim();
+    let is_mbid = |value: &str| {
+        let groups: Vec<&str> = value.split('-').collect();
+        groups.len() == 5
+            && groups.iter().zip([8, 4, 4, 4, 12]).all(|(group, len)| {
+                group.len() == len && group.chars().all(|c| c.is_ascii_hexdigit())
+            })
+    };
+    if is_mbid(text) {
+        return Some(text.to_ascii_lowercase());
+    }
+    let lower = text.to_ascii_lowercase();
+    if !lower.contains("musicbrainz.org/") {
+        return None;
+    }
+    let at = lower.find("/release/")?;
+    let id: String = lower[at + "/release/".len()..]
+        .chars()
+        .take_while(|c| c.is_ascii_hexdigit() || *c == '-')
+        .collect();
+    is_mbid(&id).then_some(id)
 }
 
 /// The Cover Art Archive front-cover URL for a release MBID. The archive 302s to
@@ -626,6 +664,32 @@ fn date_to_year(value: &Value) -> Option<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #970: a release MBID or page link in the search box is that release.
+    #[test]
+    fn a_release_mbid_or_link_in_the_box_names_the_release() {
+        let mbid = "aeb1c1c0-0000-4000-8000-000000000001";
+        assert_eq!(release_mbid_in(mbid), Some(mbid.into()));
+        assert_eq!(
+            release_mbid_in(&format!(" {} ", mbid.to_ascii_uppercase())),
+            Some(mbid.into())
+        );
+        assert_eq!(
+            release_mbid_in(&format!("https://musicbrainz.org/release/{mbid}")),
+            Some(mbid.into())
+        );
+        assert_eq!(
+            release_mbid_in(&format!("https://musicbrainz.org/release/{mbid}/discids")),
+            Some(mbid.into())
+        );
+        assert_eq!(
+            release_mbid_in(&format!("https://musicbrainz.org/artist/{mbid}")),
+            None
+        );
+        assert_eq!(release_mbid_in("aeb1c1c0-0000-4000-8000"), None);
+        assert_eq!(release_mbid_in("Selected Ambient Works"), None);
+        assert_eq!(release_mbid_in("537768"), None);
+    }
 
     /// A server that answers 429 with a `Retry-After` (with the whitespace HTTP
     /// allows around it) is a rate limit for as long as it asks, end to end.
