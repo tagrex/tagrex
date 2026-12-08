@@ -1830,6 +1830,13 @@ pub struct ReleaseTrackDto {
     /// Display-only; it groups the Online tracklist and is never written.
     #[serde(default)]
     pub section: Option<String>,
+    /// Who the release credits with the track's music, words and remix (#966).
+    #[serde(default)]
+    pub composers: Vec<String>,
+    #[serde(default)]
+    pub lyricists: Vec<String>,
+    #[serde(default)]
+    pub remixers: Vec<String>,
 }
 
 /// A fully fetched release.
@@ -1908,6 +1915,16 @@ pub struct ImportTrackDto {
     /// Musical key, already in the compact spelling the tag wants (#162).
     #[serde(default)]
     pub key: Option<String>,
+    /// The release's credits for this track (#966): written to Composer,
+    /// `LYRICIST` and `REMIXER`, each list joined the way several artists are.
+    /// An empty list writes nothing, so a release without a credit never
+    /// clears one the file has.
+    #[serde(default)]
+    pub composers: Vec<String>,
+    #[serde(default)]
+    pub lyricists: Vec<String>,
+    #[serde(default)]
+    pub remixers: Vec<String>,
 }
 
 /// One file's auto-align result (#53/#54): the release-track index it lined up
@@ -6995,6 +7012,17 @@ impl App {
                 // source. Both are per track, both are silent when unstated.
                 desired.push((TagField::Bpm, track.bpm.map(|bpm| bpm.to_string())));
                 desired.push((TagField::InitialKey, non_empty(track.key.clone())));
+                // The people credited on the track (#966), when the release
+                // names them. A kind it is silent about stays as the file has it.
+                desired.push((TagField::Composer, joined_credits(&track.composers)));
+                desired.push((
+                    TagField::Custom(tagrex_core::model::LYRICIST.to_string()),
+                    joined_credits(&track.lyricists),
+                ));
+                desired.push((
+                    TagField::Custom(tagrex_core::model::REMIXER.to_string()),
+                    joined_credits(&track.remixers),
+                ));
 
                 // A vinyl side (#105, #795): a position ("A1", the reverse "1A",
                 // a bare side "B") can't keep its letter in the integer track
@@ -7271,6 +7299,18 @@ fn normalize_extracted(field: &TagField, value: &str) -> String {
             .unwrap_or_else(|_| value.to_string()),
         _ => value.to_string(),
     }
+}
+
+/// One credit list as a single field value (#966): the names joined with the
+/// multi-value separator, the way a file's several artists are, so Composer is
+/// written as one frame per name. `None` for an empty list.
+fn joined_credits(names: &[String]) -> Option<String> {
+    let names: Vec<&str> = names
+        .iter()
+        .map(|name| name.trim())
+        .filter(|name| !name.is_empty())
+        .collect();
+    (!names.is_empty()).then(|| names.join(&tagrex_core::model::multi_value_separator()))
 }
 
 /// Extract a track number from a Discogs position: take the *trailing* run of
@@ -8220,6 +8260,9 @@ pub fn import_fields() -> Vec<ImportFieldDto> {
         one("isrc", "ISRC"),
         one("bpm", "BPM"),
         one("key", "Key"),
+        one("composer", "Composer"),
+        one("custom:LYRICIST", "Lyricist"),
+        one("custom:REMIXER", "Remixer"),
         one("url", "Release webpage"),
         one("media", "Media type"),
         one("custom:RELEASECOUNTRY", "Release country"),
@@ -8850,6 +8893,9 @@ impl From<&tagrex_core::provider::Release> for ReleaseDto {
                     bpm: track.bpm,
                     key: track.key.clone(),
                     section: track.section.clone(),
+                    composers: track.composers.clone(),
+                    lyricists: track.lyricists.clone(),
+                    remixers: track.remixers.clone(),
                 })
                 .collect(),
             labels: release
@@ -12485,6 +12531,9 @@ mod tests {
             isrc: None,
             bpm: None,
             key: None,
+            composers: Vec::new(),
+            lyricists: Vec::new(),
+            remixers: Vec::new(),
         };
         let selection = ImportSelectionDto {
             album: Some("The Release".into()),
@@ -12530,6 +12579,9 @@ mod tests {
                     isrc: None,
                     bpm: None,
                     key: None,
+                    composers: Vec::new(),
+                    lyricists: Vec::new(),
+                    remixers: Vec::new(),
                 },
                 ImportTrackDto {
                     disc: None,
@@ -12540,6 +12592,9 @@ mod tests {
                     isrc: None,
                     bpm: None,
                     key: None,
+                    composers: Vec::new(),
+                    lyricists: Vec::new(),
+                    remixers: Vec::new(),
                 },
             ],
             release_id: Some("249504".into()),
@@ -12659,6 +12714,9 @@ mod tests {
             isrc: None,
             bpm,
             key: key.map(str::to_string),
+            composers: Vec::new(),
+            lyricists: Vec::new(),
+            remixers: Vec::new(),
         };
         let selection = ImportSelectionDto {
             album: Some("Album".into()),
@@ -12698,6 +12756,108 @@ mod tests {
         assert_eq!(
             written.tags.get(&TagField::Bpm).map(String::as_str),
             Some("128")
+        );
+    }
+
+    /// #966: the release's credits fill Composer, Lyricist and Remixer, each
+    /// list joined the way several artists are, and a track the release credits
+    /// nobody on keeps what the file says.
+    #[test]
+    fn an_import_writes_the_credits_and_never_clears_one_the_release_lacks() {
+        let dir = TempDir::new("import-credits");
+        let credited = dir.tagged_flac("a.flac", "Old", "Old Title");
+        let uncredited = dir.tagged_flac("b.flac", "Old", "Old Title");
+        let lyricist = TagField::Custom("LYRICIST".to_string());
+        let remixer = TagField::Custom("REMIXER".to_string());
+        let mut kept = TagEngine::read(&uncredited).unwrap();
+        kept.tags
+            .insert(TagField::Composer, "Kept Composer".to_string());
+        kept.tags
+            .insert(lyricist.clone(), "Kept Lyricist".to_string());
+        kept.tags
+            .insert(remixer.clone(), "Kept Remixer".to_string());
+        TagEngine::write(&kept).unwrap();
+        let mut app = open_app(&dir);
+
+        let track = |composers: &[&str], lyricists: &[&str], remixers: &[&str]| {
+            let names = |list: &[&str]| list.iter().map(|name| name.to_string()).collect();
+            ImportTrackDto {
+                position: "1".into(),
+                disc: None,
+                artist: "Artist".into(),
+                title: "Title".into(),
+                duration_secs: None,
+                isrc: None,
+                bpm: None,
+                key: None,
+                composers: names(composers),
+                lyricists: names(lyricists),
+                remixers: names(remixers),
+            }
+        };
+        let selection = ImportSelectionDto {
+            album: Some("Album".into()),
+            source: Some("discogs".into()),
+            tracks: vec![
+                track(
+                    &["First Writer", "Second Writer"],
+                    &["Word Smith"],
+                    &["Mix Master"],
+                ),
+                track(&[], &[], &[]),
+            ],
+            ..ImportSelectionDto::default()
+        };
+        let plan = app
+            .preview_import(&[credited.clone(), uncredited.clone()], &selection)
+            .unwrap();
+        let fields = |change: &FileChangeDto| -> std::collections::BTreeMap<_, _> {
+            change
+                .tag_changes
+                .iter()
+                .map(|fc| (fc.field.clone(), fc.new.clone().unwrap_or_default()))
+                .collect()
+        };
+        let separator = tagrex_core::model::multi_value_separator();
+        let both = format!("First Writer{separator}Second Writer");
+        let first = fields(&plan.changes[0]);
+        assert_eq!(first.get("composer"), Some(&both));
+        assert_eq!(
+            first.get("custom:LYRICIST").map(String::as_str),
+            Some("Word Smith")
+        );
+        assert_eq!(
+            first.get("custom:REMIXER").map(String::as_str),
+            Some("Mix Master")
+        );
+        let second = fields(&plan.changes[1]);
+        for key in ["composer", "custom:LYRICIST", "custom:REMIXER"] {
+            assert!(!second.contains_key(key), "{key} changed: {second:?}");
+        }
+
+        app.apply(&plan).unwrap();
+        let written = TagEngine::read(&credited).unwrap().tags;
+        assert_eq!(written.get(&TagField::Composer), Some(&both));
+        assert_eq!(
+            written.get(&lyricist).map(String::as_str),
+            Some("Word Smith")
+        );
+        assert_eq!(
+            written.get(&remixer).map(String::as_str),
+            Some("Mix Master")
+        );
+        let untouched = TagEngine::read(&uncredited).unwrap().tags;
+        assert_eq!(
+            untouched.get(&TagField::Composer).map(String::as_str),
+            Some("Kept Composer")
+        );
+        assert_eq!(
+            untouched.get(&lyricist).map(String::as_str),
+            Some("Kept Lyricist")
+        );
+        assert_eq!(
+            untouched.get(&remixer).map(String::as_str),
+            Some("Kept Remixer")
         );
     }
 
@@ -12748,6 +12908,9 @@ mod tests {
                 isrc: None,
                 bpm: None,
                 key: None,
+                composers: Vec::new(),
+                lyricists: Vec::new(),
+                remixers: Vec::new(),
             }],
             ..ImportSelectionDto::default()
         };
@@ -12893,6 +13056,9 @@ mod tests {
             isrc: None,
             bpm: None,
             key: None,
+            composers: Vec::new(),
+            lyricists: Vec::new(),
+            remixers: Vec::new(),
         };
         // A2 is left out of the import, but it is still on the record.
         let selection = ImportSelectionDto {
@@ -12955,6 +13121,9 @@ mod tests {
             isrc: None,
             bpm: None,
             key: None,
+            composers: Vec::new(),
+            lyricists: Vec::new(),
+            remixers: Vec::new(),
         };
         let selection = ImportSelectionDto {
             album: Some("Album".into()),
@@ -13016,6 +13185,9 @@ mod tests {
             isrc: None,
             bpm: None,
             key: None,
+            composers: Vec::new(),
+            lyricists: Vec::new(),
+            remixers: Vec::new(),
         };
         let selection = ImportSelectionDto {
             album: Some("Album".into()),
@@ -13055,6 +13227,9 @@ mod tests {
             isrc: None,
             bpm: None,
             key: None,
+            composers: Vec::new(),
+            lyricists: Vec::new(),
+            remixers: Vec::new(),
         };
         let selection = ImportSelectionDto {
             album: Some("Two Discs".into()),
@@ -13101,6 +13276,9 @@ mod tests {
                 isrc: None,
                 bpm: None,
                 key: None,
+                composers: Vec::new(),
+                lyricists: Vec::new(),
+                remixers: Vec::new(),
             }],
             ..ImportSelectionDto::default()
         };
@@ -13139,6 +13317,9 @@ mod tests {
                 isrc: None,
                 bpm: None,
                 key: None,
+                composers: Vec::new(),
+                lyricists: Vec::new(),
+                remixers: Vec::new(),
             }],
             ..ImportSelectionDto::default()
         };
@@ -13175,6 +13356,9 @@ mod tests {
                 isrc: None,
                 bpm: None,
                 key: None,
+                composers: Vec::new(),
+                lyricists: Vec::new(),
+                remixers: Vec::new(),
             }],
             ..ImportSelectionDto::default()
         };
@@ -13206,6 +13390,9 @@ mod tests {
                 isrc: None,
                 bpm: None,
                 key: None,
+                composers: Vec::new(),
+                lyricists: Vec::new(),
+                remixers: Vec::new(),
             }],
             ..ImportSelectionDto::default()
         };
@@ -13237,6 +13424,9 @@ mod tests {
             isrc: None,
             bpm: None,
             key: None,
+            composers: Vec::new(),
+            lyricists: Vec::new(),
+            remixers: Vec::new(),
         };
         let selection = ImportSelectionDto {
             album: Some("Album".into()),
@@ -13511,6 +13701,9 @@ mod tests {
                 isrc: Some("GBAYE9800011".into()),
                 bpm: Some(128),
                 key: Some("Am".into()),
+                composers: vec!["Composer One".into()],
+                lyricists: vec!["Lyricist One".into()],
+                remixers: vec!["Remixer One".into()],
             }],
             release_positions: Vec::new(),
         }
@@ -13641,6 +13834,9 @@ mod tests {
                 isrc: None,
                 bpm: None,
                 key: None,
+                composers: Vec::new(),
+                lyricists: Vec::new(),
+                remixers: Vec::new(),
             }],
             ..ImportSelectionDto::default()
         };
@@ -16247,6 +16443,9 @@ mod tests {
                 isrc: None,
                 bpm: None,
                 key: None,
+                composers: Vec::new(),
+                lyricists: Vec::new(),
+                remixers: Vec::new(),
             },
             ImportTrackDto {
                 disc: None,
@@ -16257,6 +16456,9 @@ mod tests {
                 isrc: None,
                 bpm: None,
                 key: None,
+                composers: Vec::new(),
+                lyricists: Vec::new(),
+                remixers: Vec::new(),
             },
         ];
 
@@ -16294,6 +16496,9 @@ mod tests {
             isrc: None,
             bpm: None,
             key: None,
+            composers: Vec::new(),
+            lyricists: Vec::new(),
+            remixers: Vec::new(),
         };
         let tracks = vec![
             listed("1-01", "Five Moments (Torticolis Mix)"),
@@ -16326,6 +16531,9 @@ mod tests {
             isrc: None,
             bpm: None,
             key: None,
+            composers: Vec::new(),
+            lyricists: Vec::new(),
+            remixers: Vec::new(),
         };
         let paths = [
             file("Agzamoff - BadbWoy (eQlips Groove Dubz Mix).flac"),
@@ -16408,6 +16616,9 @@ mod tests {
                 isrc: Some("gbaye1234567".into()), // same ISRC, different formatting
                 bpm: None,
                 key: None,
+                composers: Vec::new(),
+                lyricists: Vec::new(),
+                remixers: Vec::new(),
             },
             ImportTrackDto {
                 disc: None,
@@ -16418,6 +16629,9 @@ mod tests {
                 isrc: None,
                 bpm: None,
                 key: None,
+                composers: Vec::new(),
+                lyricists: Vec::new(),
+                remixers: Vec::new(),
             },
         ];
 

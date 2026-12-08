@@ -410,6 +410,9 @@ fn parse_release(body: &str) -> Result<Release, ProviderError> {
                     bpm: None,
                     key: None,
                     section: current_section.clone(),
+                    composers: Vec::new(),
+                    lyricists: Vec::new(),
+                    remixers: Vec::new(),
                 });
             }
             tracks

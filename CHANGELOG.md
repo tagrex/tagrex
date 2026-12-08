@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- An online import fills Composer, Lyricist and Remixer from the credits the
+  release states for each track, each list joined the way several artists
+  are. A track the release credits nobody on keeps what the file has: an
+  import never clears one of these fields. All three are rows of the "what an
+  import writes" setting in Settings, ticked by default, and an assistant's
+  import proposal carries them too
+  ([#966](https://github.com/tagrex/tagrex/issues/966)).
+
 ### Changed
 
 - The lyricist and the remixer are one field each, `LYRICIST` and `REMIXER`,

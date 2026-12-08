@@ -352,6 +352,9 @@ fn parse_release(release_body: &str, tracks_body: &str) -> Result<Release, Provi
             key: track_key(value),
             // A Beatport release is a flat single-medium listing — no sub-sections.
             section: None,
+            composers: Vec::new(),
+            lyricists: Vec::new(),
+            remixers: Vec::new(),
         });
         // Genre lives on the track, not the release; collected in listing order,
         // deduplicated, so a release that mixes two styles keeps both.

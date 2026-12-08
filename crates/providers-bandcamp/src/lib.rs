@@ -373,6 +373,10 @@ fn parse_track(track: &Value) -> ReleaseTrack {
         bpm: None,
         key: None,
         section: None,
+        // The page's track data states no credits (#966).
+        composers: Vec::new(),
+        lyricists: Vec::new(),
+        remixers: Vec::new(),
     }
 }
 

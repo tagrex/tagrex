@@ -493,6 +493,11 @@ fn parse_track(track: &Value, disc: u32, section: Option<String>) -> ReleaseTrac
         bpm: None,
         key: None,
         section,
+        // Credits come with relationship includes the release lookup does
+        // not ask for (#966).
+        composers: Vec::new(),
+        lyricists: Vec::new(),
+        remixers: Vec::new(),
     }
 }
 

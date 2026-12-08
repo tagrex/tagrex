@@ -344,6 +344,10 @@ fn parse_release(html: &str, url: &str) -> Result<Release, ProviderError> {
             bpm: None,
             key: None,
             section: None,
+            // A store page lists no credits beyond the artists (#966).
+            composers: Vec::new(),
+            lyricists: Vec::new(),
+            remixers: Vec::new(),
         })
         .collect();
 

@@ -1661,6 +1661,9 @@ function mockInvoke(cmd, args) {
         { keys: ["artist"], label: "Artist", code: "importField.artist" },
         { keys: ["album"], label: "Album", code: "importField.album" },
         { keys: ["genre"], label: "Genre", code: "importField.genre" },
+        { keys: ["composer"], label: "Composer", code: "importField.composer" },
+        { keys: ["custom:LYRICIST"], label: "Lyricist", code: "importField.lyricist" },
+        { keys: ["custom:REMIXER"], label: "Remixer", code: "importField.remixer" },
         { keys: ["url"], label: "Release webpage", code: "importField.url" },
         { keys: ["custom:RELEASECOUNTRY"], label: "Release country", code: "importField.releasecountry" },
         {

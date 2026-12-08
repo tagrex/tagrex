@@ -181,7 +181,7 @@ pub fn definitions() -> Value {
         {
             "name": "propose_import",
             "title": "Propose importing a release",
-            "description": "Stage an import of a release onto files, exactly as TagRex's own Import button does: the same fields (titles, artists, album, year, genre, label, catalogue number, country, media, track and disc numbers, release id, URL), the user's import settings and ONLINE rules, and the release cover per the import-cover setting, as one plan in the preview. Prefer this over propose_tag_edits when tagging from a release. Take source and release_id from search_releases, and pair each file with a release track by `position` as read_release spells it or by `track`, its 1-based number in the tracklist. When the release lists several labels, `catalog_number` picks one; otherwise the first is used. Refused while other changes are staged. The answer reports files or tracks it could not pair and a `proposal` id for proposal_status.",
+            "description": "Stage an import of a release onto files, exactly as TagRex's own Import button does: the same fields (titles, artists, album, year, genre, label, catalogue number, country, media, track and disc numbers, release id, URL, and the composer, lyricist and remixer credits the release states), the user's import settings and ONLINE rules, and the release cover per the import-cover setting, as one plan in the preview. Prefer this over propose_tag_edits when tagging from a release. Take source and release_id from search_releases, and pair each file with a release track by `position` as read_release spells it or by `track`, its 1-based number in the tracklist. When the release lists several labels, `catalog_number` picks one; otherwise the first is used. Refused while other changes are staged. The answer reports files or tracks it could not pair and a `proposal` id for proposal_status.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1035,6 +1035,9 @@ mod tests {
             bpm: None,
             key: None,
             section: None,
+            composers: vec![],
+            lyricists: vec![],
+            remixers: vec![],
         };
         let release = ReleaseDto {
             id: "1".into(),

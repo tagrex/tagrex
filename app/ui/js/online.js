@@ -1503,6 +1503,11 @@ function importTrack(release, t) {
     // Tempo and key (#162) — stated only by a source that measures them.
     bpm: t.bpm ?? null,
     key: t.key ?? null,
+    // Who the release credits with the music, words and remix (#966). An
+    // empty list writes nothing.
+    composers: t.composers || [],
+    lyricists: t.lyricists || [],
+    remixers: t.remixers || [],
   };
 }
 

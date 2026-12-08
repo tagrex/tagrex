@@ -158,6 +158,13 @@ pub struct ReleaseTrack {
     /// for display only — it groups the Online tracklist and is never written to
     /// a tag. `None` for a flat, unsectioned tracklist.
     pub section: Option<String>,
+    /// The people the release credits with this track's music, its words and
+    /// its remix (#966), one name per entry, each listed once. An import joins
+    /// each list the way several artists are joined. Empty when the source
+    /// states no such credit, which writes nothing.
+    pub composers: Vec<String>,
+    pub lyricists: Vec<String>,
+    pub remixers: Vec<String>,
 }
 
 /// A fully fetched release, ready to be mapped onto local files.
