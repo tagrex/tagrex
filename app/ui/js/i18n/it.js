@@ -1359,6 +1359,7 @@ export const it = {
   "field.custom.ENCODEDBY": "Codificato da",
   "field.custom.CONDUCTOR": "Direttore",
   "field.custom.LYRICIST": "Paroliere",
+  "field.custom.REMIXER": "Remixer",
   "field.custom.GROUPING": "Raggruppamento",
   "field.custom.SUBTITLE": "Sottotitolo",
   "field.custom.COPYRIGHT": "Copyright",

@@ -1358,6 +1358,7 @@ export const ru = {
   "field.custom.ENCODEDBY": "Кодировал",
   "field.custom.CONDUCTOR": "Дирижёр",
   "field.custom.LYRICIST": "Автор текста",
+  "field.custom.REMIXER": "Автор ремикса",
   "field.custom.GROUPING": "Группировка",
   "field.custom.SUBTITLE": "Подзаголовок",
   "field.custom.COPYRIGHT": "Авторские права",

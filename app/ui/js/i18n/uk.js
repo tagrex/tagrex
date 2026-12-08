@@ -1359,6 +1359,7 @@ export const uk = {
   "field.custom.ENCODEDBY": "Кодував",
   "field.custom.CONDUCTOR": "Диригент",
   "field.custom.LYRICIST": "Автор тексту",
+  "field.custom.REMIXER": "Автор реміксу",
   "field.custom.GROUPING": "Групування",
   "field.custom.SUBTITLE": "Підзаголовок",
   "field.custom.COPYRIGHT": "Авторські права",

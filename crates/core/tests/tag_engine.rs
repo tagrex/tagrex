@@ -307,6 +307,137 @@ fn a_legacy_user_text_field_folds_into_the_standard_one() {
     }
 }
 
+/// #965: the lyricist and the remixer are one field each, `LYRICIST` and
+/// `REMIXER`, written under every format's standard name for them and read back
+/// under the portable one. An MP3 showed them as `TEXT` and `TPE4`, an APE file as
+/// `Lyricist` and `MixArtist`, and a `REMIXER` typed into an MP3 went out as a
+/// `TXXX` nothing reads as the remixer.
+#[test]
+fn the_lyricist_and_the_remixer_are_one_field_each_on_every_format() {
+    use lofty::file::TaggedFileExt;
+    use lofty::prelude::{Accessor, ItemKey};
+
+    let lyricist = TagField::Custom("LYRICIST".to_string());
+    let remixer = TagField::Custom("REMIXER".to_string());
+    let fixtures: [(&str, Vec<u8>); 4] = [
+        ("mp3", minimal_mp3()),
+        ("flac", MINIMAL_FLAC.to_vec()),
+        ("m4a", MINIMAL_M4A.to_vec()),
+        ("wv", MINIMAL_WAVPACK.to_vec()),
+    ];
+    for (extension, bytes) in fixtures {
+        let path = std::env::temp_dir().join(format!(
+            "tagrex-tag-engine-credits-{}.{extension}",
+            std::process::id()
+        ));
+        std::fs::write(&path, &bytes).expect("write fixture");
+        let mut file = TagEngine::read(&path).expect("read tags");
+        file.tags.insert(TagField::Title, "Title".to_string());
+        file.tags
+            .insert(lyricist.clone(), "Words Person".to_string());
+        file.tags.insert(remixer.clone(), "Mix Person".to_string());
+        TagEngine::write(&file).expect("write tags");
+
+        let back = TagEngine::read(&path).expect("read back").tags;
+        let raw = lofty::read_from_path(&path).expect("raw read");
+        std::fs::remove_file(&path).ok();
+        let tag = raw.primary_tag().expect("a primary tag");
+        assert_eq!(tag.title().as_deref(), Some("Title"), "{extension}");
+        assert_eq!(
+            tag.get_string(ItemKey::Lyricist),
+            Some("Words Person"),
+            "{extension}: the standard lyricist item"
+        );
+        assert_eq!(
+            tag.get_string(ItemKey::Remixer),
+            Some("Mix Person"),
+            "{extension}: the standard remixer item"
+        );
+        assert_eq!(
+            back.get(&lyricist).map(String::as_str),
+            Some("Words Person"),
+            "{extension}: {back:?}"
+        );
+        assert_eq!(
+            back.get(&remixer).map(String::as_str),
+            Some("Mix Person"),
+            "{extension}: {back:?}"
+        );
+        for spelling in ["TEXT", "TPE4", "Lyricist", "MixArtist"] {
+            assert_eq!(
+                back.get(&TagField::Custom(spelling.to_string())),
+                None,
+                "{extension}: {spelling} shows as a field of its own"
+            );
+        }
+    }
+}
+
+/// #965: another tagger's `TXXX:REMIXER` folds into the remixer, the standard
+/// `TPE4` wins when both are there, and a save leaves only the standard frame.
+#[test]
+fn a_remixer_in_a_user_text_frame_folds_into_the_standard_one() {
+    use lofty::config::{ParseOptions, WriteOptions};
+    use lofty::file::AudioFile;
+    use lofty::id3::v2::{ExtendedTextFrame, Frame, FrameId, Id3v2Tag, TextInformationFrame};
+    use lofty::mpeg::MpegFile;
+    use lofty::prelude::TagExt;
+    use lofty::TextEncoding;
+    use std::borrow::Cow;
+
+    let remixer = TagField::Custom("REMIXER".to_string());
+    let path = std::env::temp_dir().join(format!(
+        "tagrex-tag-engine-remixer-both-{}.mp3",
+        std::process::id()
+    ));
+    std::fs::write(&path, minimal_mp3()).expect("write fixture");
+    let mut seeded = Id3v2Tag::new();
+    seeded.insert(Frame::UserText(ExtendedTextFrame::new(
+        TextEncoding::UTF8,
+        "REMIXER".to_string(),
+        "Old Name".to_string(),
+    )));
+    seeded.insert(Frame::Text(TextInformationFrame::new(
+        FrameId::Valid(Cow::Borrowed("TPE4")),
+        TextEncoding::UTF8,
+        "Current Name".to_string(),
+    )));
+    seeded.insert(Frame::Text(TextInformationFrame::new(
+        FrameId::Valid(Cow::Borrowed("TIT2")),
+        TextEncoding::UTF8,
+        "Title".to_string(),
+    )));
+    seeded.save_to_path(&path, WriteOptions::default()).unwrap();
+
+    let read = TagEngine::read(&path).expect("read tags");
+    assert_eq!(
+        read.tags.get(&remixer).map(String::as_str),
+        Some("Current Name")
+    );
+    TagEngine::write(&read).expect("write tags");
+    let mut file = std::fs::File::open(&path).unwrap();
+    let mpeg = MpegFile::read_from(&mut file, ParseOptions::new()).unwrap();
+    drop(file);
+    std::fs::remove_file(&path).ok();
+    let tag = mpeg.id3v2().expect("an ID3v2 tag");
+    let user_text: Vec<String> = tag
+        .iter()
+        .filter_map(|frame| match frame {
+            Frame::UserText(user) => Some(user.description.to_string()),
+            _ => None,
+        })
+        .collect();
+    assert!(user_text.is_empty(), "{user_text:?}");
+    let tpe4: Vec<String> = tag
+        .iter()
+        .filter_map(|frame| match frame {
+            Frame::Text(text) if frame.id_str() == "TPE4" => Some(text.value.to_string()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tpe4, vec!["Current Name".to_string()]);
+}
+
 /// #612: the release country is one field under each format's own name for it.
 /// On ID3v2 the standard frame showed as a field named after its description,
 /// and the field the import and the mask fill went out as a `TXXX:RELEASECOUNTRY`
@@ -5941,7 +6072,11 @@ fn an_ogg_write_that_would_cut_the_audio_is_refused() {
 /// maps, so an upgrade that changes one has to agree here too.
 #[test]
 fn a_custom_name_is_refused_exactly_when_it_would_not_come_back_as_itself() {
-    const NAMES: [&str; 37] = [
+    const NAMES: [&str; 41] = [
+        "LYRICIST",
+        "REMIXER",
+        "MIXARTIST",
+        "TEXT",
         "TITLE",
         "title",
         "ARTIST",

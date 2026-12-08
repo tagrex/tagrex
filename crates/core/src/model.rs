@@ -2254,6 +2254,11 @@ fn item_key_for_custom_name(tag_type: TagType, name: &str) -> Option<ItemKey> {
     {
         return Some(ItemKey::ReleaseCountry);
     }
+    // The lyricist and the remixer the same way (#965): `TEXT` and `TPE4` in
+    // ID3v2, `Lyricist` and `MixArtist` in APE, one portable name for each.
+    if let Some(key) = portable_credit_key(name).filter(|key| key.map_key(tag_type).is_some()) {
+        return Some(key);
+    }
     if tag_type == TagType::Mp4Ilst {
         if let Some(key) = ItemKey::from_key(tag_type, &format!("----:{FREEFORM_MEAN}:{name}")) {
             return Some(key);
@@ -6787,6 +6792,22 @@ fn insert_read_value(tags: &mut TagMap, field: TagField, from_alias: bool, value
 /// import, the mask and the import settings know it by (#612).
 const RELEASE_COUNTRY: &str = "RELEASECOUNTRY";
 
+/// The lyricist's and the remixer's field names (#965): the portable spellings
+/// an import writes them under, whatever each format calls them.
+pub const LYRICIST: &str = "LYRICIST";
+pub const REMIXER: &str = "REMIXER";
+
+/// The generic key a portable credit name stands for, in any spelling of it.
+fn portable_credit_key(name: &str) -> Option<ItemKey> {
+    if name.eq_ignore_ascii_case(LYRICIST) {
+        Some(ItemKey::Lyricist)
+    } else if name.eq_ignore_ascii_case(REMIXER) {
+        Some(ItemKey::Remixer)
+    } else {
+        None
+    }
+}
+
 /// User-text (`TXXX`) names other taggers use for fields that have a standard
 /// frame of their own (#171). Folding them in means a file stops stating two
 /// labels or two media types, and — because a `TXXX` that is not in the model is
@@ -6810,6 +6831,10 @@ fn legacy_alias_field(name: &str) -> Option<TagField> {
     match name.trim().to_ascii_uppercase().as_str() {
         "LABEL" | "ORGANIZATION" => Some(TagField::Publisher),
         "COUNTRY" | RELEASE_COUNTRY => Some(TagField::Custom(RELEASE_COUNTRY.to_string())),
+        // Another tagger's `TXXX:LYRICIST` / `TXXX:REMIXER` beside the standard
+        // `TEXT` / `TPE4` (#965), which is the current value.
+        LYRICIST => Some(TagField::Custom(LYRICIST.to_string())),
+        REMIXER | "MIXARTIST" => Some(TagField::Custom(REMIXER.to_string())),
         "ORIGINALMEDIATYPE" | "MEDIA" | "MEDIATYPE" => Some(TagField::MediaType),
         "DATE" => Some(TagField::Year),
         "COMMENT" => Some(TagField::Comment),
@@ -6944,6 +6969,9 @@ fn item_key_to_tag_field(key: ItemKey, tag_type: TagType) -> TagField {
         // Under its portable name whatever the format calls it (#612), or an
         // ID3v2 file showed it as a field named after its `TXXX` description.
         ItemKey::ReleaseCountry => TagField::Custom(RELEASE_COUNTRY.to_string()),
+        // One field each, not `TEXT` on an MP3 and `Lyricist` on an APE (#965).
+        ItemKey::Lyricist => TagField::Custom(LYRICIST.to_string()),
+        ItemKey::Remixer => TagField::Custom(REMIXER.to_string()),
         other => TagField::Custom(
             custom_name_for_item_key(other, tag_type)
                 .map(str::to_string)
@@ -7388,6 +7416,47 @@ mod tests {
                 TagType::Id3v2
             ),
             Some(ItemKey::ReleaseCountry)
+        );
+    }
+
+    /// #965: the lyricist and the remixer go through the backend's own key on
+    /// every format that has one and read back under one portable name.
+    #[test]
+    fn the_lyricist_and_the_remixer_are_one_field_under_each_formats_name() {
+        for (name, key, spellings) in [
+            (
+                "LYRICIST",
+                ItemKey::Lyricist,
+                [
+                    (TagType::Id3v2, "TEXT"),
+                    (TagType::Mp4Ilst, "----:com.apple.iTunes:LYRICIST"),
+                    (TagType::VorbisComments, "LYRICIST"),
+                    (TagType::Ape, "Lyricist"),
+                ],
+            ),
+            (
+                "REMIXER",
+                ItemKey::Remixer,
+                [
+                    (TagType::Id3v2, "TPE4"),
+                    (TagType::Mp4Ilst, "----:com.apple.iTunes:REMIXER"),
+                    (TagType::VorbisComments, "REMIXER"),
+                    (TagType::Ape, "MixArtist"),
+                ],
+            ),
+        ] {
+            let field = TagField::Custom(name.to_string());
+            for (tag_type, standard) in spellings {
+                assert_eq!(item_key_for(&field, tag_type), Some(key), "{tag_type:?}");
+                assert_eq!(key.map_key(tag_type), Some(standard));
+                assert_eq!(item_key_to_tag_field(key, tag_type), field);
+            }
+            let lower = TagField::Custom(name.to_ascii_lowercase());
+            assert_eq!(item_key_for(&lower, TagType::Id3v2), Some(key));
+        }
+        assert_eq!(
+            legacy_alias_field("MixArtist"),
+            Some(TagField::Custom("REMIXER".to_string()))
         );
     }
 

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The lyricist and the remixer are one field each, `LYRICIST` and `REMIXER`,
+  on every format. They are written under each format's standard name (`TEXT`
+  and `TPE4` in ID3v2, `LYRICIST` and `REMIXER` in Vorbis Comments, the
+  matching iTunes freeform atoms in MP4, `Lyricist` and `MixArtist` in APE)
+  and no longer show as a differently named field per format. A `TXXX:REMIXER`
+  or `TXXX:LYRICIST` written by another tagger folds into the field and is
+  replaced by the standard frame on the next save
+  ([#965](https://github.com/tagrex/tagrex/issues/965)).
+
 ### Fixed
 
 - Beatport search results load their covers at the size they are drawn at,

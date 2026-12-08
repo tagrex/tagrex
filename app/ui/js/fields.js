@@ -46,6 +46,7 @@ const KNOWN_CUSTOM_LABELS = {
   ENCODEDBY: "Encoded by",
   CONDUCTOR: "Conductor",
   LYRICIST: "Lyricist",
+  REMIXER: "Remixer",
   GROUPING: "Grouping",
   SUBTITLE: "Subtitle",
   COPYRIGHT: "Copyright",

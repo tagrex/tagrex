@@ -1361,6 +1361,7 @@ export const en = {
   "field.custom.ENCODEDBY": "Encoded by",
   "field.custom.CONDUCTOR": "Conductor",
   "field.custom.LYRICIST": "Lyricist",
+  "field.custom.REMIXER": "Remixer",
   "field.custom.GROUPING": "Grouping",
   "field.custom.SUBTITLE": "Subtitle",
   "field.custom.COPYRIGHT": "Copyright",
