@@ -422,6 +422,8 @@ export const fr = {
   "cells.unchanged": "Les fichiers ont déjà ces valeurs",
   "cells.tooLarge": "Le presse-papiers contient trop pour tout coller d’un coup",
   "cells.empty": "Le presse-papiers est vide",
+  "cells.totalTaken": "« {total} » a aussi été vidé : ce fichier ne garde pas de total sans numéro",
+  "cells.notWritten": "Non écrit ({fields}) : ce fichier ne peut pas contenir cette valeur",
   "ctx.rename": "Renommer…",
   "ctx.revealMac": "Afficher dans le Finder",
   "ctx.revealWindows": "Afficher dans l’Explorateur",

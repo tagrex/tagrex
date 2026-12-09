@@ -418,6 +418,8 @@ export const de = {
   "cells.unchanged": "Die Dateien haben diese Werte bereits",
   "cells.tooLarge": "Die Zwischenablage enthält zu viel, um es auf einmal einzufügen",
   "cells.empty": "Die Zwischenablage ist leer",
+  "cells.totalTaken": "„{total}“ wurde ebenfalls geleert: diese Datei speichert keine Gesamtzahl ohne Nummer",
+  "cells.notWritten": "Nicht geschrieben ({fields}): diese Datei kann diesen Wert nicht speichern",
   "ctx.rename": "Umbenennen…",
   "ctx.revealMac": "Im Finder zeigen",
   "ctx.revealWindows": "Im Explorer zeigen",

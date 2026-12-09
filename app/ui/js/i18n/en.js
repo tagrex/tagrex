@@ -424,6 +424,8 @@ export const en = {
   "cells.unchanged": "The files already hold these values",
   "cells.tooLarge": "The clipboard holds too much to paste at once",
   "cells.empty": "The clipboard is empty",
+  "cells.totalTaken": "{total} was cleared too: this file keeps no total without a number",
+  "cells.notWritten": "Not written ({fields}): this file cannot hold that value",
   "ctx.rename": "Rename…",
   "ctx.revealMac": "Show in Finder",
   "ctx.revealWindows": "Show in Explorer",

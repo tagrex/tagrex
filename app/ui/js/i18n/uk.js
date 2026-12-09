@@ -423,6 +423,8 @@ export const uk = {
   "cells.unchanged": "У файлах уже ці значення",
   "cells.tooLarge": "У буфері забагато, щоб вставити за раз",
   "cells.empty": "Буфер обміну порожній",
+  "cells.totalTaken": "Поле «{total}» теж очищено: цей файл не зберігає загальну кількість без номера",
+  "cells.notWritten": "Не записано ({fields}): цей файл не може зберігати таке значення",
   "ctx.rename": "Перейменувати…",
   "ctx.revealMac": "Показати у Finder",
   "ctx.revealWindows": "Показати в Провіднику",

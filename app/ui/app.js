@@ -1600,12 +1600,30 @@ async function writeCellEdit(path, changes) {
       await invoke("apply_plan", { plan });
       await refreshHistory();
     }
+    const note = cellWriteNote(changes, plan);
+    if (note) toast(note.text, note.problem);
   } catch (e) {
     toast(String(e), true);
   } finally {
     applying = false;
   }
   await refreshTrackInPlace(path);
+}
+
+// What a cell write did other than what was typed (#973). A cell has no
+// preview to show it, so it is said in a toast: a value the file cannot hold,
+// which the backend flags and the apply skips, and a total cleared with its
+// number on a tag that keeps the two as one value (#700).
+function cellWriteNote(asked, plan) {
+  const planned = plan.changes.flatMap((change) => change.tag_changes);
+  const refused = asked.filter(({ field }) => planned.some((change) => change.field === field && change.invalid));
+  if (refused.length) {
+    return { text: msg("cells.notWritten", { fields: refused.map(({ field }) => diffLabel(field)).join(", ") }), problem: true };
+  }
+  const taken = planned.find(
+    (change) => !change.invalid && change.new == null && change.field.endsWith("total") && !asked.some(({ field }) => field === change.field)
+  );
+  return taken ? { text: msg("cells.totalTaken", { total: diffLabel(taken.field) }), problem: false } : null;
 }
 
 // Bring one file's row up to date without re-sorting or regrouping the table:

@@ -422,6 +422,8 @@ export const ru = {
   "cells.unchanged": "В файлах уже эти значения",
   "cells.tooLarge": "В буфере слишком много, чтобы вставить за раз",
   "cells.empty": "Буфер обмена пуст",
+  "cells.totalTaken": "Поле «{total}» тоже очищено: этот файл не хранит итог без номера",
+  "cells.notWritten": "Не записано ({fields}): этот файл не может хранить такое значение",
   "ctx.rename": "Переименовать…",
   "ctx.revealMac": "Показать в Finder",
   "ctx.revealWindows": "Показать в Проводнике",

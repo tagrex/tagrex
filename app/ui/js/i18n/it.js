@@ -422,6 +422,8 @@ export const it = {
   "cells.unchanged": "I file hanno già questi valori",
   "cells.tooLarge": "Gli appunti contengono troppo per incollarlo in una volta",
   "cells.empty": "Gli appunti sono vuoti",
+  "cells.totalTaken": "Anche «{total}» è stato svuotato: questo file non conserva un totale senza numero",
+  "cells.notWritten": "Non scritto ({fields}): questo file non può contenere quel valore",
   "ctx.rename": "Rinomina…",
   "ctx.revealMac": "Mostra nel Finder",
   "ctx.revealWindows": "Mostra in Esplora file",

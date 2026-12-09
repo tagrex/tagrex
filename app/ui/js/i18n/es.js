@@ -420,6 +420,8 @@ export const es = {
   "cells.unchanged": "Los archivos ya tienen estos valores",
   "cells.tooLarge": "El portapapeles tiene demasiado para pegarlo de una vez",
   "cells.empty": "El portapapeles está vacío",
+  "cells.totalTaken": "«{total}» también se ha vaciado: este archivo no guarda un total sin número",
+  "cells.notWritten": "No se ha escrito ({fields}): este archivo no puede guardar ese valor",
   "ctx.rename": "Renombrar…",
   "ctx.revealMac": "Mostrar en Finder",
   "ctx.revealWindows": "Mostrar en el Explorador",

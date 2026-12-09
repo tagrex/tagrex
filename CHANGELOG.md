@@ -66,6 +66,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   for as text. Scrolling to the next page after a release id or link no
   longer repeats the release or empties the list, on Beatport and Discogs
   ([#971](https://github.com/tagrex/tagrex/issues/971)).
+- A table cell that writes something other than what was typed says so. On
+  an MP3 or an APE tag, where the number and the total are one value, an
+  emptied track or disc number takes its total with it, and a notice now
+  names the total that went. A value the file cannot hold, such as a total
+  with no number on an MP3 or a side position as an MP4 track number, is
+  reported as not written instead of the cell quietly going back to the old
+  value
+  ([#973](https://github.com/tagrex/tagrex/issues/973)).
 - Beatport search results load their covers at the size they are drawn at,
   150 px for the card and 500 px for a tile, instead of the 1400 px cover an
   import embeds: one page of results downloads about a twentieth of what it
