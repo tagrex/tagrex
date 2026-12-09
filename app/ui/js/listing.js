@@ -35,15 +35,26 @@ function view(folder, step) {
 // The Stop of the listing on the card, while there is one to press: Escape
 // presses it too (#929).
 let stopCurrent = null;
+// The stop of the listing under way, from its start, before the card is up
+// too (#975): an open of another folder stops it whatever its age.
+let stopRunning = null;
 
 /// Whether a listing is on the card and can still be stopped.
 export function listingStoppable() {
   return stopCurrent !== null;
 }
 
-/// Stop the listing on the card, as its Stop does (#929).
+/// Whether a listing is under way and not yet asked to stop (#975), card or
+/// not.
+export function listingRunning() {
+  return stopRunning !== null;
+}
+
+/// Stop the listing on the card, as its Stop does (#929), or the one under way
+/// before its card is up (#975).
 export function stopListing() {
-  if (stopCurrent) stopCurrent();
+  const stop = stopCurrent || stopRunning;
+  if (stop) stop();
 }
 
 /// List the open files, showing the progress for `folder` (a name, not a
@@ -54,17 +65,25 @@ export async function listTracksWatched(folder) {
   let latest = null;
   let stopping = false;
   const stop = () => {
-    if (stopping || !activity) return;
+    if (stopping) return;
     stopping = true;
     stopCurrent = null;
-    activity.stopping(t("listing.stopping"));
+    stopRunning = null;
+    if (activity) activity.stopping(t("listing.stopping"));
     invoke("stop_listing", {});
   };
+  stopRunning = stop;
   const onStep = (step) => {
     latest = step;
     if (activity && !stopping) activity.progress(view(folder, step));
+    // Stopped before the backend began (#975): its start clears the stop, so
+    // it is said again once the listing reports.
+    if (stopping) invoke("stop_listing", {});
   };
   const timer = setTimeout(() => {
+    // Stopped before the card came up: it is not shown for a listing that is
+    // ending anyway.
+    if (stopping) return;
     activity = beginActivity({ title: t("listing.finding", { folder }), stop });
     stopCurrent = stop;
     if (latest) activity.progress(view(folder, latest));
@@ -79,6 +98,7 @@ export async function listTracksWatched(folder) {
   } finally {
     clearTimeout(timer);
     if (stopCurrent === stop) stopCurrent = null;
+    if (stopRunning === stop) stopRunning = null;
     if (unlisten) unlisten();
     else document.removeEventListener(EVENT, onDocument);
     if (activity) activity.finish();

@@ -27,3 +27,21 @@ test('a running operation refuses any open, staged or not', () => {
   assert.equal(openDecision({ running: true, staged: true, sameFolder: true }), 'running');
   assert.equal(openDecision({ running: true, sameFolder: true }), 'running');
 });
+
+test('a folder being read offers to stop it when another folder is opened (#975)', () => {
+  assert.equal(openDecision({ listing: true, running: true }), 'stop');
+  // Before its card is up, a listing is not yet an operation on the card.
+  assert.equal(openDecision({ listing: true }), 'stop');
+  // A staged plan is part of the same question, not a second one.
+  assert.equal(openDecision({ listing: true, running: true, staged: true }), 'stop');
+});
+
+test('the folder being read, asked for again, is left reading (#975)', () => {
+  assert.equal(openDecision({ listing: true, running: true, sameFolder: true }), 'reading');
+  assert.equal(openDecision({ listing: true, staged: true, sameFolder: true }), 'reading');
+});
+
+test('an operation that is not a listing still refuses the open (#975)', () => {
+  assert.equal(openDecision({ running: true, listing: false }), 'running');
+  assert.equal(openDecision({ running: true, listing: false, staged: true }), 'running');
+});

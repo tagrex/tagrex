@@ -34,7 +34,7 @@ import {
   finishingApplyProgress,
 } from "./js/applyprogress.js";
 import { setDraftVisible, withdrawUndo } from "./js/activity.js";
-import { listTracksWatched, listingStoppable, stopListing } from "./js/listing.js";
+import { listTracksWatched, listingRunning, listingStoppable, stopListing } from "./js/listing.js";
 import { closeGuard } from "./js/closeguard.js";
 import { openDecision } from "./js/openguard.js";
 import {
@@ -2239,6 +2239,7 @@ async function refreshLibrary() {
   if (!openedRoot || diffByPath) return;
   const btn = el("lib-refresh");
   btn.disabled = true;
+  const done = beginRead(); // an open may stop it and wait for it (#975)
   try {
     // A folder that has gone is said to be gone, not counted as empty (#838).
     if (await libraryRootGone(true)) return;
@@ -2294,6 +2295,7 @@ async function refreshLibrary() {
   } catch (e) {
     toast(String(e), true);
   } finally {
+    done();
     updateRefreshButton();
   }
 }
@@ -2411,14 +2413,23 @@ async function openLibrary() {
 // discards a staged plan (afterOpen), so with one staged it asks first, as
 // quitting does (#906); while an operation runs it refuses; with nothing to
 // lose it says yes at once, so the resume at launch and a folder the OS hands
-// over open with no question.
+// over open with no question. While a folder is being read it offers to stop
+// that and open the other folder (#975).
 async function mayOpen(sameFolder) {
+  // Waiting for a stopped read to settle, a further open is not taken.
+  if (switchingFolder) return false;
   const decision = openDecision({
     running: closeGuard.has("activity"),
+    listing: listingRunning(),
     staged: closeGuard.has("plan"),
     sameFolder,
   });
   if (decision === "open") return true;
+  if (decision === "stop") return stopAndOpen(sameFolder);
+  if (decision === "reading") {
+    toast(msg("open.reading"));
+    return false;
+  }
   if (decision === "running") {
     toast(msg("open.running", { operation: el("act-title").textContent }), true);
     return false;
@@ -2429,11 +2440,73 @@ async function mayOpen(sameFolder) {
   }
   // A drop or a hand-over while another question is up waits for no answer.
   if (!el("confirm-modal").hidden) return false;
-  const files = previewPlan ? new Set(previewPlan.changes.map((c) => c.path)).size : 0;
   return confirmDialog(msg("open.staged"), msg("open.discard"), {
-    detail: msg("close.stagedDetail", { files: tn("unit.file", files) }),
+    detail: stagedDetail(),
     danger: true,
   });
+}
+
+function stagedDetail() {
+  const files = previewPlan ? new Set(previewPlan.changes.map((c) => c.path)).size : 0;
+  return msg("close.stagedDetail", { files: tn("unit.file", files) });
+}
+
+// An open asked for while a folder is being read (#975): one question, which
+// also names a staged plan the open would discard, then the listing stops and
+// the stopped open or re-read settles completely (its table, toast and
+// history) before the new folder opens, so nothing of it lands afterwards.
+let switchingFolder = false;
+async function stopAndOpen(sameFolder) {
+  if (!el("confirm-modal").hidden) return false;
+  const staged = closeGuard.has("plan") && !readingOpens;
+  const agreed = await confirmDialog(
+    msg(staged ? "open.stopStaged" : "open.stop"),
+    msg("open.stopAndOpen"),
+    staged ? { detail: stagedDetail(), danger: true } : {},
+  );
+  if (!agreed) return false;
+  switchingFolder = true;
+  try {
+    stopListing();
+    while (reading) await reading;
+  } finally {
+    switchingFolder = false;
+  }
+  // Asked again of what the stopped read left: a plan was already answered
+  // for, but another operation started meanwhile still refuses the open.
+  const after = openDecision({
+    running: closeGuard.has("activity"),
+    listing: listingRunning(),
+    sameFolder,
+  });
+  if (after === "open") return true;
+  if (after === "running") {
+    toast(msg("open.running", { operation: el("act-title").textContent }), true);
+  }
+  return false;
+}
+
+// The open or re-read that is reading the folder and showing what it read,
+// from its listing to its last toast (#975). An open that stops it waits for
+// all of it, so nothing of the stopped one lands on the new folder's table.
+// `readingOpens` says the read is an open, which drops a staged plan anyway:
+// that plan was already answered for when the open was asked.
+let reading = null;
+let readingOpens = false;
+function beginRead(opens = false) {
+  let end;
+  const read = new Promise((resolve) => {
+    end = resolve;
+  });
+  reading = read;
+  readingOpens = opens;
+  return () => {
+    if (reading === read) {
+      reading = null;
+      readingOpens = false;
+    }
+    end();
+  };
 }
 
 // Shared tail of every "open a session" path (Open, Browse, or a drag-and-drop):
@@ -2441,6 +2514,15 @@ async function mayOpen(sameFolder) {
 // success toast names. When `dropFolders` is set (a file-set drop, #127) the
 // table defaults to drop-origin grouping; otherwise the saved group pref.
 async function afterOpen(label) {
+  const done = beginRead(true);
+  try {
+    await readOpened(label);
+  } finally {
+    done();
+  }
+}
+
+async function readOpened(label) {
   setSessionRoot(label); // the opened/dropped root — folder group labels hang off it
   // What is open is now what the field says, so the button falls back to
   // Browse… and the indicator takes over from the input (#177).

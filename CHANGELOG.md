@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Opening another folder while one is still being read (an open, a re-read
+  or the resume at launch) offers Stop and open instead of refusing: the
+  reading stops, the files read so far settle as a Stop leaves them, and
+  then the other folder opens. With changes staged the same question says
+  they are discarded. The folder being read, chosen again, keeps reading,
+  and any other running operation still refuses the open
+  ([#975](https://github.com/tagrex/tagrex/issues/975)).
 - Two optional columns show a number and its total in one cell: Track/Total
   as `3/12` and Disc/Total as `1/2`, or the number alone when there is no
   total. They sort by number, then total, and edit both fields at once:
