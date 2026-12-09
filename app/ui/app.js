@@ -36,6 +36,7 @@ import {
 import { setDraftVisible, withdrawUndo } from "./js/activity.js";
 import { listTracksWatched, listingStoppable, stopListing } from "./js/listing.js";
 import { closeGuard } from "./js/closeguard.js";
+import { openDecision } from "./js/openguard.js";
 import {
   activeHealthLabel,
   clearHealth,
@@ -2378,6 +2379,14 @@ async function openLibrary() {
     toast(msg("app.enterPath"), true);
     return;
   }
+  // Asked before anything is opened (#974). Refused, the field goes back to
+  // what is open: a path typed, picked or chosen from the recent list is not
+  // left there as if it had been opened.
+  if (!(await mayOpen(root === openedRoot && !dropFolders))) {
+    rootInput.value = openedRoot;
+    leaveRootEdit();
+    return;
+  }
   // Show what is actually about to be opened, not what was pasted.
   rootInput.value = root;
   try {
@@ -2395,6 +2404,36 @@ async function openLibrary() {
     }
     toast(String(e), true);
   }
+}
+
+// Whether an open may go ahead (#974): asked by openLibrary and openDrop, which
+// every way of opening ends in, before the backend opens anything. Opening
+// discards a staged plan (afterOpen), so with one staged it asks first, as
+// quitting does (#906); while an operation runs it refuses; with nothing to
+// lose it says yes at once, so the resume at launch and a folder the OS hands
+// over open with no question.
+async function mayOpen(sameFolder) {
+  const decision = openDecision({
+    running: closeGuard.has("activity"),
+    staged: closeGuard.has("plan"),
+    sameFolder,
+  });
+  if (decision === "open") return true;
+  if (decision === "running") {
+    toast(msg("open.running", { operation: el("act-title").textContent }), true);
+    return false;
+  }
+  if (decision === "same") {
+    toast(msg("open.sameFolder"));
+    return false;
+  }
+  // A drop or a hand-over while another question is up waits for no answer.
+  if (!el("confirm-modal").hidden) return false;
+  const files = previewPlan ? new Set(previewPlan.changes.map((c) => c.path)).size : 0;
+  return confirmDialog(msg("open.staged"), msg("open.discard"), {
+    detail: msg("close.stagedDetail", { files: tn("unit.file", files) }),
+    danger: true,
+  });
 }
 
 // Shared tail of every "open a session" path (Open, Browse, or a drag-and-drop):
@@ -2567,6 +2606,10 @@ async function chooseFolderToAdd() {
 // drives the table's drop-origin grouping, and is null for library mode.
 async function openDrop(paths) {
   if (!paths || !paths.length) return;
+  // The same question as a typed open (#974). A lone folder that is the one
+  // open now is that folder again; anything else is a different session.
+  const same = paths.length === 1 && paths[0] === openedRoot && !dropFolders;
+  if (!(await mayOpen(same))) return;
   try {
     const result = await invoke("open_drop", { paths });
     setDropFolders(result.mode === "files" ? result.folders || [] : null);

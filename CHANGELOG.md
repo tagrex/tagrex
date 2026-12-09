@@ -55,6 +55,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Opening another folder no longer throws away staged changes without a
+  word. With a plan waiting in the preview, a typed path, Browse, the recent
+  folders menu, a drop or a folder handed over by the system asks first,
+  naming how many files have staged changes; Cancel leaves the plan, the
+  table and the path field as they were. The folder already open does
+  nothing while a plan is staged, and while an operation runs an open is
+  refused until it ends or is stopped. With nothing staged a folder opens at
+  once, as before, and so does the folder resumed at launch
+  ([#974](https://github.com/tagrex/tagrex/issues/974)).
 - A Discogs release that lists the movements of a work or the parts of a
   suite as sub-tracks of an index track no longer drops them from the
   tracklist. Movements with positions of their own become tracks grouped
