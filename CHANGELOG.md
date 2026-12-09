@@ -62,6 +62,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Stopping the reading of a large folder no longer hangs on "Stopping…":
+  putting the files read so far in name order compared their shared folder
+  path a character at a time, which took about a second per 100,000 files in
+  a release build and many times that in a development one. The order is
+  unchanged, and a listing that reads to the end finishes sooner too
+  ([#976](https://github.com/tagrex/tagrex/issues/976)).
 - Opening another folder no longer throws away staged changes without a
   word. With a plan waiting in the preview, a typed path, Browse, the recent
   folders menu, a drop or a folder handed over by the system asks first,

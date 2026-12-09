@@ -8084,7 +8084,18 @@ fn touched_paths(plan: &ChangePlan) -> Vec<String> {
 /// the order is total and stable.
 pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     use std::cmp::Ordering;
-    let (mut left, mut right) = (a.chars(), b.chars());
+    // What both start with compares equal, so the walk starts where they part
+    // (#976): paths share their folders, and sorting a large library spent
+    // most of its time on them a character at a time. Backed up to a character
+    // boundary, and to the start of a digit run, which compares as a whole.
+    let mut same = a.bytes().zip(b.bytes()).take_while(|(l, r)| l == r).count();
+    while !a.is_char_boundary(same) {
+        same -= 1;
+    }
+    while same > 0 && a.as_bytes()[same - 1].is_ascii_digit() {
+        same -= 1;
+    }
+    let (mut left, mut right) = (a[same..].chars(), b[same..].chars());
     loop {
         match (left.clone().next(), right.clone().next()) {
             (None, None) => return a.cmp(b),
@@ -10918,6 +10929,30 @@ mod tests {
         assert_eq!(
             natural_cmp(&format!("音00{long}"), &format!("音{long}")),
             format!("音00{long}").cmp(&format!("音{long}"))
+        );
+    }
+
+    #[test]
+    fn natural_cmp_skips_what_both_start_with() {
+        use std::cmp::Ordering::{Equal, Greater, Less};
+        // The shared start ends inside a number, which still compares whole
+        // (#976).
+        assert_eq!(natural_cmp("/m/t21.mp3", "/m/t2000.mp3"), Less);
+        assert_eq!(natural_cmp("/m/t2000.mp3", "/m/t21.mp3"), Greater);
+        assert_eq!(
+            natural_cmp("/m/t007.mp3", "/m/t07.mp3"),
+            "/m/t007.mp3".cmp("/m/t07.mp3")
+        );
+        // Inside a character: é and è share their first byte.
+        assert_eq!(natural_cmp("/m/é", "/m/è"), "é".cmp("è"));
+        assert_eq!(natural_cmp("/m/Èb", "/m/èa"), Greater);
+        // One the start of the other, and the same string.
+        assert_eq!(natural_cmp("/m/CD1", "/m/CD1/1.aiff"), Less);
+        assert_eq!(natural_cmp("/m/CD1/1.aiff", "/m/CD1/1.aiff"), Equal);
+        let folder = "/Volumes/Music/Library/Artist/Album".repeat(4);
+        assert_eq!(
+            natural_cmp(&format!("{folder}/9 a"), &format!("{folder}/10 a")),
+            Less
         );
     }
 
