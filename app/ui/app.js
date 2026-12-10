@@ -54,7 +54,13 @@ import { scheduleMaskExample, syncCarryToggles } from "./js/renamer.js";
 import "./js/maskbuilder.js";
 import { previewTagsFromName, refreshNameProbe, scheduleNameProbe } from "./js/fromname.js";
 import { refreshTextProbe, scheduleTextProbe } from "./js/fromtext.js";
-import { refreshDeduplicator, runDuplicateScan, selectAllDuplicates } from "./js/dedup.js";
+import {
+  duplicateScanStoppable,
+  refreshDeduplicator,
+  runDuplicateScan,
+  selectAllDuplicates,
+  stopDuplicateScan,
+} from "./js/dedup.js";
 import {
   chooseCover,
   embedCoverFile,
@@ -3859,10 +3865,11 @@ window.addEventListener(
     if (e.key !== "Escape" || e.isComposing) return;
     const detecting = bpmRunning();
     const listing = listingStoppable();
+    const deduping = duplicateScanStoppable();
     // A report or error waiting to be dismissed closes first (#562), so the
     // plan it describes isn't thrown away under it.
     const sticky = !el("toast").hidden && !el("toast-close").hidden;
-    if (!diffByPath && !detecting && !sticky && !listing) return;
+    if (!diffByPath && !detecting && !sticky && !listing && !deduping) return;
     const active = document.activeElement;
     const typing =
       active && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName));
@@ -3887,6 +3894,12 @@ window.addEventListener(
     if (detecting) {
       e.preventDefault();
       stopBpm();
+      return;
+    }
+    // A duplicate scan stops as a listing does (#985).
+    if (deduping) {
+      e.preventDefault();
+      stopDuplicateScan();
       return;
     }
     // DEDUPLICATOR hides the plan's bar (#980): a plan out of sight is not

@@ -125,6 +125,7 @@ export const uk = {
   "dedup.criterionHint.hash": "Файл збігається байт у байт.",
   "dedup.stop": "Зупинити",
   "dedup.stopping": "Зупиняю…",
+  "activity.dedupRead": "Читання бібліотеки…",
   "activity.dedupQuick": "Порівнюю звук…",
   "activity.dedupFull": "Перевіряю збіги…",
   "activity.dedupPrint": "Слухаю файли…",

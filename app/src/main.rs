@@ -543,16 +543,48 @@ async fn locked_fields(state: State<'_, AppState>) -> Result<Vec<String>, ErrorD
         .await
 }
 
+/// What a duplicate scan by tags, length, size or bytes found (#985).
+#[derive(serde::Serialize)]
+struct DuplicatesDto {
+    groups: Vec<DuplicateGroupDto>,
+    /// The scan was stopped; `groups` holds the sets among the files read
+    /// before that.
+    cancelled: bool,
+}
+
+/// Reports the files a duplicate scan has read so far, as the `"read"` stage
+/// of the scan's progress (#985).
+fn report_read(app_handle: &tauri::AppHandle) -> impl Fn(usize, usize) + '_ {
+    move |done, total| {
+        let _ = tauri::Emitter::emit(
+            app_handle,
+            DUPLICATE_PROGRESS_EVENT,
+            DuplicateProgressDto {
+                stage: "read",
+                done,
+                total,
+            },
+        );
+    }
+}
+
 #[tauri::command]
 async fn find_duplicates(
+    app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
+    control: State<'_, DuplicateControl>,
     criterion: String,
-) -> Result<Vec<DuplicateGroupDto>, ErrorDto> {
+) -> Result<DuplicatesDto, ErrorDto> {
+    control.0.store(false, Ordering::SeqCst);
+    let cancel = control.0.clone();
     let state = state.inner().clone();
     SESSION_QUEUE
         .run(move || {
             with_app(&state, |app| {
-                app.find_duplicates(&criterion).map_err(ErrorDto::from)
+                let (groups, cancelled) = app
+                    .find_duplicates_with(&criterion, &cancel, &report_read(&app_handle))
+                    .map_err(ErrorDto::from)?;
+                Ok(DuplicatesDto { groups, cancelled })
             })
         })
         .await
@@ -566,7 +598,8 @@ struct DuplicateControl(Arc<AtomicBool>);
 /// Progress of the identical-audio scan (#821).
 #[derive(Clone, serde::Serialize)]
 struct DuplicateProgressDto {
-    /// `"quick"` while the start of each file is compared, `"full"` while the
+    /// `"read"` while the library's files are read (#985), for every
+    /// criterion; `"quick"` while the start of each file is compared, `"full"` while the
     /// likely copies are decoded in full; for the "likely the same recording"
     /// scan (#894), `"print"` while files are fingerprinted and `"compare"`
     /// while the fingerprints are compared.
@@ -889,8 +922,15 @@ async fn find_sound_duplicates(
     let cancel = control.0.clone();
     let cache = cache.0.clone();
     let session = state.inner().clone();
+    // Reading the library to pick the candidates reports progress and can be
+    // stopped too (#985).
+    let (read_cancel, read_handle) = (cancel.clone(), app_handle.clone());
     let candidates = SESSION_QUEUE
-        .run(move || with_app(&session, |app| Ok(app.sound_duplicate_candidates())))
+        .run(move || {
+            with_app(&session, |app| {
+                Ok(app.sound_duplicate_candidates_with(&read_cancel, &report_read(&read_handle)))
+            })
+        })
         .await?;
     tauri::async_runtime::spawn_blocking(move || {
         let report = |stage: &'static str, done: usize, total: usize| {
@@ -926,8 +966,15 @@ async fn find_audio_duplicates(
     let cancel = control.0.clone();
     let cache = cache.0.clone();
     let session = state.inner().clone();
+    // Reading the library to pick the candidates reports progress and can be
+    // stopped too (#985).
+    let (read_cancel, read_handle) = (cancel.clone(), app_handle.clone());
     let candidates = SESSION_QUEUE
-        .run(move || with_app(&session, |app| Ok(app.audio_duplicate_candidates())))
+        .run(move || {
+            with_app(&session, |app| {
+                Ok(app.audio_duplicate_candidates_with(&read_cancel, &report_read(&read_handle)))
+            })
+        })
         .await?;
     tauri::async_runtime::spawn_blocking(move || {
         let report = |stage: &'static str, done: usize, total: usize| {

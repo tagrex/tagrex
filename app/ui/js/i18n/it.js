@@ -124,6 +124,7 @@ export const it = {
   "dedup.criterionHint.hash": "Lo stesso file, byte per byte.",
   "dedup.stop": "Interrompi",
   "dedup.stopping": "Interruzione…",
+  "activity.dedupRead": "Lettura della libreria…",
   "activity.dedupQuick": "Confronto audio…",
   "activity.dedupFull": "Verifica corrispondenze…",
   "activity.dedupPrint": "Ascolto dei file…",

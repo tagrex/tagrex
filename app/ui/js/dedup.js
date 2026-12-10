@@ -19,9 +19,9 @@ import { customLabel, fieldLabel } from "./fields.js";
 import { keepBest } from "./keepbest.js";
 import { isPlayingPath, playTrack } from "./player.js";
 
-const AUDIO_EVENT = "tagrex://duplicate-progress";
-let audioRunning = false;
-let audioStopping = false;
+const PROGRESS_EVENT = "tagrex://duplicate-progress";
+let scanRunning = false;
+let scanStopping = false;
 // This scan's handle on the activity card (#843).
 let activity = null;
 // The last scan's outcome, drawn again on a language change or a return to the
@@ -29,82 +29,99 @@ let activity = null;
 let last = null;
 let scanning = false;
 
-// The Scan button is Stop while an identical-audio scan runs. Its data-i18n
-// key is swapped along with the text, so a language change mid-run keeps the
-// right label (#287).
+// The Scan button is Stop while a scan runs (#985). Its data-i18n key is
+// swapped along with the text, so a language change mid-run keeps the right
+// label (#287).
 function paintScanButton() {
   const button = el("dup-scan");
-  const key = audioRunning ? "dedup.stop" : "dedup.scan";
+  const key = scanRunning ? "dedup.stop" : "dedup.scan";
   // The label and the icon before it (#857), not the whole button.
   const label = button.querySelector("span");
   label.dataset.i18n = key;
   label.textContent = t(key);
-  button.querySelector("use").setAttribute("href", audioRunning ? "#i-stop" : "#i-search");
-  button.disabled = audioStopping;
+  button.querySelector("use").setAttribute("href", scanRunning ? "#i-stop" : "#i-search");
+  button.disabled = scanStopping;
 }
 
-// The activity title for each stage a decoding scan reports: identical audio
-// (#821) compares openings, then confirms in full; likely the same recording
-// (#894) fingerprints, then compares the fingerprints.
+// The activity title for each stage a scan reports. Every scan first reads
+// the library's files (#985); identical audio (#821) then compares openings
+// and confirms in full; likely the same recording (#894) fingerprints, then
+// compares the fingerprints.
 const STAGE_TITLES = {
+  read: "activity.dedupRead",
   quick: "activity.dedupQuick",
   full: "activity.dedupFull",
   print: "activity.dedupPrint",
   compare: "activity.dedupCompare",
 };
 
-// The command each decoding criterion runs, and the stage it starts with.
+// The command each decoding criterion runs; the others run find_duplicates.
 const DECODING_SCANS = {
-  audio: { command: "find_audio_duplicates", first: "quick" },
-  sound: { command: "find_sound_duplicates", first: "print" },
+  audio: "find_audio_duplicates",
+  sound: "find_sound_duplicates",
 };
 
-function paintAudioProgress(stage, done, total) {
-  activity.progress({
-    title: t(STAGE_TITLES[stage] || "activity.dedupQuick"),
-    percent: total ? (done / total) * 100 : null,
-    detail: total ? t("activity.countOf", { done, total }) : "",
-  });
+function count(n) {
+  return new Intl.NumberFormat(currentLang()).format(n);
 }
 
-function stopAudioScan() {
-  if (!audioRunning || audioStopping) return;
-  audioStopping = true;
+// The progress goes on the activity card (#843) and, so a scan is not missed,
+// in the empty results area too (#985).
+function paintProgress(stage, done, total) {
+  const title = t(STAGE_TITLES[stage] || "activity.dedupRead");
+  const detail = total ? t("activity.countOf", { done: count(done), total: count(total) }) : "";
+  activity.progress({ title, percent: total ? (done / total) * 100 : null, detail });
+  const note = el("dup-scan-note");
+  if (note && !scanStopping) note.textContent = detail ? `${title} ${detail}` : title;
+}
+
+function stopScan() {
+  if (!scanRunning || scanStopping) return;
+  scanStopping = true;
   paintScanButton();
   activity.stopping(t("dedup.stopping"));
+  const note = el("dup-scan-note");
+  if (note) note.textContent = t("dedup.stopping");
   invoke("cancel_find_duplicates", {});
 }
 
-// Identical decoded audio (#821) and likely the same recording (#894):
-// decoding takes a while on a big library, so it reports progress on the
-// activity card (#843) and can be stopped there or from the Scan button,
-// keeping the groups confirmed so far.
-async function runAudioScan(criterion) {
-  const scan = DECODING_SCANS[criterion];
-  audioRunning = true;
-  audioStopping = false;
+// Every scan reads the whole library, which takes a while on a big one, so
+// it reports progress on the activity card (#843) and can be stopped there,
+// from the Scan button or with Escape (#985), keeping the sets found so far.
+async function runScan(criterion) {
+  const command = DECODING_SCANS[criterion];
+  scanRunning = true;
+  scanStopping = false;
   paintScanButton();
-  activity = beginActivity({ title: t(STAGE_TITLES[scan.first]), stop: stopAudioScan });
+  activity = beginActivity({ title: t("activity.dedupRead"), stop: stopScan });
+  el("dup-results").innerHTML = `<p id="dup-scan-note" class="empty inert-panel">${escapeHtml(t("activity.dedupRead"))}</p>`;
   const events = window.__TAURI__ && window.__TAURI__.event;
   const unlisten = events
-    ? await events.listen(AUDIO_EVENT, (e) => paintAudioProgress(e.payload.stage, e.payload.done, e.payload.total))
+    ? await events.listen(PROGRESS_EVENT, (e) => paintProgress(e.payload.stage, e.payload.done, e.payload.total))
     : null;
   try {
-    const result = await invoke(scan.command, {});
-    last = { criterion, groups: result.groups, cancelled: result.cancelled, failed: result.failed.length };
+    const result = command ? await invoke(command, {}) : await invoke("find_duplicates", { criterion });
+    const failed = result.failed ? result.failed.length : 0;
+    last = { criterion, groups: result.groups, cancelled: result.cancelled, failed };
     scanning = false;
     paintResults();
   } catch (e) {
     el("dup-summary").textContent = "";
+    el("dup-results").innerHTML = "";
     toast(String(e), true);
   } finally {
     if (unlisten) unlisten();
-    audioRunning = false;
-    audioStopping = false;
+    scanRunning = false;
+    scanStopping = false;
     activity.finish();
     activity = null;
     paintScanButton();
   }
+}
+
+/// Whether a scan is under way and can still be stopped, for Escape (#985).
+function duplicateScanStoppable() {
+  return scanRunning && !scanStopping;
 }
 
 // What a decoding criterion costs, under the picker. The data-i18n key is
@@ -127,31 +144,15 @@ function paintCriterionHint() {
 }
 
 async function runDuplicateScan() {
-  if (audioRunning) {
-    stopAudioScan();
+  if (scanRunning) {
+    stopScan();
     return;
   }
   const criterion = el("dup-criterion").value;
   el("dup-summary").textContent = t("dedup.scanning");
   scanning = true;
-  if (DECODING_SCANS[criterion]) {
-    el("dup-results").innerHTML = "";
-    try {
-      await runAudioScan(criterion);
-    } finally {
-      scanning = false;
-    }
-    return;
-  }
-  el("dup-results").innerHTML = "";
   try {
-    const groups = await invoke("find_duplicates", { criterion });
-    last = { criterion, groups, cancelled: false, failed: 0 };
-    scanning = false;
-    paintResults();
-  } catch (e) {
-    el("dup-summary").textContent = "";
-    toast(String(e), true);
+    await runScan(criterion);
   } finally {
     scanning = false;
   }
@@ -513,7 +514,7 @@ async function trashMarked() {
     toast(t("dedup.trashStaged"), true);
     return;
   }
-  if (scanning || audioRunning || !last) return;
+  if (scanning || scanRunning || !last) return;
   const paths = [...marked].filter((path) => trackAt(path));
   if (!paths.length) return;
   // Every set keeps a copy: the ticks already see to it, and this checks again.
@@ -772,4 +773,4 @@ el("dup-sel-clear").addEventListener("click", clearSelection);
 el("dup-criterion").addEventListener("change", paintCriterionHint);
 paintCriterionHint();
 
-export { refreshDeduplicator, runDuplicateScan, selectAllDuplicates };
+export { duplicateScanStoppable, refreshDeduplicator, runDuplicateScan, selectAllDuplicates, stopScan as stopDuplicateScan };

@@ -124,6 +124,7 @@ export const fr = {
   "dedup.criterionHint.hash": "Le même fichier, octet pour octet.",
   "dedup.stop": "Arrêter",
   "dedup.stopping": "Arrêt en cours…",
+  "activity.dedupRead": "Lecture de la bibliothèque…",
   "activity.dedupQuick": "Comparaison du son…",
   "activity.dedupFull": "Vérification des correspondances…",
   "activity.dedupPrint": "Écoute des fichiers…",

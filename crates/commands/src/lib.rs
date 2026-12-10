@@ -1391,6 +1391,65 @@ pub struct DuplicateGroupDto {
     pub files: Vec<DuplicateFileDto>,
 }
 
+/// How often a duplicate scan reports the files it has read (#985).
+const SCAN_REPORT_EVERY: usize = 64;
+
+/// The library's files for a duplicate scan (#985), in order. It reports how
+/// many were read, as `(done, total)`, at the start, every
+/// [`SCAN_REPORT_EVERY`] files and at the end, and ends early once `cancel` is
+/// set, which [`ScanWalk::stopped`] then tells.
+struct ScanWalk<'a> {
+    paths: std::vec::IntoIter<PathBuf>,
+    total: usize,
+    done: usize,
+    cancel: &'a AtomicBool,
+    report: &'a dyn Fn(usize, usize),
+    stopped: bool,
+}
+
+impl<'a> ScanWalk<'a> {
+    fn new(paths: Vec<PathBuf>, cancel: &'a AtomicBool, report: &'a dyn Fn(usize, usize)) -> Self {
+        Self {
+            total: paths.len(),
+            paths: paths.into_iter(),
+            done: 0,
+            cancel,
+            report,
+            stopped: false,
+        }
+    }
+
+    fn stopped(&self) -> bool {
+        self.stopped
+    }
+}
+
+impl Iterator for ScanWalk<'_> {
+    type Item = PathBuf;
+
+    fn next(&mut self) -> Option<PathBuf> {
+        if self.stopped {
+            return None;
+        }
+        if self.cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            self.stopped = true;
+            return None;
+        }
+        if self.done.is_multiple_of(SCAN_REPORT_EVERY) {
+            (self.report)(self.done, self.total);
+        }
+        let path = self.paths.next();
+        match path {
+            Some(_) => self.done += 1,
+            None if !self.done.is_multiple_of(SCAN_REPORT_EVERY) => {
+                (self.report)(self.done, self.total)
+            }
+            None => {}
+        }
+        path
+    }
+}
+
 /// How far apart, in whole seconds, two files' stated lengths may be and still
 /// hold identical audio (#821). Lossless formats state the exact length; some
 /// lossy ones estimate it from the bitrate and the stream size.
@@ -3478,13 +3537,27 @@ impl App {
     /// copies apart, largest groups first. Unreadable files, and files lacking
     /// the data a criterion needs (e.g. no artist/title), are skipped.
     pub fn find_duplicates(&self, criterion: &str) -> Result<Vec<DuplicateGroupDto>, AppError> {
+        let never = AtomicBool::new(false);
+        Ok(self.find_duplicates_with(criterion, &never, &|_, _| {})?.0)
+    }
+
+    /// [`Self::find_duplicates`] reporting the files read as `(done, total)`
+    /// and stopping once `cancel` is set (#985). Stopped, it returns the groups
+    /// among the files read so far, and `true` beside them.
+    pub fn find_duplicates_with(
+        &self,
+        criterion: &str,
+        cancel: &AtomicBool,
+        report: &dyn Fn(usize, usize),
+    ) -> Result<(Vec<DuplicateGroupDto>, bool), AppError> {
         use std::collections::BTreeMap;
         use std::hash::{Hash, Hasher};
 
         // internal key -> (human-readable key, members)
         let mut groups: BTreeMap<String, (String, Vec<DuplicateFileDto>)> = BTreeMap::new();
 
-        for path in self.source_paths() {
+        let mut walk = ScanWalk::new(self.source_paths(), cancel, report);
+        for path in walk.by_ref() {
             // One parse for the tags and the audio properties: two read every file twice.
             let Ok(read) = self.read_snapshot(&path) else {
                 continue;
@@ -3570,7 +3643,7 @@ impl App {
             .collect();
         // Largest groups first; stable by key.
         result.sort_by(|a, b| b.files.len().cmp(&a.files.len()).then(a.key.cmp(&b.key)));
-        Ok(result)
+        Ok((result, walk.stopped()))
     }
 
     /// The files worth decoding for the identical-audio scan (#821): those
@@ -3581,11 +3654,23 @@ impl App {
     /// cannot have a copy, so it is never decoded. Unreadable files and files
     /// with no length are left out, as in [`Self::find_duplicates`].
     pub fn audio_duplicate_candidates(&self) -> Vec<DuplicateFileDto> {
+        let never = AtomicBool::new(false);
+        self.audio_duplicate_candidates_with(&never, &|_, _| {})
+    }
+
+    /// [`Self::audio_duplicate_candidates`] reporting the files read as
+    /// `(done, total)` and stopping once `cancel` is set (#985), with the
+    /// candidates among the files read so far.
+    pub fn audio_duplicate_candidates_with(
+        &self,
+        cancel: &AtomicBool,
+        report: &dyn Fn(usize, usize),
+    ) -> Vec<DuplicateFileDto> {
         use std::collections::BTreeMap;
 
         let mut shapes: BTreeMap<(Option<u32>, Option<u8>), Vec<DuplicateFileDto>> =
             BTreeMap::new();
-        for path in self.source_paths() {
+        for path in ScanWalk::new(self.source_paths(), cancel, report) {
             let Ok(read) = self.read_snapshot(&path) else {
                 continue;
             };
@@ -3642,8 +3727,20 @@ impl App {
     /// the files a file is to be compared with follow it. Unreadable files and
     /// files with no length are left out, as in [`Self::find_duplicates`].
     pub fn sound_duplicate_candidates(&self) -> Vec<DuplicateFileDto> {
+        let never = AtomicBool::new(false);
+        self.sound_duplicate_candidates_with(&never, &|_, _| {})
+    }
+
+    /// [`Self::sound_duplicate_candidates`] reporting the files read as
+    /// `(done, total)` and stopping once `cancel` is set (#985), with the
+    /// candidates among the files read so far.
+    pub fn sound_duplicate_candidates_with(
+        &self,
+        cancel: &AtomicBool,
+        report: &dyn Fn(usize, usize),
+    ) -> Vec<DuplicateFileDto> {
         let mut files = Vec::new();
-        for path in self.source_paths() {
+        for path in ScanWalk::new(self.source_paths(), cancel, report) {
             let Ok(read) = self.read_snapshot(&path) else {
                 continue;
             };
@@ -16126,6 +16223,42 @@ mod tests {
 
         // A criterion the files can't satisfy (no album/track) yields nothing.
         assert!(app.find_duplicates("album_track").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_duplicate_scan_reports_the_files_read_and_can_be_stopped() {
+        let dir = TempDir::new("dups-progress");
+        dir.tagged_flac("a.flac", "The Field", "Over the Ice");
+        dir.tagged_flac("b.flac", "The Field", "Over the Ice");
+        dir.tagged_flac("c.flac", "Someone Else", "Another Song");
+        let app = open_app(&dir);
+
+        // Read to the end: the first report is the start, the last is all of it.
+        let seen = std::cell::RefCell::new(Vec::new());
+        let never = AtomicBool::new(false);
+        let (groups, stopped) = app
+            .find_duplicates_with("artist_title", &never, &|done, total| {
+                seen.borrow_mut().push((done, total))
+            })
+            .unwrap();
+        assert!(!stopped);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(seen.borrow().first(), Some(&(0, 3)));
+        assert_eq!(seen.borrow().last(), Some(&(3, 3)));
+
+        // Stopped before the first file: nothing read, nothing found (#985).
+        let stop = AtomicBool::new(true);
+        let (groups, stopped) = app
+            .find_duplicates_with("artist_title", &stop, &|_, _| {})
+            .unwrap();
+        assert!(stopped);
+        assert!(groups.is_empty());
+        assert!(app
+            .audio_duplicate_candidates_with(&stop, &|_, _| {})
+            .is_empty());
+        assert!(app
+            .sound_duplicate_candidates_with(&stop, &|_, _| {})
+            .is_empty());
     }
 
     /// A silent 16-bit mono PCM WAV of `secs` seconds at `rate`.

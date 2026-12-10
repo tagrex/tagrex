@@ -124,6 +124,7 @@ export const ru = {
   "dedup.criterionHint.hash": "Файл совпадает байт в байт.",
   "dedup.stop": "Остановить",
   "dedup.stopping": "Останавливаю…",
+  "activity.dedupRead": "Чтение библиотеки…",
   "activity.dedupQuick": "Сравниваю звук…",
   "activity.dedupFull": "Проверяю совпадения…",
   "activity.dedupPrint": "Слушаю файлы…",

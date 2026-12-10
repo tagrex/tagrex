@@ -39,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   with one copy is no longer shown. The note that DEDUPLICATOR changes nothing
   now says nothing changes until marked copies are moved
   ([#984](https://github.com/tagrex/tagrex/issues/984)).
+- Every DEDUPLICATOR scan shows its progress: the activity card counts the
+  files read, as opening a folder does, and the results area says the same
+  while they fill. A scan by tags, length, size or bytes can now be stopped
+  from the card, the Scan button or Escape, and shows the sets found among
+  the files read so far; the decoding scans report reading the library too
+  ([#985](https://github.com/tagrex/tagrex/issues/985)).
 - The Folder name query reads a release folder name into its parts. A
   parenthesised catalog number such as `(AA 8815)` or `(0041815_CON)` is
   offered first in the query menu as `catno:AA 8815`, which searches the

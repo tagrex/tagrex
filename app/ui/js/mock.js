@@ -1452,16 +1452,18 @@ function mockInvoke(cmd, args) {
       return Promise.resolve({ written, skipped_no_cover });
     }
     case "find_duplicates":
-      // Mock: pretend the first track has a copy in a /dupes subfolder.
-      return Promise.resolve(
-        (mockInvoke.state?.tracks || []).slice(0, 1).map((t) => ({
+      // Mock: pretend the first track has a copy in a /dupes subfolder. The
+      // sets come with whether the scan was stopped (#985).
+      return Promise.resolve({
+        cancelled: false,
+        groups: (mockInvoke.state?.tracks || []).slice(0, 1).map((t) => ({
           key: `${t.tags.artist} — ${t.tags.title}`,
           files: [
             { path: t.path, artist: t.tags.artist, title: t.tags.title, album: t.tags.album || "", duration_secs: 278, size_bytes: 8123456, bitrate_kbps: 320 },
             { path: `/music/dupes/${fileName(t.path)}`, artist: t.tags.artist, title: t.tags.title, album: t.tags.album || "", duration_secs: 278, size_bytes: 5242880, bitrate_kbps: 192 },
           ],
         })),
-      );
+      });
     // Identical audio (#821): after a pause long enough to press Stop, the
     // second track turns out to have a copy under other tags.
     case "find_audio_duplicates":
