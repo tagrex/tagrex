@@ -32,6 +32,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   unmarked copy of a set cannot be marked, the row menu marks and unmarks the
   selection, and the count and size of the marked copies show above the
   results ([#983](https://github.com/tagrex/tagrex/issues/983)).
+- DEDUPLICATOR moves the marked copies to the Trash. Move marked to Trash
+  asks first, naming how many files, their size and how many sets they come
+  from, and refuses while any set would lose every copy or while changes are
+  staged. The moved files leave the results and the file list, and a set left
+  with one copy is no longer shown. The note that DEDUPLICATOR changes nothing
+  now says nothing changes until marked copies are moved
+  ([#984](https://github.com/tagrex/tagrex/issues/984)).
 - The Folder name query reads a release folder name into its parts. A
   parenthesised catalog number such as `(AA 8815)` or `(0041815_CON)` is
   offered first in the query menu as `catno:AA 8815`, which searches the

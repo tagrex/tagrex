@@ -1824,6 +1824,19 @@ body.mode-deduplicator .view-tabs {
 .dup-bar .dup-marked[hidden] {
   display: none;
 }
+/* Move marked to Trash (#984): outlined in the danger colour, as a
+   destructive answer is in a dialog; the question that follows is the gate. */
+.dup-bar .dup-trash {
+  color: var(--del);
+  border-color: color-mix(in srgb, var(--del) 45%, var(--border));
+}
+.dup-bar .dup-trash:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--del) 10%, var(--bg));
+}
+.dup-bar .dup-trash[hidden],
+.dup-bar .ro-note[hidden] {
+  display: none;
+}
 /* Its count and actions sit beside the summary, not pushed to the end. */
 .dup-bar .dup-sel {
   margin-left: 0;

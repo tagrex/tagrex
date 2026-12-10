@@ -36,6 +36,9 @@ export const hooks = {
   // Make these files TAGGER's selection and switch to it: DEDUPLICATOR's
   // Select in TAGGER (#981), the one way its own selection reaches the table.
   selectInTagger: () => {},
+  // Take files out of the table without touching disk: what DEDUPLICATOR's
+  // Move marked to Trash (#984) does with the files it moved.
+  dropFromList: () => {},
   // Redraw whatever the open panel builds at runtime after a language change
   // (#50). The static markup is repainted by `applyStaticText`; this is for the
   // strings a panel writes itself — hints, counts, swapped labels.

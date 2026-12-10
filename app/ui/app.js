@@ -136,6 +136,7 @@ Object.assign(hooks, {
   renderTableHead,
   revealPath,
   selectInTagger,
+  dropFromList,
   navigablePaths: () => navPaths,
   // A language change repaints the static markup itself; the open panel builds
   // some of its own text, so it is asked to draw again (#50). The library

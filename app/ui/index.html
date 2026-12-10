@@ -311,7 +311,10 @@
               <button id="dup-sel-clear" class="icon" type="button" data-i18n-title="selBar.clearTitle" title="Clear the selection" data-i18n-aria-label="selBar.clearTitle" aria-label="Clear the selection"><svg class="ico"><use href="#i-close"/></svg></button>
             </span>
             <div class="spacer"></div>
-            <span class="ro-note"><svg class="ico"><use href="#i-lock"/></svg> <span data-i18n="dedup.readonly">Read-only — nothing is changed.</span></span>
+            <span id="dup-ro-note" class="ro-note"><svg class="ico"><use href="#i-lock"/></svg> <span data-i18n="dedup.safeNote">Nothing is changed until marked copies are moved to the Trash.</span></span>
+            <!-- Move marked to Trash (#984): shown while copies are marked, in
+                 place of the note above. -->
+            <button id="dup-trash" class="btn with-ico dup-trash" type="button" hidden><svg class="ico"><use href="#i-trash"/></svg><span data-i18n="dedup.trashMarked">Move marked to Trash…</span></button>
           </div>
           <div id="dup-results" class="dup-wrap"></div>
         </div>
@@ -851,7 +854,7 @@
             <!-- The lock line closes the form; the button is in the panel's
                  footer (#867). -->
             <div class="panel-actions">
-              <p class="ro-note panel-note"><svg class="ico"><use href="#i-lock"/></svg> <span data-i18n="dedup.readonly">Read-only — nothing is changed.</span></p>
+              <p class="ro-note panel-note"><svg class="ico"><use href="#i-lock"/></svg> <span data-i18n="dedup.safeNote">Nothing is changed until marked copies are moved to the Trash.</span></p>
             </div>
           </div>
           <div class="panel-actions panel-foot">

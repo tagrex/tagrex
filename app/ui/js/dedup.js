@@ -1,15 +1,18 @@
 // The DEDUPLICATOR mode (#40, #118, #143 split it out of app.js).
 //
-// A read-only scan: it groups the library by the chosen criterion and shows
-// what it found behind a lock banner. Nothing here changes a file — deleting a
-// duplicate is deliberately not offered.
+// A scan: it groups the library by the chosen criterion and shows what it
+// found. The results have a selection of their own (#981), never TAGGER's:
+// rows can be selected, played, shown in the file manager and handed to
+// TAGGER. They show how the copies of a set differ (#982), and copies can be
+// marked to remove (#983).
 //
-// The results have a selection of their own (#981), never TAGGER's: rows can be
-// selected, played, shown in the file manager and handed to TAGGER.
-import { el, escapeHtml, fileName, toast } from "./dom.js";
+// The one change to files made here is Move marked to Trash (#984): after a
+// confirmation, through the confined trash path the file table's own Trash
+// uses (#213), and never a permanent delete. Every set keeps a copy.
+import { confirmDialog, el, escapeHtml, fileName, toast } from "./dom.js";
 import { currentLang, t, tn } from "./i18n.js";
 import { invoke } from "./invoke.js";
-import { selectedPaths, tag, trackAt, tracks } from "./state.js";
+import { diffByPath, selectedPaths, tag, trackAt, tracks } from "./state.js";
 import { beginActivity } from "./activity.js";
 import { hooks } from "./hooks.js";
 import { customLabel, fieldLabel } from "./fields.js";
@@ -182,6 +185,7 @@ function paintResults() {
     // Stopped before anything was confirmed: that is not a clean library.
     el("dup-summary").textContent = t("dedup.stoppedEarly");
     el("dup-results").innerHTML = `<p class="empty inert-panel">${t("dedup.pickKey")}</p>`;
+    pruneToResults();
     return;
   }
   // A new scan starts its marks afresh (#983); a redraw of the same one keeps
@@ -338,6 +342,8 @@ function renderDuplicates(groups, criterion) {
     : t("dedup.none");
   if (!groups.length) {
     results.innerHTML = `<p class="empty inert-panel">${escapeHtml(t("dedup.clean"))}</p>`;
+    // Nothing listed: no selection and no marks are left (#984).
+    pruneToResults();
     return;
   }
   // Same .files table shell as the main view, so the read-only result set reads
@@ -388,8 +394,15 @@ function renderDuplicates(groups, criterion) {
     <tbody>${rows}</tbody></table>`;
   // A selection outlives a redraw (a language change, a return to the mode),
   // but only for the copies still listed.
+  pruneToResults();
+}
+
+// Keep the selection and the marks to the copies the results list, then
+// paint both. A copy whose set dissolved (#984) is no longer listed.
+function pruneToResults() {
   const listed = new Set(resultPaths());
   for (const path of [...dupSelection]) if (!listed.has(path)) dupSelection.delete(path);
+  for (const path of [...marked]) if (!listed.has(path)) marked.delete(path);
   if (anchorPath && !listed.has(anchorPath)) anchorPath = null;
   if (activePath && !listed.has(activePath)) activePath = null;
   paintSelection();
@@ -486,7 +499,64 @@ function paintMarks() {
   const summary = el("dup-marked");
   summary.hidden = !marked.size;
   summary.textContent = marked.size ? tn("dedup.marked", marked.size, { size: humanSize(total) }) : "";
+  // With copies marked, the bar offers to move them (#984) where the note
+  // that nothing changes stands otherwise.
+  el("dup-trash").hidden = !marked.size;
+  el("dup-ro-note").hidden = !!marked.size;
 }
+
+// ---- Move marked to Trash (#984) ----
+async function trashMarked() {
+  // A staged plan names files; one taken away under it would leave the plan
+  // talking about something gone, as the file table's Trash refuses too.
+  if (diffByPath) {
+    toast(t("dedup.trashStaged"), true);
+    return;
+  }
+  if (scanning || audioRunning || !last) return;
+  const paths = [...marked].filter((path) => trackAt(path));
+  if (!paths.length) return;
+  // Every set keeps a copy: the ticks already see to it, and this checks again.
+  const sets = [...setsOnScreen().values()];
+  if (sets.some((set) => set.every((path) => marked.has(path)))) {
+    toast(t("dedup.trashRefused"), true);
+    return;
+  }
+  const sizes = new Map(last.groups.flatMap((g) => g.files.map((f) => [f.path, f.size_bytes])));
+  const total = paths.reduce((sum, path) => sum + (sizes.get(path) || 0), 0);
+  const touched = sets.filter((set) => set.some((path) => paths.includes(path))).length;
+  const ok = await confirmDialog(t("confirm.trash", { files: tn("unit.file", paths.length) }), t("action.moveToTrash"), {
+    detail: t("dedup.trashDetail", { size: humanSize(total), sets: tn("unit.set", touched) }),
+    danger: true,
+  });
+  if (!ok) return;
+  let trashed;
+  try {
+    trashed = await invoke("trash_files", { paths });
+  } catch (e) {
+    toast(String(e), true);
+    return;
+  }
+  const gone = new Set(trashed);
+  // Out of the file table, and out of the results: a set left with one copy
+  // is no longer a set.
+  hooks.dropFromList(trashed);
+  for (const path of gone) {
+    marked.delete(path);
+    dupSelection.delete(path);
+  }
+  last = {
+    ...last,
+    groups: last.groups
+      .map((g) => ({ ...g, files: g.files.filter((f) => !gone.has(f.path)) }))
+      .filter((g) => g.files.length > 1),
+  };
+  // The marks left are the user's; the scan they were made for goes on.
+  markedFor = last;
+  paintResults();
+  toast(t("toast.trashed", { files: tn("unit.file", trashed.length) }));
+}
+el("dup-trash").addEventListener("click", trashMarked);
 
 // ---- the results' own selection (#981) ----
 // Its own set, never TAGGER's: what is selected here is what the row menu acts
