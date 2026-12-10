@@ -23,9 +23,9 @@ use tagrex_commands::{
     ActionGroupDto, AddFolderDto, AlignMatchDto, App, AppError, BatchDto, BlockTargetsDto,
     CandidateDto, CoverArtDto, CoverExportDto, CoverSummaryDto, DropResultDto, DuplicateFileDto,
     DuplicateGroupDto, ErrorDto, FileDetailsDto, ImportFieldDto, ImportSelectionDto,
-    ImportTrackDto, ListProgress, ListingDto, NameProbeDto, NameProbesDto, PlaceholderDto, PlanDto,
-    ProviderHub, ReleaseDto, SaveImagesDto, SearchQueryDto, SettingsDto, TagEditDto, TextLinesDto,
-    TextProbeDto, TrackDto, TransformRuleDto, UndoReportDto,
+    ImportTrackDto, ListProgress, ListingDto, NameProbeDto, NameProbesDto, PairingDto,
+    PlaceholderDto, PlanDto, ProviderHub, ReleaseDto, SaveImagesDto, SearchQueryDto, SettingsDto,
+    TagEditDto, TextLinesDto, TextProbeDto, TrackDto, TransformRuleDto, UndoReportDto,
 };
 use tagrex_core::plan::UndoMode;
 use tagrex_player::{Player, PlayerStatus};
@@ -2135,6 +2135,23 @@ async fn auto_align(
 }
 
 #[tauri::command]
+async fn pair_release(
+    state: State<'_, AppState>,
+    paths: Vec<String>,
+    tracks: Vec<ImportTrackDto>,
+) -> Result<PairingDto, ErrorDto> {
+    let state = state.inner().clone();
+    SESSION_QUEUE
+        .run(move || {
+            let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+            with_app(&state, |app| {
+                app.pair_release(&paths, &tracks).map_err(ErrorDto::from)
+            })
+        })
+        .await
+}
+
+#[tauri::command]
 async fn preview_import(
     state: State<'_, AppState>,
     paths: Vec<String>,
@@ -3219,6 +3236,7 @@ fn main() {
             save_release_images,
             preview_import,
             auto_align,
+            pair_release,
             saved_discogs_token,
             save_discogs_token,
             beatport_status,

@@ -1,0 +1,22 @@
+{
+  "name": "vinyl sides stored as discs name more discs than records: one disc, ranked by disc then number",
+  "discs": "one",
+  "files": [
+    { "title": "", "track": "1", "disc": "3", "folder": "Album", "secs": null },
+    { "title": "", "track": "1", "disc": "1", "folder": "Album", "secs": null },
+    { "title": "", "track": "1", "disc": "4", "folder": "Album", "secs": null },
+    { "title": "", "track": "1", "disc": "2", "folder": "Album", "secs": null }
+  ],
+  "tracks": [
+    { "position": "A1", "title": "Alpha", "secs": null },
+    { "position": "B1", "title": "Beta", "secs": null },
+    { "position": "C1", "title": "Gamma", "secs": null },
+    { "position": "D1", "title": "Delta", "secs": null }
+  ],
+  "expect": [
+    { "track": 2, "basis": "number", "waits": true },
+    { "track": 0, "basis": "number", "waits": true },
+    { "track": 3, "basis": "number", "waits": true },
+    { "track": 1, "basis": "number", "waits": true }
+  ]
+}

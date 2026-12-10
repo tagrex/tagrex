@@ -1,0 +1,14 @@
+{
+  "name": "two free tracks of the same length mean no pair by length",
+  "files": [
+    { "title": "", "track": "", "disc": "", "folder": "Album", "secs": 330 }
+  ],
+  "tracks": [
+    { "position": "1", "title": "Machine Mix", "secs": 200 },
+    { "position": "2", "title": "Club Mix", "secs": 330 },
+    { "position": "3", "title": "Dub Mix", "secs": 331 }
+  ],
+  "expect": [
+    { "track": 0, "basis": "number", "waits": true }
+  ]
+}

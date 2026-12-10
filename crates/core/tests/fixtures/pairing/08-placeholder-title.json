@@ -1,0 +1,15 @@
+{
+  "name": "a placeholder title counts as no title; a name containing the word does not",
+  "files": [
+    { "title": "AudioTrack 01", "track": "1", "disc": "", "folder": "Album", "secs": null },
+    { "title": "A Track Called Jack", "track": "2", "disc": "", "folder": "Album", "secs": null }
+  ],
+  "tracks": [
+    { "position": "1", "title": "Jack Your Body", "secs": null },
+    { "position": "2", "title": "A Track Called Jack", "secs": null }
+  ],
+  "expect": [
+    { "track": 0, "basis": "number", "waits": true },
+    { "track": 1, "basis": "title", "waits": false }
+  ]
+}

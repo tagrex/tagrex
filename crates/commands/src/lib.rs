@@ -39,6 +39,7 @@ use tagrex_core::model::{
     is_vinyl_position, is_writable_value, is_writable_value_at, total_needs_number_at, CoverArt,
     CoverKind, Id3v2Revision, TagBlock, TagBlockContent, TagBlockKind, TagEngine, TagField, TagMap,
 };
+use tagrex_core::pairing;
 use tagrex_core::plan::{
     ApplyProgress, BlockChange, ChangePlan, CoverChange, Executor, FieldChange, FileChange,
     FolderRename, UndoMode, UndoReport,
@@ -1934,6 +1935,34 @@ pub struct ImportTrackDto {
 pub struct AlignMatchDto {
     pub track: usize,
     pub by_isrc: bool,
+}
+
+/// One file's pair with a release track (`pairing::pair`): the track index,
+/// why, and whether the user must keep or undo it before it is used.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PairDto {
+    pub track: usize,
+    /// `isrc`, `length`, `title`, `close-title`, `moved-title`,
+    /// `length-moved`, `disagree` or `number`.
+    pub basis: String,
+    pub waits: bool,
+    /// For `disagree`: the track the length fits and the one the title fits.
+    #[serde(default)]
+    pub by_length: Option<usize>,
+    #[serde(default)]
+    pub by_title: Option<usize>,
+    /// For a swap of two title pairs: the other file (an index into the paths).
+    #[serde(default)]
+    pub partner: Option<usize>,
+}
+
+/// The pairs of a folder with a release, one entry per file in the order
+/// given, and where the discs of the files came from (`tags`, `folders` or
+/// `one`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PairingDto {
+    pub pairs: Vec<Option<PairDto>>,
+    pub discs: String,
 }
 
 /// A user-resolved import: the album-level fields plus the ordered list of
@@ -6782,6 +6811,110 @@ impl App {
         })
     }
 
+    /// Pair the selected files with a release's tracks by the pairing rules
+    /// (`tagrex_core::pairing`): disc, then length at the same position,
+    /// title, a swap check, length at another position and the track number.
+    /// A pair the evidence does not settle comes back with `waits`, and the
+    /// UI must let the user keep or undo it before importing.
+    ///
+    /// Each file brings its title, track and disc tags, the name of its folder
+    /// and its length. A file without a title, or with a placeholder one,
+    /// brings its file name instead (#527), its leading number taken off.
+    pub fn pair_release(
+        &self,
+        paths: &[PathBuf],
+        tracks: &[ImportTrackDto],
+    ) -> Result<PairingDto, AppError> {
+        let files: Vec<pairing::PairFile> = paths
+            .iter()
+            .map(|path| {
+                let track = self.read_cached(path).ok();
+                let tag = |field: TagField| {
+                    track
+                        .as_ref()
+                        .and_then(|track| track.tags.get(&field).cloned())
+                        .unwrap_or_default()
+                };
+                let mut title = tag(TagField::Title);
+                if title.trim().is_empty() || pairing::is_placeholder_title(&title) {
+                    title = path
+                        .file_stem()
+                        .map(|stem| name_without_number(&stem.to_string_lossy()))
+                        .unwrap_or_default();
+                }
+                pairing::PairFile {
+                    title,
+                    track: tag(TagField::TrackNumber),
+                    disc: tag(TagField::DiscNumber),
+                    folder: path
+                        .parent()
+                        .and_then(Path::file_name)
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                    secs: TagEngine::read_duration(path)
+                        .ok()
+                        .map(|duration| duration.as_secs())
+                        .filter(|secs| *secs > 0),
+                    isrc: tag(TagField::Isrc),
+                }
+            })
+            .collect();
+        let release: Vec<pairing::PairTrack> = tracks
+            .iter()
+            .map(|track| pairing::PairTrack {
+                position: track.position.clone(),
+                disc: track.disc,
+                title: track.title.clone(),
+                secs: track.duration_secs,
+                isrc: track.isrc.clone().unwrap_or_default(),
+            })
+            .collect();
+        let result = pairing::pair(&files, &release);
+        let pairs = result
+            .pairs
+            .iter()
+            .map(|pair| {
+                pair.map(|pair| {
+                    let (basis, by_length, by_title, partner) = match pair.basis {
+                        pairing::Basis::Isrc => ("isrc", None, None, None),
+                        pairing::Basis::Length => ("length", None, None, None),
+                        pairing::Basis::Title { moved: true, .. } => {
+                            ("moved-title", None, None, None)
+                        }
+                        pairing::Basis::Title { close: true, .. } => {
+                            ("close-title", None, None, None)
+                        }
+                        pairing::Basis::Title { .. } => ("title", None, None, None),
+                        pairing::Basis::LengthMoved => ("length-moved", None, None, None),
+                        pairing::Basis::Disagree {
+                            by_length,
+                            by_title,
+                            partner,
+                        } => ("disagree", Some(by_length), Some(by_title), partner),
+                        pairing::Basis::Number => ("number", None, None, None),
+                    };
+                    PairDto {
+                        track: pair.track,
+                        basis: basis.to_string(),
+                        waits: pair.waits,
+                        by_length,
+                        by_title,
+                        partner,
+                    }
+                })
+            })
+            .collect();
+        let discs = match result.discs {
+            pairing::DiscSource::Tags => "tags",
+            pairing::DiscSource::Folders => "folders",
+            pairing::DiscSource::One => "one",
+        };
+        Ok(PairingDto {
+            pairs,
+            discs: discs.to_string(),
+        })
+    }
+
     /// Align the selected files to a release's tracks by content rather than by
     /// position (#53).
     ///
@@ -7570,6 +7703,24 @@ fn front_cover_change(
 
 /// The images in `dir` that can be embedded (#824): `.jpg`, `.jpeg` and
 /// `.png` files, in natural name order.
+/// A file name as a title for pairing: the track number in front and the
+/// separator after it taken off, `"01 - Reap (What You Sow)"` ->
+/// `"Reap (What You Sow)"`. A name that is only a number stays as it is.
+fn name_without_number(stem: &str) -> String {
+    let name = stem.trim();
+    let after_number = name.trim_start_matches(|c: char| c.is_ascii_digit());
+    if after_number.len() == name.len() {
+        return name.to_string();
+    }
+    let rest = after_number
+        .trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '-' | '.' | '_' | ')'));
+    if rest.is_empty() {
+        name.to_string()
+    } else {
+        rest.trim_end().to_string()
+    }
+}
+
 fn folder_images(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -16457,6 +16608,63 @@ mod tests {
                 "should reject {name:?}"
             );
         }
+    }
+
+    // The pairing rules on real files: a title pair at another position is
+    // made and does not wait; a file whose title fits nothing pairs by its
+    // number and waits for the user.
+    #[test]
+    fn pair_release_pairs_by_title_and_holds_a_number_only_pair() {
+        let dir = TempDir::new("pair-release");
+        let a = dir.tagged_flac("a.flac", "Plastic", "Sexy Groove");
+        let b = dir.tagged_flac("b.flac", "B.B.E.", "Seven Days And One Week");
+        let c = dir.tagged_flac("c.flac", "Someone", "Nothing Alike");
+        let app = open_app(&dir);
+        let track = |position: &str, title: &str| ImportTrackDto {
+            disc: None,
+            position: position.into(),
+            artist: String::new(),
+            title: title.into(),
+            duration_secs: None,
+            isrc: None,
+            bpm: None,
+            key: None,
+            composers: Vec::new(),
+            lyricists: Vec::new(),
+            remixers: Vec::new(),
+        };
+        let tracks = vec![
+            track("1", "Seven Days And One Week"),
+            track("2", "Sexy Groove"),
+            track("3", "Something Else Entirely"),
+        ];
+        let pairing = app.pair_release(&[a, b, c], &tracks).unwrap();
+        let got: Vec<_> = pairing
+            .pairs
+            .iter()
+            .map(|p| p.as_ref().map(|p| (p.track, p.basis.as_str(), p.waits)))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                Some((1, "moved-title", false)),
+                Some((0, "moved-title", false)),
+                Some((2, "number", true)),
+            ]
+        );
+        assert_eq!(pairing.discs, "one");
+    }
+
+    #[test]
+    fn a_file_name_loses_its_track_number_for_pairing() {
+        assert_eq!(
+            name_without_number("01 Reap (What You Sow)"),
+            "Reap (What You Sow)"
+        );
+        assert_eq!(name_without_number("07 - The Sound"), "The Sound");
+        assert_eq!(name_without_number("3. Intro"), "Intro");
+        assert_eq!(name_without_number("Intro"), "Intro");
+        assert_eq!(name_without_number("1999"), "1999");
     }
 
     #[test]

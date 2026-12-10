@@ -1518,6 +1518,26 @@ function mockInvoke(cmd, args) {
         })
       );
     }
+    case "pair_release": {
+      // Mock of the pairing rules (pairing.rs), enough to show the wait bar:
+      // an equal title pairs, every other file takes the free track at its
+      // place in the selection by number and waits for the user.
+      const titles = args.tracks.map((t) => t.title.toLowerCase());
+      const used = new Set();
+      const pairs = args.paths.map((p) => {
+        const t = findTrack(p);
+        const i = t ? titles.indexOf((t.tags.title || "").toLowerCase()) : -1;
+        if (i < 0 || used.has(i)) return null;
+        used.add(i);
+        return { track: i, basis: "title", waits: false };
+      });
+      pairs.forEach((pair, n) => {
+        if (pair || n >= args.tracks.length || used.has(n)) return;
+        used.add(n);
+        pairs[n] = { track: n, basis: "number", waits: true };
+      });
+      return Promise.resolve({ pairs, discs: "one" });
+    }
     // One file per group; the mock just says how many it would have written.
     case "export_playlists":
       return Promise.resolve(["/library/one.m3u", "/library/two.m3u"]);

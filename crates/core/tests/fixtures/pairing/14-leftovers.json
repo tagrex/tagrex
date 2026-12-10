@@ -1,0 +1,17 @@
+{
+  "name": "a file with no track left stays unpaired",
+  "files": [
+    { "title": "Alpha", "track": "1", "disc": "", "folder": "Album", "secs": null },
+    { "title": "Beta", "track": "2", "disc": "", "folder": "Album", "secs": null },
+    { "title": "Bonus Beats", "track": "3", "disc": "", "folder": "Album", "secs": null }
+  ],
+  "tracks": [
+    { "position": "1", "title": "Alpha", "secs": null },
+    { "position": "2", "title": "Beta", "secs": null }
+  ],
+  "expect": [
+    { "track": 0, "basis": "title", "waits": false },
+    { "track": 1, "basis": "title", "waits": false },
+    null
+  ]
+}

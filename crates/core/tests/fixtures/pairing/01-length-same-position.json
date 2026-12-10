@@ -1,0 +1,15 @@
+{
+  "name": "lengths agree at the same position",
+  "files": [
+    { "title": "Morning Train", "track": "1", "disc": "", "folder": "Album", "secs": 312 },
+    { "title": "Evening Boat", "track": "2", "disc": "", "folder": "Album", "secs": 246 }
+  ],
+  "tracks": [
+    { "position": "1", "title": "Morning Train (Original Mix)", "secs": 311 },
+    { "position": "2", "title": "Evening Boat", "secs": 245 }
+  ],
+  "expect": [
+    { "track": 0, "basis": "length", "waits": false },
+    { "track": 1, "basis": "length", "waits": false }
+  ]
+}

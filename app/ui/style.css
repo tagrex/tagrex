@@ -92,6 +92,10 @@
   /* A TagRex Next build's own colour (#819): wordmark, badge. Yellow as text,
      dark enough to clear AA on the light background. */
   --edition-ink: #8a6100;
+  /* A pair that waits for the user's word (pairing.rs): amber, apart from the
+     green and red of the length deltas in lightness as well as hue. */
+  --wait-ink: #9a5800;
+  --wait-soft: #fbf0dc;
   --add: #15803d;
   --del: #dc2626;
   --row-hover: #eef1f5;
@@ -242,6 +246,8 @@
     --accent-ink: #14a67d;
     --accent-soft: #142e2b;
     --edition-ink: #f0c43c;
+    --wait-ink: #f5a524;
+    --wait-soft: #33281a;
     /* Apart in lightness, not only in hue (#783): at equal lightness green and
        red are one khaki under deuteranopia. The red still clears AA as text on
        its own 18% tint (the mask builder's clash row on hover). */
@@ -268,6 +274,8 @@
   --accent-ink: #14a67d;
   --accent-soft: #142e2b;
   --edition-ink: #f0c43c;
+  --wait-ink: #f5a524;
+  --wait-soft: #33281a;
   /* Apart in lightness, not only in hue (#783): at equal lightness green and
      red are one khaki under deuteranopia. The red still clears AA as text on
      its own 18% tint (the mask builder's clash row on hover). */
@@ -5177,6 +5185,82 @@ button.tk-art-btn > .ico:last-child {
 }
 .tk-delta.off {
   color: var(--del);
+}
+
+/* Pairs that wait for the user (pairing.rs). The track row carries an amber
+   bar and number; the wait bar above the list says why and offers the choices.
+   Row height is untouched: the list is windowed and measures one row of each
+   kind. */
+.release-tracklist tr.tk-wait td.tk-lead {
+  box-shadow: inset 3px 0 0 0 var(--wait-ink), 1px 0 0 0 var(--border);
+}
+.release-tracklist tr.tk-wait .tk-num {
+  color: var(--wait-ink);
+  font-weight: var(--fw-medium);
+}
+.release-tracklist tr.tk-wait td.tk-track {
+  cursor: pointer;
+}
+.release-tracklist tr.tk-wait.focus td {
+  background: var(--wait-soft);
+}
+.tk-waitbar {
+  margin: 0 10px 7px;
+  padding: 7px 9px;
+  border: 1px solid var(--wait-ink);
+  border-radius: 6px;
+  background: var(--wait-soft);
+  font-size: var(--text-xs);
+  display: grid;
+  gap: 3px;
+}
+.tk-waitbar[hidden] {
+  display: none;
+}
+.tk-wait-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.tk-wait-count {
+  color: var(--wait-ink);
+  font-weight: var(--fw-medium);
+}
+.tk-wait-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.tk-flip {
+  display: inline-flex;
+  transform: scaleX(-1);
+}
+.tk-wait-track {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.tk-wait-num {
+  color: var(--wait-ink);
+  font-weight: var(--fw-medium);
+}
+.tk-wait-title,
+.tk-wait-file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tk-wait-why,
+.tk-wait-file {
+  color: var(--muted);
+}
+.tk-wait-acts {
+  display: flex;
+  gap: 6px;
+  margin-top: 3px;
 }
 
 /* The tally of matching lengths, left of the "N / M selected" readout in the

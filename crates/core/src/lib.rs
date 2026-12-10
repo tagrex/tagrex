@@ -12,6 +12,7 @@ pub mod journal;
 pub mod mask;
 pub mod matching;
 pub mod model;
+pub mod pairing;
 pub mod plan;
 pub mod provider;
 pub mod scanner;

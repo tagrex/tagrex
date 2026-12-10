@@ -59,6 +59,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   or `TXXX:LYRICIST` written by another tagger folds into the field and is
   replaced by the standard frame on the next save
   ([#965](https://github.com/tagrex/tagrex/issues/965)).
+- Auto-match on a release card pairs files with tracks by new rules, run per
+  disc: a shared ISRC, then disc tags or `CD1` / `Disc 2` folders, length at
+  the same position, title (case, punctuation and diacritics aside, in any
+  script), a check for two swapped tracks, length at another position and,
+  last, the track number. A placeholder title such as "Track 7" counts as no
+  title. A pair the evidence does not settle waits for you: a number-only
+  pair, a length that fits one track while the title fits another, or a
+  vinyl pair by length at another position. Its row is marked, a bar above
+  the tracklist says why and offers Keep pair / Unpair (or Pair by length /
+  Pair by title), and the import refuses to run until every such pair is
+  settled ([#977](https://github.com/tagrex/tagrex/issues/977)).
 
 ### Fixed
 

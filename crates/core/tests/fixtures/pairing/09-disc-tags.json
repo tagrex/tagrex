@@ -1,0 +1,20 @@
+{
+  "name": "disc tags are trusted when they name as many discs as the release has",
+  "discs": "tags",
+  "files": [
+    { "title": "", "track": "1", "disc": "1", "folder": "Album", "secs": null },
+    { "title": "", "track": "1", "disc": "2", "folder": "Album", "secs": null },
+    { "title": "", "track": "2", "disc": "2", "folder": "Album", "secs": null }
+  ],
+  "tracks": [
+    { "position": "1-1", "disc": 1, "title": "Alpha", "secs": null },
+    { "position": "1-2", "disc": 1, "title": "Beta", "secs": null },
+    { "position": "2-1", "disc": 2, "title": "Gamma", "secs": null },
+    { "position": "2-2", "disc": 2, "title": "Delta", "secs": null }
+  ],
+  "expect": [
+    { "track": 0, "basis": "number", "waits": true },
+    { "track": 2, "basis": "number", "waits": true },
+    { "track": 3, "basis": "number", "waits": true }
+  ]
+}

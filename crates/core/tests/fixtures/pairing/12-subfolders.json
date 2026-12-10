@@ -1,0 +1,19 @@
+{
+  "name": "without disc tags the subfolders name the discs",
+  "discs": "folders",
+  "files": [
+    { "title": "", "track": "1", "disc": "", "folder": "CD1", "secs": null },
+    { "title": "", "track": "2", "disc": "", "folder": "CD1", "secs": null },
+    { "title": "", "track": "1", "disc": "", "folder": "CD 2", "secs": null }
+  ],
+  "tracks": [
+    { "position": "1-1", "disc": 1, "title": "Alpha", "secs": null },
+    { "position": "1-2", "disc": 1, "title": "Beta", "secs": null },
+    { "position": "2-1", "disc": 2, "title": "Gamma", "secs": null }
+  ],
+  "expect": [
+    { "track": 0, "basis": "number", "waits": true },
+    { "track": 1, "basis": "number", "waits": true },
+    { "track": 2, "basis": "number", "waits": true }
+  ]
+}

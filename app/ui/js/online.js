@@ -1071,6 +1071,9 @@ function refreshReleaseMatches() {
   for (const id of expandedIds) {
     const card = cardEl(id);
     const release = releaseCache.get(id);
+    // A pairing is about the files it was made for (pairing.rs).
+    const state = card && tracklistState.get(card);
+    if (state?.match && state.match.selection !== selectionSignature()) dropEngineMatch(card);
     if (card && release && card.querySelector(".release-tracklist")?.dataset.loaded === "1") {
       applyDurationDeltas(card, release);
     }
@@ -1089,6 +1092,12 @@ const tracklistState = new WeakMap(); // card element -> { release, rows, checke
 const WINDOW_MARGIN_PX = 1000; // drawn beyond each edge of the view
 const WINDOW_CHUNK = 32; // the window moves this many rows at a time
 
+// The tooltip of a track row whose pair waits. Outside trackRowHtml, where
+// `t` names the track rather than the translation.
+function waitRowTitle() {
+  return t("pair.rowTitle");
+}
+
 function trackRowHtml(state, i, even = false) {
   const { release } = state;
   const t = release.tracks[i];
@@ -1096,9 +1105,14 @@ function trackRowHtml(state, i, even = false) {
   // otherwise it's noise on every row; it truncates before the title.
   const differs = t.artist && t.artist !== release.artist;
   const artistEl = differs ? `<span class="tk-a">${escapeHtml(t.artist)}</span>` : "";
-  return `<tr class="tk-row${even ? " even" : ""}">
+  // A pair that waits for the user (pairing.rs) is marked, and a click on it
+  // shows it in the wait bar above the list.
+  const waits = state.waits.has(i);
+  const waitCls = waits ? ` tk-wait${state.focus === i ? " focus" : ""}` : "";
+  const waitAttr = waits ? ` data-wait="${i}" title="${escapeHtml(waitRowTitle())}"` : "";
+  return `<tr class="tk-row${even ? " even" : ""}${waitCls}">
     <td class="tk-lead"><span class="tk-lead-inner"><input type="checkbox"${state.checked[i] ? " checked" : ""} data-i="${i}" /><span class="tk-num">${escapeHtml(t.position)}</span></span></td>
-    <td class="tk-track"><span class="tk-track-inner"><span class="tk-t" title="${escapeHtml(t.title)}">${escapeHtml(t.title)}</span>${artistEl}</span></td>
+    <td class="tk-track"${waitAttr}><span class="tk-track-inner"><span class="tk-t" title="${escapeHtml(t.title)}">${escapeHtml(t.title)}</span>${artistEl}</span></td>
     <td class="tk-dur">${durationCell(t, state.pairs.get(i))}</td>
   </tr>`;
 }
@@ -1384,6 +1398,12 @@ function renderTracklist(card, release) {
     // Every track starts ticked; the ticks live here, not in the rows.
     checked: new Uint8Array(release.tracks.length).fill(1),
     pairs: new Map(),
+    // The last Auto-match (pairing.rs): every pair it made, the ones that wait
+    // for the user (track index -> why), the one shown in the wait bar, and
+    // the selection and file order it was made for.
+    match: null, // { pairs: [{ path, track }], unmatched: [path], selection, order }
+    waits: new Map(),
+    focus: -1,
     offsets: null, // where each drawn row starts, once a row of each kind is measured
     heights: null,
     start: -1,
@@ -1442,6 +1462,7 @@ function renderTracklist(card, release) {
       <button class="btn-sm" data-act="embed" title="${escapeHtml(t("online.embedTitle"))}">${t("online.embed")}</button>
       ${saveBtn}
     </div>
+    <div class="tk-waitbar" hidden></div>
     ${labelPicker}
     <div class="tracklist-scroll"><table>
       <thead><tr class="tk-head">
@@ -1539,7 +1560,13 @@ function applyMatchOrder(card, paths, matchedPairs, unmatched) {
   const state = tracklistState.get(card);
   if (state) {
     state.checked.forEach((_, i) => (state.checked[i] = wanted.has(i) ? 1 : 0));
+    // A new order is a new pairing: what waited for the user belonged to the
+    // last one. Auto-match sets its own waits after this.
+    state.match = null;
+    state.waits = new Map();
+    state.focus = -1;
     renderWindow(card, true);
+    renderWaitBar(card);
   }
   updateTracklistCount(card);
   // Matched files first, in release order; anything unmatched keeps its own
@@ -1793,8 +1820,12 @@ async function autoMatchToRelease(card) {
   }
   const releaseTracks = releaseTrackRefs(release);
   try {
-    // Each entry is { track, by_isrc } or null (#54).
-    const aligned = await invoke("auto_align", { paths, tracks: releaseTracks });
+    // The pairing rules (pairing.rs): one entry per file, null or
+    // { track, basis, waits, by_length, by_title, partner }. A pair the
+    // evidence does not settle comes back with `waits`, and the import stays
+    // shut until the user has kept or undone it.
+    const pairing = await invoke("pair_release", { paths, tracks: releaseTracks });
+    const aligned = pairing.pairs;
     // The import pairs the i-th ENABLED track with the i-th file, so a match is
     // only usable if the ticks agree with it (#185). Tick exactly the tracks
     // that matched, untick the rest, and put the files in the order of the
@@ -1804,19 +1835,32 @@ async function autoMatchToRelease(card) {
     // nowhere to go and was silently demoted to filler.
     const matchedPairs = [];
     const unmatched = [];
+    const waits = new Map();
     paths.forEach((path, i) => {
-      const k = aligned[i] ? aligned[i].track : null;
-      if (k === null || k === undefined) unmatched.push(path);
-      else matchedPairs.push({ path, track: k });
+      const pair = aligned[i];
+      if (!pair) {
+        unmatched.push(path);
+        return;
+      }
+      matchedPairs.push({ path, track: pair.track });
+      if (pair.waits) {
+        waits.set(pair.track, {
+          path,
+          basis: pair.basis,
+          byLength: pair.by_length ?? null,
+          byTitle: pair.by_title ?? null,
+          partner: pair.partner != null ? paths[pair.partner] : null,
+        });
+      }
     });
     const hits = aligned.filter((m) => m);
     const matched = hits.length;
-    if (matched) applyMatchOrder(card, paths, matchedPairs, unmatched);
+    if (matched) setEngineMatch(card, paths, matchedPairs, unmatched, waits);
     // Names have had their say, whatever they said; the button now offers the
     // other rule (#191) — for names that match perfectly while the lengths
     // disagree, and for names that matched nothing at all.
     armLengthMatch(card);
-    const byIsrc = hits.filter((m) => m.by_isrc).length;
+    const byIsrc = hits.filter((m) => m.basis === "isrc").length;
     // Surface *why* — an ISRC match is exact, worth calling out (#54).
     const isrcNote = byIsrc ? " " + t("match.byIsrc", { count: byIsrc }) : "";
     // Say when the release carries tracks this folder doesn't, so the ticks
@@ -1836,6 +1880,9 @@ async function autoMatchToRelease(card) {
         }) +
         (verdict.suggestsOther ? t("match.pressAgain") : "")
       : "";
+    // Pairs that wait for the user are said first: nothing imports until they
+    // are settled.
+    const waitNote = waits.size ? ". " + t("match.waiting", { pairs: tn("unit.pair", waits.size) }) : "";
     toast(
       matched
         ? t("toast.match.byName", {
@@ -1844,13 +1891,197 @@ async function autoMatchToRelease(card) {
             isrc: isrcNote,
             dropped: droppedNote,
             lengths: lengthNote,
-          })
+          }) + waitNote
         : t("toast.match.none"),
-      matched === 0 || verdict.off > 0,
+      matched === 0 || verdict.off > 0 || waits.size > 0,
     );
   } catch (e) {
     toast(String(e), true);
   }
+}
+
+// ---- pairs that wait for the user (pairing.rs) ----
+// Auto-match pairs every file it can, but a pair the evidence does not settle
+// (a track number alone, a length that fits one track while the title fits
+// another, a vinyl pair by length at another position) is held: the track row
+// is marked, the wait bar above the list says why and offers the choices, and
+// the import refuses to run until every such pair is kept or undone. No pair
+// may be silently wrong.
+
+// Put an Auto-match's pairs in place: tick and order as any match does, then
+// remember the pairs and which of them wait.
+function setEngineMatch(card, paths, pairs, unmatched, waits) {
+  applyMatchOrder(card, paths, pairs.slice(), unmatched.slice());
+  const state = tracklistState.get(card);
+  if (!state) return;
+  state.match = {
+    pairs: pairs.map((p) => ({ ...p })),
+    unmatched: unmatched.slice(),
+    paths: paths.slice(),
+    selection: selectionSignature(),
+    order: selectedPaths().join("\n"),
+  };
+  state.waits = waits;
+  state.focus = waits.size ? Math.min(...waits.keys()) : -1;
+  renderWindow(card, true);
+  renderWaitBar(card);
+}
+
+// Forget a card's pairing: the selection it was made for has changed.
+function dropEngineMatch(card) {
+  const state = tracklistState.get(card);
+  if (!state || (!state.match && !state.waits.size)) return;
+  state.match = null;
+  state.waits = new Map();
+  state.focus = -1;
+  renderWindow(card, true);
+  renderWaitBar(card);
+}
+
+function waitReason(state, i, wait) {
+  const pos = (k) => state.release.tracks[k]?.position || String(k + 1);
+  switch (wait.basis) {
+    case "number":
+      return t("pair.why.number");
+    case "length-moved":
+      return t("pair.why.lengthMoved");
+    case "disagree":
+      return t("pair.why.disagree", { length: pos(wait.byLength), title: pos(wait.byTitle) });
+    default:
+      return t("pair.why.moved");
+  }
+}
+
+function fileLabel(path) {
+  const track = trackAt(path);
+  const title = track?.tags?.title;
+  const name = path.split(/[\\/]/).pop();
+  return title ? `${title} · ${name}` : name;
+}
+
+function renderWaitBar(card) {
+  const state = tracklistState.get(card);
+  const bar = card.querySelector(".tk-waitbar");
+  if (!state || !bar) return;
+  const waiting = [...state.waits.keys()].sort((a, b) => a - b);
+  if (!waiting.length) {
+    bar.hidden = true;
+    bar.innerHTML = "";
+    return;
+  }
+  if (!state.waits.has(state.focus)) state.focus = waiting[0];
+  const i = state.focus;
+  const wait = state.waits.get(i);
+  const track = state.release.tracks[i];
+  const file = trackAt(wait.path);
+  const lengths =
+    file?.duration_secs && track.duration_secs
+      ? ` · ${fmtTime(file.duration_secs)} / ${fmtTime(track.duration_secs)}`
+      : "";
+  const choices =
+    wait.basis === "disagree"
+      ? `<button class="btn-sm" data-act="wait-length">${t("pair.byLength")}</button>
+         <button class="btn-sm" data-act="wait-title">${t("pair.byTitle")}</button>`
+      : `<button class="btn-sm" data-act="wait-keep">${t("pair.keep")}</button>
+         <button class="btn-sm" data-act="wait-unpair">${t("pair.unpair")}</button>`;
+  const nav =
+    waiting.length > 1
+      ? `<span class="tk-wait-nav">
+           <button class="btn-sm io" data-act="wait-prev" aria-label="${escapeHtml(t("pair.prev"))}"><span class="tk-flip">${ico("chevron-right")}</span></button>
+           <span class="tk-wait-pos">${t("pair.nOf", { n: waiting.indexOf(i) + 1, total: waiting.length })}</span>
+           <button class="btn-sm io" data-act="wait-next" aria-label="${escapeHtml(t("pair.next"))}">${ico("chevron-right")}</button>
+         </span>`
+      : "";
+  bar.hidden = false;
+  bar.innerHTML = `
+    <div class="tk-wait-head">
+      <span class="tk-wait-count">${t("pair.waitCount", { pairs: tn("unit.pair", waiting.length) })}</span>
+      ${nav}
+    </div>
+    <div class="tk-wait-track"><span class="tk-wait-num">${escapeHtml(track.position)}</span>
+      <span class="tk-wait-title" title="${escapeHtml(track.title)}">${escapeHtml(track.title)}</span></div>
+    <div class="tk-wait-why">${escapeHtml(waitReason(state, i, wait))}${lengths}</div>
+    <div class="tk-wait-file" title="${escapeHtml(wait.path)}">${escapeHtml(t("pair.file", { name: fileLabel(wait.path) }))}</div>
+    <div class="tk-wait-acts">${choices}</div>`;
+}
+
+// Show the waiting pair of track `i` in the bar and bring its row into view.
+function focusWait(card, i) {
+  const state = tracklistState.get(card);
+  if (!state || !state.waits.has(i)) return;
+  state.focus = i;
+  renderWindow(card, true);
+  renderWaitBar(card);
+}
+
+function stepWait(card, by) {
+  const state = tracklistState.get(card);
+  if (!state || !state.waits.size) return;
+  const waiting = [...state.waits.keys()].sort((a, b) => a - b);
+  const at = Math.max(0, waiting.indexOf(state.focus));
+  focusWait(card, waiting[(at + by + waiting.length) % waiting.length]);
+}
+
+// Lay the files out again from the card's pairs after the user changed one.
+function reapplyEngineMatch(card) {
+  const state = tracklistState.get(card);
+  if (!state?.match) return;
+  const { pairs, unmatched, paths } = state.match;
+  const waits = state.waits;
+  const focus = state.focus;
+  applyMatchOrder(card, paths, pairs.slice(), unmatched.slice());
+  state.match = { pairs, unmatched, paths, selection: selectionSignature(), order: selectedPaths().join("\n") };
+  state.waits = waits;
+  state.focus = waits.has(focus) ? focus : waits.size ? Math.min(...waits.keys()) : -1;
+  renderWindow(card, true);
+  renderWaitBar(card);
+}
+
+// The user settles the waiting pair of track `i`.
+//   keep    the pair stays as it is
+//   unpair  the file takes no track and keeps its tags
+//   length / title   a pair whose length and title disagree goes to the track
+//           that one points to; a file already there takes the track this one
+//           leaves, and waits in turn unless that is exactly its own other choice
+function resolveWait(card, i, how) {
+  const state = tracklistState.get(card);
+  const wait = state?.waits.get(i);
+  if (!state?.match || !wait) return;
+  const { match } = state;
+  if (how === "keep") {
+    state.waits.delete(i);
+    // A swap is one question about two files: keeping one keeps both.
+    if (wait.partner) {
+      for (const [k, w] of state.waits) if (w.path === wait.partner && w.partner === wait.path) state.waits.delete(k);
+    }
+  } else if (how === "unpair") {
+    state.waits.delete(i);
+    match.pairs = match.pairs.filter((p) => p.track !== i);
+    match.unmatched.push(wait.path);
+  } else {
+    const target = how === "length" ? wait.byLength : wait.byTitle;
+    state.waits.delete(i);
+    if (target !== i && target != null) {
+      const mine = match.pairs.find((p) => p.track === i);
+      const other = match.pairs.find((p) => p.track === target);
+      mine.track = target;
+      if (other) {
+        other.track = i;
+        const theirs = state.waits.get(target);
+        state.waits.delete(target);
+        // The other file was asked the mirror question (a swap, or two pairs
+        // whose length and title cross): this answer settles it too.
+        const settled =
+          theirs && theirs.basis === "disagree" && (theirs.byLength === i || theirs.byTitle === i);
+        if (!settled) state.waits.set(i, { path: other.path, basis: "moved", byLength: null, byTitle: null, partner: null });
+      }
+    } else if (wait.partner) {
+      // The file stays; so does its partner in the swap.
+      for (const [k, w] of state.waits) if (w.path === wait.partner) state.waits.delete(k);
+    }
+  }
+  reapplyEngineMatch(card);
+  if (!state.waits.size) toast(t("pair.allSettled"));
 }
 
 async function embedCoverFrom(card) {
@@ -1992,7 +2223,19 @@ async function importRelease(card) {
     return;
   }
   const release = releaseCache.get(card.dataset.id);
-  const asked = orderTheLengthsAskFor(card, release, paths);
+  // Pairs Auto-match could not settle wait for the user (pairing.rs): the
+  // import stays shut until each is kept or undone.
+  const state = tracklistState.get(card);
+  if (state?.waits.size) {
+    focusWait(card, state.waits.has(state.focus) ? state.focus : Math.min(...state.waits.keys()));
+    card.querySelector(".tk-waitbar")?.scrollIntoView({ block: "nearest" });
+    toast(t("pair.decideFirst", { pairs: tn("unit.pair", state.waits.size) }), true);
+    return;
+  }
+  // A pairing the user has just settled is the order; the lengths had their
+  // say in it already, so they do not ask again (#774).
+  const settled = state?.match && state.match.order === paths.join("\n");
+  const asked = settled ? null : orderTheLengthsAskFor(card, release, paths);
   if (asked) {
     const choice = await choiceDialog(
       t("import.orderContradicts", { files: tn("unit.file", asked.contradicted) }),
@@ -2226,6 +2469,14 @@ el("release-list").addEventListener("click", (e) => {
     saveReleaseImages(card, act === "save-all");
   } else if (act === "import") {
     importRelease(card);
+  } else if (act === "wait-keep" || act === "wait-unpair" || act === "wait-length" || act === "wait-title") {
+    const state = tracklistState.get(card);
+    if (state) resolveWait(card, state.focus, act.slice(5));
+  } else if (act === "wait-prev" || act === "wait-next") {
+    stepWait(card, act === "wait-next" ? 1 : -1);
+  } else if (e.target.closest(".release-tracklist td[data-wait]")) {
+    // A marked row shows its waiting pair in the bar above the list.
+    focusWait(card, Number(e.target.closest("td[data-wait]").dataset.wait));
   } else if (e.target.closest(".release-tracklist tr.tk-section")) {
     // A disc heading ticks or unticks the tracks under it (#794).
     toggleSection(card, Number(e.target.closest("tr.tk-section").dataset.k));
@@ -2260,7 +2511,14 @@ el("release-list").addEventListener("change", (e) => {
     renderWindow(card, true);
     updateTracklistCount(card);
   } else if (e.target.matches(".release-tracklist tbody .tk-lead input")) {
-    state.checked[Number(e.target.dataset.i)] = e.target.checked ? 1 : 0;
+    const i = Number(e.target.dataset.i);
+    // Unticking a track whose pair waits is the same answer as Unpair: the
+    // file leaves the pairing instead of sliding onto the next ticked track.
+    if (!e.target.checked && state.waits.has(i)) {
+      resolveWait(card, i, "unpair");
+      return;
+    }
+    state.checked[i] = e.target.checked ? 1 : 0;
     updateTracklistCount(card);
   }
 });

@@ -1,0 +1,18 @@
+{
+  "name": "titles pair without lengths: equal, close and moved",
+  "files": [
+    { "title": "Evening Boat", "track": "1", "disc": "", "folder": "Album", "secs": null },
+    { "title": "Morning Train", "track": "2", "disc": "", "folder": "Album", "secs": null },
+    { "title": "Silver Lake (Dub)", "track": "3", "disc": "", "folder": "Album", "secs": null }
+  ],
+  "tracks": [
+    { "position": "1", "title": "Morning Train", "secs": null },
+    { "position": "2", "title": "Evening Boat", "secs": null },
+    { "position": "3", "title": "Silver Lake", "secs": null }
+  ],
+  "expect": [
+    { "track": 1, "basis": "moved-title", "waits": false },
+    { "track": 0, "basis": "moved-title", "waits": false },
+    { "track": 2, "basis": "close-title", "waits": false }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "length fits one track, title fits another: both wait",
+  "files": [
+    { "title": "Evening Boat", "track": "1", "disc": "", "folder": "Album", "secs": 300 },
+    { "title": "Morning Train", "track": "2", "disc": "", "folder": "Album", "secs": 250 }
+  ],
+  "tracks": [
+    { "position": "1", "title": "Morning Train", "secs": 301 },
+    { "position": "2", "title": "Evening Boat", "secs": 249 }
+  ],
+  "expect": [
+    { "track": 0, "basis": "disagree", "waits": true },
+    { "track": 1, "basis": "disagree", "waits": true }
+  ]
+}

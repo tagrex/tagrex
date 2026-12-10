@@ -1,0 +1,19 @@
+{
+  "name": "a shared ISRC pairs before everything; one shared by two tracks does not",
+  "files": [
+    { "title": "", "track": "1", "disc": "", "folder": "Album", "secs": null, "isrc": "gb-aaa-99-00002" },
+    { "title": "", "track": "2", "disc": "", "folder": "Album", "secs": null, "isrc": "GBAAA9900001" },
+    { "title": "", "track": "3", "disc": "", "folder": "Album", "secs": null, "isrc": "GBAAA9900003" }
+  ],
+  "tracks": [
+    { "position": "1", "title": "Alpha", "secs": null, "isrc": "GBAAA9900001" },
+    { "position": "2", "title": "Beta", "secs": null, "isrc": "GBAAA9900002" },
+    { "position": "3", "title": "Gamma", "secs": null, "isrc": "GBAAA9900003" },
+    { "position": "4", "title": "Gamma (Edit)", "secs": null, "isrc": "GBAAA9900003" }
+  ],
+  "expect": [
+    { "track": 1, "basis": "isrc", "waits": false },
+    { "track": 0, "basis": "isrc", "waits": false },
+    { "track": 2, "basis": "number", "waits": true }
+  ]
+}

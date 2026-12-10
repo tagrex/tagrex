@@ -1,0 +1,18 @@
+{
+  "name": "on vinyl a pair by length at another position waits",
+  "files": [
+    { "title": "", "track": "A1", "disc": "", "folder": "Album", "secs": 400 },
+    { "title": "", "track": "A2", "disc": "", "folder": "Album", "secs": 250 },
+    { "title": "", "track": "B1", "disc": "", "folder": "Album", "secs": 350 }
+  ],
+  "tracks": [
+    { "position": "A1", "title": "Alpha (Club Mix)", "secs": 401 },
+    { "position": "A2", "title": "Alpha (Dub)", "secs": 350 },
+    { "position": "B1", "title": "Alpha (Radio Edit)", "secs": 250 }
+  ],
+  "expect": [
+    { "track": 0, "basis": "length", "waits": false },
+    { "track": 2, "basis": "length-moved", "waits": true },
+    { "track": 1, "basis": "length-moved", "waits": true }
+  ]
+}

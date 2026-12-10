@@ -1,0 +1,18 @@
+{
+  "name": "two title pairs whose lengths fit each other's track are a swap",
+  "files": [
+    { "title": "Stomp To My Beat", "track": "1", "disc": "", "folder": "Album", "secs": 62 },
+    { "title": "I Know", "track": "2", "disc": "", "folder": "Album", "secs": 86 },
+    { "title": "North And Damen", "track": "3", "disc": "", "folder": "Album", "secs": 111 }
+  ],
+  "tracks": [
+    { "position": "1", "title": "Stomp To My Beat", "secs": 86 },
+    { "position": "2", "title": "I Know", "secs": 63 },
+    { "position": "3", "title": "North And Damen", "secs": 116 }
+  ],
+  "expect": [
+    { "track": 0, "basis": "disagree", "waits": true },
+    { "track": 1, "basis": "disagree", "waits": true },
+    { "track": 2, "basis": "title", "waits": false }
+  ]
+}

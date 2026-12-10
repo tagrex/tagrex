@@ -1,0 +1,19 @@
+{
+  "name": "a clear title on another disc overrules the disc tags",
+  "discs": "one",
+  "files": [
+    { "title": "Alpha", "track": "1", "disc": "1", "folder": "Album", "secs": null },
+    { "title": "Beta", "track": "1", "disc": "2", "folder": "Album", "secs": null },
+    { "title": "Gamma", "track": "2", "disc": "2", "folder": "Album", "secs": null }
+  ],
+  "tracks": [
+    { "position": "1-1", "disc": 1, "title": "Alpha", "secs": null },
+    { "position": "1-2", "disc": 1, "title": "Beta", "secs": null },
+    { "position": "2-1", "disc": 2, "title": "Gamma", "secs": null }
+  ],
+  "expect": [
+    { "track": 0, "basis": "title", "waits": false },
+    { "track": 1, "basis": "title", "waits": false },
+    { "track": 2, "basis": "title", "waits": false }
+  ]
+}
