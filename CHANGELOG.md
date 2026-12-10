@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   Play, Show in Finder and Select in TAGGER, which makes the chosen copies the
   TAGGER selection and switches there
   ([#981](https://github.com/tagrex/tagrex/issues/981)).
+- DEDUPLICATOR shows how the copies of a set differ: each copy's folder, year,
+  format, bitrate, size and whether it has a cover, beside the artist, title,
+  album and length. A value that is not the same for every copy of the set is
+  marked, and an Other tags column names the remaining tag fields that differ,
+  with each copy's values in its tooltip
+  ([#982](https://github.com/tagrex/tagrex/issues/982)).
 - The Folder name query reads a release folder name into its parts. A
   parenthesised catalog number such as `(AA 8815)` or `(0041815_CON)` is
   offered first in the query menu as `catno:AA 8815`, which searches the

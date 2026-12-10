@@ -1763,11 +1763,33 @@ body.mode-deduplicator .view-tabs {
 .files.dup-results-table tr.dup-file:focus {
   outline: none;
 }
+/* Text cells stop short so the file's facts (#982) stay in view; the whole
+   value is in the cell's tooltip or a column wide enough to read it. */
+.files.dup-results-table tr.dup-file td {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.files.dup-results-table tr.dup-file td.file {
+  max-width: 240px;
+}
 .files.dup-results-table tr.dup-file.selected td {
   background: var(--row-sel);
 }
 .files.dup-results-table tr.dup-file.selected:hover td {
   background: var(--row-sel-hover);
+}
+/* A value that is not the same for every copy of a set (#982), in the colour
+   of things waiting for a decision. Selection still tints the row under it. */
+.files.dup-results-table tr.dup-file td.dup-diff {
+  color: var(--wait-ink);
+  background: var(--wait-soft);
+}
+.files.dup-results-table tr.dup-file.selected td.dup-diff {
+  background: color-mix(in srgb, var(--wait-soft) 50%, var(--row-sel));
+}
+.files.dup-results-table td.dup-other {
+  color: var(--muted);
 }
 /* Its count and actions sit beside the summary, not pushed to the end. */
 .dup-bar .dup-sel {

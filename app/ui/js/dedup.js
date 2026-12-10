@@ -9,9 +9,10 @@
 import { el, escapeHtml, fileName, toast } from "./dom.js";
 import { currentLang, t, tn } from "./i18n.js";
 import { invoke } from "./invoke.js";
-import { selectedPaths } from "./state.js";
+import { selectedPaths, tag, trackAt } from "./state.js";
 import { beginActivity } from "./activity.js";
 import { hooks } from "./hooks.js";
+import { customLabel, fieldLabel } from "./fields.js";
 import { isPlayingPath, playTrack } from "./player.js";
 
 const AUDIO_EVENT = "tagrex://duplicate-progress";
@@ -217,6 +218,104 @@ function refreshDeduplicator() {
   }
 }
 
+// ---- how the copies of a set differ (#982) ----
+// A copy as the results show it: the scan's own facts about the file, and what
+// the open folder already listed for it (format, tags, cover). A copy the table
+// no longer lists keeps the scan's facts and leaves the rest blank.
+function copyOf(file, base) {
+  const track = trackAt(file.path);
+  const dir = dirOf(file.path);
+  const ext = file.path.includes(".") ? file.path.slice(file.path.lastIndexOf(".") + 1).toUpperCase() : "";
+  return {
+    file,
+    track,
+    dir,
+    folder: dir.split(/[\\/]/).slice(base).join("/") || dir,
+    year: track ? tag(track, "year") : "",
+    format: ((track && track.format) || ext).toUpperCase(),
+    cover: track ? !!track.has_cover : null,
+  };
+}
+
+function tagOf(copy, key) {
+  return copy.track ? tag(copy.track, key) : "";
+}
+
+// The columns, in order. `value` is what copies are compared by, `text` how
+// the cell reads when it is not the value itself. The folder is not marked
+// when it differs: copies nearly always sit in different folders, so the mark
+// would be on every row and say nothing.
+const COLUMNS = [
+  { key: "file", head: () => t("column.file"), cls: "file", value: (c) => fileName(c.file.path), title: (c) => c.file.path },
+  { key: "folder", head: () => t("dedup.col.folder"), cls: "dup-path", noDiff: true, value: (c) => c.folder, title: (c) => c.dir },
+  { key: "artist", head: () => t("field.artist"), value: (c) => c.file.artist },
+  { key: "title", head: () => t("field.title"), value: (c) => c.file.title },
+  { key: "album", head: () => t("field.album"), value: (c) => c.file.album },
+  { key: "year", head: () => t("field.year"), num: true, value: (c) => c.year },
+  { key: "format", head: () => t("dedup.col.format"), value: (c) => c.format },
+  { key: "length", head: () => t("field.length"), num: true, value: (c) => c.file.duration_secs, text: (c) => mmss(c.file.duration_secs) },
+  {
+    key: "bitrate",
+    head: () => t("dedup.col.bitrate"),
+    num: true,
+    value: (c) => c.file.bitrate_kbps || 0,
+    text: (c) => (c.file.bitrate_kbps ? `${c.file.bitrate_kbps}k` : ""),
+  },
+  { key: "size", head: () => t("dedup.col.size"), num: true, value: (c) => c.file.size_bytes, text: (c) => humanSize(c.file.size_bytes) },
+  {
+    key: "cover",
+    head: () => t("field.cover"),
+    value: (c) => c.cover,
+    text: (c) => (c.cover === null ? "" : t(c.cover ? "dedup.cover.yes" : "dedup.cover.no")),
+  },
+];
+// Where the "other tags" column goes: right after Year, the last tag column.
+const OTHER_AT = COLUMNS.findIndex((col) => col.key === "year") + 1;
+// Tags the columns already show, left out of the "other tags" list.
+const SHOWN_TAGS = new Set(["artist", "title", "album", "year"]);
+
+// The other tag fields whose values differ between the copies of a set, by
+// label: [{ key, label }]. Only copies the table lists have tags to compare.
+function otherTagDifferences(copies) {
+  const listed = copies.filter((c) => c.track);
+  if (listed.length < 2) return [];
+  const keys = new Set(listed.flatMap((c) => Object.keys(c.track.tags)));
+  return [...keys]
+    .filter((key) => !SHOWN_TAGS.has(key) && new Set(listed.map((c) => tagOf(c, key))).size > 1)
+    .map((key) => ({ key, label: tagLabel(key) }))
+    .sort((a, b) => a.label.localeCompare(b.label, currentLang()));
+}
+
+// A tag field's name as the table header gives it; a custom frame by its own
+// name, or the well-known name it has (#474).
+function tagLabel(key) {
+  if (key.startsWith("custom:")) {
+    const name = key.slice("custom:".length);
+    return customLabel(name) || name;
+  }
+  return fieldLabel(key);
+}
+
+function dirOf(path) {
+  const i = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  return i > 0 ? path.slice(0, i) : "";
+}
+
+// How many leading parts of a folder path every listed copy shares, less one:
+// the folders read from the last shared one down, so a copy in `.../lib/a` and
+// one in `.../lib/b` show as `lib/a` and `lib/b`.
+function folderBase(dirs) {
+  if (!dirs.length) return 0;
+  const split = dirs.map((dir) => dir.split(/[\\/]/));
+  let shared = split[0].length;
+  for (const parts of split.slice(1)) {
+    let i = 0;
+    while (i < shared && i < parts.length && parts[i] === split[0][i]) i += 1;
+    shared = i;
+  }
+  return Math.max(shared - 1, 0);
+}
+
 function renderDuplicates(groups, criterion) {
   const results = el("dup-results");
   const fileCount = groups.reduce((n, g) => n + g.files.length, 0);
@@ -230,26 +329,42 @@ function renderDuplicates(groups, criterion) {
   // Same .files table shell as the main view, so the read-only result set reads
   // as the workspace in a grouped state (design A7). Group rows carry an
   // "N copies" badge + the matched key.
+  const base = folderBase(groups.flatMap((g) => g.files.map((f) => dirOf(f.path))));
   const rows = groups
     .map((g) => {
-      const head = `<tr class="dup-group"><td colspan="6"><span class="dup-badge">${escapeHtml(tn("dedup.copies", g.files.length))}</span><span class="dup-key">${escapeHtml(groupLabel(g, criterion))}</span></td></tr>`;
-      const files = g.files
-        .map(
-          (f) => `<tr class="dup-file${isPlayingPath(f.path) ? " playing" : ""}" data-path="${escapeHtml(f.path)}" tabindex="-1">
-            <td class="file" title="${escapeHtml(f.path)}">${escapeHtml(fileName(f.path))}</td>
-            <td>${escapeHtml(f.artist)}</td>
-            <td>${escapeHtml(f.title)}</td>
-            <td>${escapeHtml(f.album)}</td>
-            <td class="num">${mmss(f.duration_secs)}</td>
-            <td class="num dup-note">${humanSize(f.size_bytes)}${f.bitrate_kbps ? ` · ${f.bitrate_kbps}k` : ""}</td>
-          </tr>`,
-        )
+      const head = `<tr class="dup-group"><td colspan="${COLUMNS.length + 1}"><span class="dup-badge">${escapeHtml(tn("dedup.copies", g.files.length))}</span><span class="dup-key">${escapeHtml(groupLabel(g, criterion))}</span></td></tr>`;
+      const copies = g.files.map((f) => copyOf(f, base));
+      // A column whose values are not the same for every copy is marked in
+      // each of them (#982), so the difference shows at a glance.
+      const differs = new Set(
+        COLUMNS.filter((col) => !col.noDiff && new Set(copies.map((c) => String(col.value(c)))).size > 1).map(
+          (col) => col.key,
+        ),
+      );
+      const others = otherTagDifferences(copies);
+      const files = copies
+        .map((c) => {
+          const cells = COLUMNS.map((col) => {
+            const cls = [col.cls, col.num ? "num" : "", differs.has(col.key) ? "dup-diff" : ""].filter(Boolean).join(" ");
+            const text = col.text ? col.text(c) : String(col.value(c) ?? "");
+            // A text cell may be cut short, so it carries its whole value.
+            const title = col.title ? col.title(c) : col.num ? "" : text;
+            return `<td${cls ? ` class="${cls}"` : ""}${title ? ` title="${escapeHtml(title)}"` : ""}>${escapeHtml(text)}</td>`;
+          });
+          const otherTitle = others.map((o) => `${o.label}: ${tagOf(c, o.key) || "-"}`).join("\n");
+          const otherCell = `<td class="dup-other${others.length ? " dup-diff" : ""}"${otherTitle ? ` title="${escapeHtml(otherTitle)}"` : ""}>${escapeHtml(others.map((o) => o.label).join(", "))}</td>`;
+          // The other tags sit with the tag columns, before the file's facts.
+          cells.splice(OTHER_AT, 0, otherCell);
+          return `<tr class="dup-file${isPlayingPath(c.file.path) ? " playing" : ""}" data-path="${escapeHtml(c.file.path)}" tabindex="-1">${cells.join("")}</tr>`;
+        })
         .join("");
       return head + files;
     })
     .join("");
+  const heads = COLUMNS.map((col) => `<th${col.num ? ' class="num"' : ""}>${escapeHtml(col.head())}</th>`);
+  heads.splice(OTHER_AT, 0, `<th title="${escapeHtml(t("dedup.col.otherTagsTitle"))}">${escapeHtml(t("dedup.col.otherTags"))}</th>`);
   results.innerHTML = `<table class="files dup-results-table">
-    <thead><tr><th>${escapeHtml(t("column.file"))}</th><th>${escapeHtml(t("field.artist"))}</th><th>${escapeHtml(t("field.title"))}</th><th>${escapeHtml(t("field.album"))}</th><th class="num">${escapeHtml(t("field.length"))}</th><th class="num">${escapeHtml(t("dedup.sizeRate"))}</th></tr></thead>
+    <thead><tr>${heads.join("")}</tr></thead>
     <tbody>${rows}</tbody></table>`;
   // A selection outlives a redraw (a language change, a return to the mode),
   // but only for the copies still listed.
