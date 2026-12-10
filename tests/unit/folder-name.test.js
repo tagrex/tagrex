@@ -1,0 +1,66 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+// foldername.js has no imports, so it loads as it is.
+const { parseFolderName, splitCatnoQuery, catnoQuery } = await import(
+  '../../app/ui/js/foldername.js'
+);
+
+const cases = [
+  ['(AA 8815) - DJ Don & Svenson - Carmina Disco (1999)', 'DJ Don & Svenson Carmina Disco', 'AA 8815', '1999'],
+  ['3 Times 6 - Im_Gonna_Make_It-(0041815_CON)-CDM-1996-ZgbK [flac]', '3 Times 6 Im Gonna Make It', '0041815 CON', '1996'],
+  ['3_Times_6-Im_Gonna_Make_It-(BESTBOY2309)-WEB-1996-DJ', '3 Times 6 Im Gonna Make It', 'BESTBOY2309', '1996'],
+  ['3rd_Nation-I_Believe-(74321_241172)-CDM-1994-iDF', '3rd Nation I Believe', '74321 241172', '1994'],
+  ['(1999) Bangin the Box Volume 4', 'Bangin the Box Volume 4', null, '1999'],
+  ["VA - Three DJ's In A Box - Volume II (1997) [FLAC]", "Three DJ's In A Box Volume II", null, '1997'],
+  ['Jay-Z - The Blueprint (2001)', 'Jay-Z The Blueprint', null, '2001'],
+  ['Boards of Canada - Music Has the Right to Children', 'Boards of Canada Music Has the Right to Children', null, null],
+];
+
+for (const [name, text, catno, year] of cases) {
+  test(`a folder name reads into its parts: ${name} (#978)`, () => {
+    assert.deepEqual(parseFolderName(name), { text, catno, year });
+  });
+}
+
+test('a parenthesised word without a digit stays in the title (#978)', () => {
+  assert.deepEqual(parseFolderName('Artist - Title (Remixes) (2004)'), {
+    text: 'Artist Title (Remixes)',
+    catno: null,
+    year: '2004',
+  });
+});
+
+test('a numbered part of the title is no catalog number (#978)', () => {
+  for (const [name, text] of [
+    ['Artist - Album (Vol. 2)', 'Artist Album (Vol. 2)'],
+    ['Artist - Album (Part 1) (2001)', 'Artist Album (Part 1)'],
+    ['Artist - Album (CD1)', 'Artist Album (CD1)'],
+    ['Artist - Album (2CD)', 'Artist Album (2CD)'],
+    ['Artist - Album (Remastered 2009)', 'Artist Album (Remastered 2009)'],
+  ]) {
+    assert.deepEqual({ text: parseFolderName(name).text, catno: parseFolderName(name).catno }, { text, catno: null }, name);
+  }
+});
+
+test('only the first catalog number is taken (#978)', () => {
+  assert.equal(parseFolderName('Artist - Title (CAT 1) (CAT 2)').catno, 'CAT 1');
+});
+
+test('square brackets that are not format tags stay (#978)', () => {
+  assert.equal(parseFolderName('Artist - Title [Deluxe]').text, 'Artist Title [Deluxe]');
+});
+
+test('an empty or missing name gives nothing to search (#978)', () => {
+  assert.deepEqual(parseFolderName(''), { text: '', catno: null, year: null });
+  assert.deepEqual(parseFolderName(undefined), { text: '', catno: null, year: null });
+});
+
+test('catno: searches the catalog number, anything else is text (#978)', () => {
+  assert.deepEqual(splitCatnoQuery('catno:AA 8815'), { catno: 'AA 8815' });
+  assert.deepEqual(splitCatnoQuery('  CatNo : AA 8815 '), { catno: 'AA 8815' });
+  assert.deepEqual(splitCatnoQuery('catno:'), { text: '' });
+  assert.deepEqual(splitCatnoQuery(' Carmina Disco '), { text: 'Carmina Disco' });
+  assert.deepEqual(splitCatnoQuery('Title catno:AA'), { text: 'Title catno:AA' });
+  assert.equal(catnoQuery('AA 8815'), 'catno:AA 8815');
+});

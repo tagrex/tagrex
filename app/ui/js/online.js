@@ -16,6 +16,7 @@ import { updateSettingsDot } from "./settings.js";
 import { MEDIA_GLYPH_SETS } from "./mediaglyphs.js";
 import { mediaGlyphSet } from "./prefs.js";
 import { mediaKind } from "./vinyl.js";
+import { catnoQuery, parseFolderName, splitCatnoQuery } from "./foldername.js";
 import {
   edits,
   previewPlan,
@@ -162,6 +163,14 @@ async function runSearch(reset) {
   const source = el("online-source").value;
   const token = await providerToken(source);
   const query = el("discogs-query").value.trim();
+  // `catno:AA 8815` searches the catalog number field (#978) where the source
+  // has one; a source without one gets the bare value as text.
+  const parts = splitCatnoQuery(query);
+  const searchQuery = parts.catno
+    ? CATNO_SOURCES.has(source)
+      ? { album: null, catalog_number: parts.catno }
+      : { album: parts.catno }
+    : { album: parts.text };
   // Only Discogs needs a token; MusicBrainz is unauthenticated (#33).
   if (source === "discogs" && !token) {
     toast(t("toast.online.needToken"), true);
@@ -194,14 +203,16 @@ async function runSearch(reset) {
   const page = searchPage + 1;
   loadingResults = true;
   updateLoadMoreUi();
+  let ok = false;
   try {
     const hits = await invoke("provider_search", {
       source: releaseSource,
       token,
-      query: { album: query, format: el("search-format").value || null, page, per_page: searchPerPage },
+      query: { ...searchQuery, format: el("search-format").value || null, page, per_page: searchPerPage },
     });
     if (gen !== searchGen) return; // a newer search / Stop superseded this
     searchPage = page;
+    ok = true;
     // A full page back suggests there's more to fetch.
     searchHasMore = hits.length >= searchPerPage;
     // Append, skipping ids already shown in case pages overlap.
@@ -220,6 +231,7 @@ async function runSearch(reset) {
       updateLoadMoreUi();
     }
   }
+  return ok;
 }
 
 // Show/hide the Load more / Stop footer to match the current loading state.
@@ -438,6 +450,10 @@ function searchableName(name) {
   return name.replace(/_/g, " ").replace(/\s+/g, " ").trim();
 }
 
+// The sources whose search takes a catalog number (#978): Discogs and
+// MusicBrainz as a field of its own, Beatport as words of its text search.
+const CATNO_SOURCES = new Set(["discogs", "musicbrainz", "beatport"]);
+
 function queryFromPreset(kind) {
   const t = presetSourceTrack();
   if (!t) return "";
@@ -445,8 +461,16 @@ function queryFromPreset(kind) {
     // The two path-derived presets normalise; the tag-derived ones below don't —
     // an underscore in a tag was put there on purpose, and cleaning tag values
     // up is what GENERATOR is for.
+    // The artist and title of the folder name, without its catalog number,
+    // year, media, format and group tags (#978).
     case "folder":
-      return searchableName(folderNameOf(t.path));
+      return parseFolderName(folderNameOf(t.path)).text;
+    // The folder's catalog number, for the sources that search one (#978).
+    case "catno": {
+      if (!CATNO_SOURCES.has(el("online-source").value)) return "";
+      const { catno } = parseFolderName(folderNameOf(t.path));
+      return catno ? catnoQuery(catno) : "";
+    }
     case "filename":
       return searchableName(baseNameNoExt(t.path));
     case "album":
@@ -463,7 +487,9 @@ function queryFromPreset(kind) {
 // is in, it is one more query on offer — so each row shows the TEXT it would
 // search for, with where it came from as a hint, and "manual" stops being a
 // thing to choose (an empty field is already that).
+// The catalog number comes first: it is the most precise key a source has.
 const QUERY_SOURCES = [
+  { kind: "catno", label: "online.srcCatno" },
   { kind: "folder", label: "online.srcFolder" },
   { kind: "filename", label: "online.srcFile" },
   { kind: "album", label: "field.album" },
@@ -530,15 +556,22 @@ function toggleQueryPresets() {
 
 // Search for the selection (#855): the first query it offers, in the menu's
 // order, or the empty box to type into when it offers none.
-function findOnline() {
+// A catalog number that finds nothing falls back to the next query (#978):
+// the number may be written another way at the source, and the name still
+// finds the release.
+async function findOnline() {
   closeQueryPresets();
-  const [offer] = queryOffers();
+  const [offer, next] = queryOffers();
   if (!offer) {
     el("discogs-query").focus();
     return;
   }
   el("discogs-query").value = offer.text;
-  discogsSearch();
+  const ok = await discogsSearch();
+  if (!ok || !next || releaseCandidates.length > 0 || !splitCatnoQuery(offer.text).catno) return;
+  toast(t("toast.online.catnoNone", { catno: splitCatnoQuery(offer.text).catno }));
+  el("discogs-query").value = next.text;
+  await discogsSearch();
 }
 
 // As wide as the query box it drops from (#408), the way the recent-folders

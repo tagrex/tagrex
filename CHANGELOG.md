@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The Folder name query reads a release folder name into its parts. A
+  parenthesised catalog number such as `(AA 8815)` or `(0041815_CON)` is
+  offered first in the query menu as `catno:AA 8815`, which searches the
+  catalog number field on Discogs and MusicBrainz (Beatport takes it as
+  text); `catno:` can be typed by hand too. The name query keeps the artist
+  and title and drops the year, the media and format tags (`CDM`, `WEB`,
+  `[flac]`) and the release group or collector tag after the year. Find
+  online tries the catalog number first and, when it finds nothing, the name
+  ([#978](https://github.com/tagrex/tagrex/issues/978)).
 - Opening another folder while one is still being read (an open, a re-read
   or the resume at launch) offers Stop and open instead of refusing: the
   reading stops, the files read so far settle as a Stop leaves them, and

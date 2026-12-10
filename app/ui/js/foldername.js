@@ -1,0 +1,118 @@
+// The parts of a release folder name a search can use (#978).
+//
+// Downloaded releases are filed under names such as
+//   (AA 8815) - Artist - Title (1999)
+//   Artist - Title-(0041815_CON)-CDM-1996-GRP [flac]
+//   Artist-Title-(BESTBOY2309)-WEB-1996-GRP
+// Sent whole, the catalog number, the media and format tags, the year and the
+// group or collector tag all become search words, and each one narrows the
+// search. Read apart, the catalog number is the most precise key a provider
+// has, and the artist and title are what is left once the rest is dropped.
+//
+// No imports, so the unit tests load it as it is.
+
+// Media tags: what the release was ripped from. Never part of a title here.
+const MEDIA =
+  /^(?:\d?cd[mrsa]?|mcd|cdep|web|vinyl|vls|\d?lp|ep|promo|dvd|bd|sat|fm|cable|line|dab|tape|mc|retail|bootleg)$/i;
+// Format tags: what the files are.
+const FORMAT =
+  /^(?:flac|mp3|mp4|m4a|aac|ogg|opus|wav|alac|ape|wv|320|256|192|v0|v2|24bit|16bit|24-\d+|hi-?res)$/i;
+const YEAR = /^(?:19[5-9]\d|20[0-4]\d)$/;
+const VARIOUS = /^(?:va|v\.a\.|various(?: artists)?)$/i;
+// Words that make a parenthesised group part of the title, not a catalog
+// number, digits or not: (Vol. 2), (Part 1), (CD1), (Remastered 2009).
+const TITLE_WORD =
+  /^(?:vol|volume|part|pt|disc|disk|cd\d*|\d+cd|chapter|book|edition|remaster(?:ed)?|remix(?:es)?|mix|version|deluxe|live|feat|ft|ep|lp|single|bonus|reissue|anniversary|no)\.?$/i;
+
+// A catalog number: one to three words, a digit among them, none of them a
+// title word or a year.
+function looksLikeCatno(value) {
+  const words = value.split(/[\s_]+/).filter(Boolean);
+  return (
+    words.length > 0 &&
+    words.length <= 3 &&
+    /\d/.test(value) &&
+    !words.some((word) => TITLE_WORD.test(word) || YEAR.test(word))
+  );
+}
+
+function tidy(text) {
+  return text.replace(/_/g, " ").replace(/\s+/g, " ").trim();
+}
+
+// { text, catno, year } for a folder name. `text` is the artist and title as
+// words to search for; `catno` and `year` are null when the name has none.
+function parseFolderName(name) {
+  let rest = String(name ?? "");
+  let catno = null;
+  let year = null;
+
+  // [flac], [MP3 320]: format and media tags in square brackets.
+  rest = rest.replace(/\[([^\]]*)\]/g, (whole, inner) =>
+    inner
+      .split(/[\s_-]+/)
+      .filter(Boolean)
+      .every((word) => FORMAT.test(word) || MEDIA.test(word))
+      ? " "
+      : whole,
+  );
+
+  // A parenthesised year is the year; a parenthesised group with a digit is
+  // the catalog number, the first one only. Either leaves a separator behind
+  // so the words on both sides stay apart.
+  rest = rest.replace(/\(([^)]*)\)/g, (whole, inner) => {
+    const value = inner.trim();
+    if (YEAR.test(value)) {
+      year ??= value;
+      return "-";
+    }
+    if (catno === null && looksLikeCatno(value)) {
+      catno = tidy(value);
+      return "-";
+    }
+    return whole;
+  });
+
+  // A spaced name splits on " - " only, so a hyphen inside a name (Jay-Z)
+  // stays. A piece with no spaces is a scene name when it has underscores or
+  // a year or a media tag among its parts, and splits on every hyphen.
+  let parts = rest
+    .split(/\s+-\s+/)
+    .flatMap((piece) => {
+      const trimmed = piece.trim();
+      if (/\s/.test(trimmed)) return [trimmed];
+      const sub = trimmed.split("-");
+      const scene = /_/.test(trimmed) || sub.some((word) => YEAR.test(word) || MEDIA.test(word));
+      return scene ? sub : [trimmed];
+    })
+    .map((part) => tidy(part).replace(/^[\s-]+|[\s-]+$/g, ""))
+    .filter(Boolean);
+
+  // A year between hyphens; whatever follows the last one is the release
+  // group or the collector's tag.
+  const yearAt = parts.findLastIndex((part) => YEAR.test(part));
+  if (yearAt >= 0) {
+    year ??= parts[yearAt];
+    parts = parts.slice(0, yearAt);
+  }
+  parts = parts.filter((part) => !MEDIA.test(part) && !FORMAT.test(part) && !VARIOUS.test(part));
+
+  return { text: tidy(parts.join(" ")), catno, year };
+}
+
+// A query typed or offered as `catno:AA 8815` searches the catalog number
+// field; anything else is free text. Returns { catno } or { text }.
+const CATNO_PREFIX = /^\s*catno\s*:\s*/i;
+
+function splitCatnoQuery(query) {
+  const value = String(query ?? "");
+  if (!CATNO_PREFIX.test(value)) return { text: value.trim() };
+  const catno = value.replace(CATNO_PREFIX, "").trim();
+  return catno ? { catno } : { text: "" };
+}
+
+function catnoQuery(catno) {
+  return `catno:${catno}`;
+}
+
+export { parseFolderName, splitCatnoQuery, catnoQuery };
