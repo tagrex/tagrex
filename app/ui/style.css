@@ -1791,6 +1791,39 @@ body.mode-deduplicator .view-tabs {
 .files.dup-results-table td.dup-other {
   color: var(--muted);
 }
+/* The tick that marks a copy to remove (#983), and a marked copy receding. */
+.files.dup-results-table .dup-mark {
+  width: 28px;
+  max-width: 28px;
+  padding-inline: 8px 0;
+  text-align: center;
+}
+/* A set's last unmarked copy, or one no longer listed, cannot be ticked. */
+.files.dup-results-table .dup-tick:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.files.dup-results-table thead th {
+  white-space: nowrap;
+}
+.files.dup-results-table th.dup-mark .ico {
+  width: 13px;
+  height: 13px;
+  vertical-align: middle;
+}
+.files.dup-results-table tr.dup-file.marked td:not(.dup-mark) {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent);
+}
+.dup-bar .dup-marked {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--wait-ink);
+}
+.dup-bar .dup-marked[hidden] {
+  display: none;
+}
 /* Its count and actions sit beside the summary, not pushed to the end. */
 .dup-bar .dup-sel {
   margin-left: 0;

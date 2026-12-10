@@ -9,10 +9,11 @@
 import { el, escapeHtml, fileName, toast } from "./dom.js";
 import { currentLang, t, tn } from "./i18n.js";
 import { invoke } from "./invoke.js";
-import { selectedPaths, tag, trackAt } from "./state.js";
+import { selectedPaths, tag, trackAt, tracks } from "./state.js";
 import { beginActivity } from "./activity.js";
 import { hooks } from "./hooks.js";
 import { customLabel, fieldLabel } from "./fields.js";
+import { keepBest } from "./keepbest.js";
 import { isPlayingPath, playTrack } from "./player.js";
 
 const AUDIO_EVENT = "tagrex://duplicate-progress";
@@ -111,9 +112,15 @@ function paintCriterionHint() {
   const hint = el("dup-audio-hint");
   const key = CRITERION_HINTS[el("dup-criterion").value];
   hint.hidden = !key;
-  if (!key) return;
-  hint.dataset.i18n = key;
-  hint.textContent = t(key);
+  if (key) {
+    hint.dataset.i18n = key;
+    hint.textContent = t(key);
+  }
+  // What the ticks will do for this criterion (#983).
+  const markHint = el("dup-mark-hint");
+  const markKey = AUTO_MARK.has(el("dup-criterion").value) ? "dedup.markHint.auto" : "dedup.markHint.manual";
+  markHint.dataset.i18n = markKey;
+  markHint.textContent = t(markKey);
 }
 
 async function runDuplicateScan() {
@@ -176,6 +183,13 @@ function paintResults() {
     el("dup-summary").textContent = t("dedup.stoppedEarly");
     el("dup-results").innerHTML = `<p class="empty inert-panel">${t("dedup.pickKey")}</p>`;
     return;
+  }
+  // A new scan starts its marks afresh (#983); a redraw of the same one keeps
+  // whatever the user ticked.
+  if (markedFor !== last) {
+    marked.clear();
+    if (AUTO_MARK.has(last.criterion)) autoMark(last.groups);
+    markedFor = last;
   }
   renderDuplicates(last.groups, last.criterion);
   const notes = [];
@@ -331,8 +345,8 @@ function renderDuplicates(groups, criterion) {
   // "N copies" badge + the matched key.
   const base = folderBase(groups.flatMap((g) => g.files.map((f) => dirOf(f.path))));
   const rows = groups
-    .map((g) => {
-      const head = `<tr class="dup-group"><td colspan="${COLUMNS.length + 1}"><span class="dup-badge">${escapeHtml(tn("dedup.copies", g.files.length))}</span><span class="dup-key">${escapeHtml(groupLabel(g, criterion))}</span></td></tr>`;
+    .map((g, setIndex) => {
+      const head = `<tr class="dup-group"><td colspan="${COLUMNS.length + 2}"><span class="dup-badge">${escapeHtml(tn("dedup.copies", g.files.length))}</span><span class="dup-key">${escapeHtml(groupLabel(g, criterion))}</span></td></tr>`;
       const copies = g.files.map((f) => copyOf(f, base));
       // A column whose values are not the same for every copy is marked in
       // each of them (#982), so the difference shows at a glance.
@@ -355,7 +369,10 @@ function renderDuplicates(groups, criterion) {
           const otherCell = `<td class="dup-other${others.length ? " dup-diff" : ""}"${otherTitle ? ` title="${escapeHtml(otherTitle)}"` : ""}>${escapeHtml(others.map((o) => o.label).join(", "))}</td>`;
           // The other tags sit with the tag columns, before the file's facts.
           cells.splice(OTHER_AT, 0, otherCell);
-          return `<tr class="dup-file${isPlayingPath(c.file.path) ? " playing" : ""}" data-path="${escapeHtml(c.file.path)}" tabindex="-1">${cells.join("")}</tr>`;
+          // The tick that marks the copy to remove (#983) leads the row; its
+          // state is painted by paintMarks.
+          cells.unshift(`<td class="dup-mark"><input type="checkbox" class="dup-tick" /></td>`);
+          return `<tr class="dup-file${isPlayingPath(c.file.path) ? " playing" : ""}" data-path="${escapeHtml(c.file.path)}" data-set="${setIndex}" tabindex="-1">${cells.join("")}</tr>`;
         })
         .join("");
       return head + files;
@@ -363,6 +380,9 @@ function renderDuplicates(groups, criterion) {
     .join("");
   const heads = COLUMNS.map((col) => `<th${col.num ? ' class="num"' : ""}>${escapeHtml(col.head())}</th>`);
   heads.splice(OTHER_AT, 0, `<th title="${escapeHtml(t("dedup.col.otherTagsTitle"))}">${escapeHtml(t("dedup.col.otherTags"))}</th>`);
+  heads.unshift(
+    `<th class="dup-mark" title="${escapeHtml(t("dedup.markTitle"))}" aria-label="${escapeHtml(t("dedup.markTitle"))}"><svg class="ico"><use href="#i-trash"/></svg></th>`,
+  );
   results.innerHTML = `<table class="files dup-results-table">
     <thead><tr>${heads.join("")}</tr></thead>
     <tbody>${rows}</tbody></table>`;
@@ -373,6 +393,99 @@ function renderDuplicates(groups, criterion) {
   if (anchorPath && !listed.has(anchorPath)) anchorPath = null;
   if (activePath && !listed.has(activePath)) activePath = null;
   paintSelection();
+  paintMarks();
+}
+
+// ---- marks: copies to remove (#983) ----
+// A tick per copy. Marking removes nothing; Move marked to Trash (#984) acts
+// on the marks. In every set at least one copy stays unmarked.
+const marked = new Set();
+// The scan the marks were made for: a new scan starts them afresh.
+let markedFor = null;
+// The criteria exact enough to mark for the user. Sets found by tags, length,
+// size or by how they sound can hold different recordings (an original and
+// its remix), so there the ticks are the user's alone.
+const AUTO_MARK = new Set(["hash", "audio"]);
+
+// How many listed files share each folder and album, for "the most complete
+// album folder" (js/keepbest.js).
+function albumFolderCounts() {
+  const counts = new Map();
+  for (const track of tracks) {
+    const album = tag(track, "album");
+    if (!album) continue;
+    const key = `${dirOf(track.path)}\u0000${album}`;
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  return counts;
+}
+
+// The facts js/keepbest.js decides by, for one copy.
+function keepFacts(copy, counts) {
+  const album = tagOf(copy, "album");
+  return {
+    // The other tracks of its album in its folder, itself left out.
+    albumFolder: album ? (counts.get(`${copy.dir}\u0000${album}`) || 1) - 1 : 0,
+    format: copy.format,
+    bitrate: copy.file.bitrate_kbps,
+    duration: copy.file.duration_secs,
+    tagsFilled: copy.track ? Object.values(copy.track.tags).filter((v) => v !== "").length : 0,
+    hasCover: copy.cover,
+    path: copy.file.path,
+  };
+}
+
+// Keep the best copy of each set and mark the others. Only copies the open
+// list holds take part (the Trash takes nothing else), and a set with no clear
+// best is left unmarked for the user.
+function autoMark(groups) {
+  const counts = albumFolderCounts();
+  for (const g of groups) {
+    const copies = g.files.map((f) => copyOf(f, 0)).filter((c) => c.track);
+    const best = keepBest(copies.map((c) => keepFacts(c, counts)));
+    if (best < 0) continue;
+    copies.forEach((c, i) => i !== best && marked.add(c.file.path));
+  }
+}
+
+// The copies of each set as the results list them: set index -> paths.
+function setsOnScreen() {
+  const sets = new Map();
+  for (const tr of resultRows()) {
+    const list = sets.get(tr.dataset.set) || [];
+    list.push(tr.dataset.path);
+    sets.set(tr.dataset.set, list);
+  }
+  return sets;
+}
+
+// Mark a copy unless it is the last unmarked one of its set.
+function markCopy(path, sets) {
+  if (marked.has(path) || !trackAt(path)) return;
+  const set = [...sets.values()].find((paths) => paths.includes(path)) || [path];
+  if (set.filter((p) => !marked.has(p)).length <= 1) return;
+  marked.add(path);
+}
+
+function paintMarks() {
+  const sets = setsOnScreen();
+  const unmarkedIn = new Map([...sets].map(([key, paths]) => [key, paths.filter((p) => !marked.has(p)).length]));
+  for (const tr of resultRows()) {
+    const path = tr.dataset.path;
+    const on = marked.has(path);
+    const tick = tr.querySelector(".dup-tick");
+    const listed = !!trackAt(path);
+    const lastKept = !on && unmarkedIn.get(tr.dataset.set) <= 1;
+    tick.checked = on;
+    tick.disabled = !listed || lastKept;
+    tick.title = !listed ? t("dedup.markUnlisted") : lastKept ? t("dedup.markLast") : t("dedup.markTitle");
+    tr.classList.toggle("marked", on);
+  }
+  const sizes = new Map((last ? last.groups : []).flatMap((g) => g.files.map((f) => [f.path, f.size_bytes])));
+  const total = [...marked].reduce((sum, path) => sum + (sizes.get(path) || 0), 0);
+  const summary = el("dup-marked");
+  summary.hidden = !marked.size;
+  summary.textContent = marked.size ? tn("dedup.marked", marked.size, { size: humanSize(total) }) : "";
 }
 
 // ---- the results' own selection (#981) ----
@@ -460,8 +573,21 @@ let firstClickPath = null;
 resultsEl.addEventListener("click", (e) => {
   const tr = e.target.closest("tr.dup-file");
   if (!tr) return;
+  // The tick's cell marks the copy (#983) and leaves the selection alone.
+  if (e.target.closest("td.dup-mark")) {
+    firstClickPath = null;
+    return;
+  }
   if (e.detail <= 1) firstClickPath = tr.dataset.path;
   clickRow(tr.dataset.path, { toggle: e.metaKey || e.ctrlKey, range: e.shiftKey });
+});
+resultsEl.addEventListener("change", (e) => {
+  const tick = e.target.closest(".dup-tick");
+  if (!tick) return;
+  const path = tick.closest("tr.dup-file").dataset.path;
+  if (tick.checked) markCopy(path, setsOnScreen());
+  else marked.delete(path);
+  paintMarks();
 });
 resultsEl.addEventListener("dblclick", (e) => {
   const tr = e.target.closest("tr.dup-file");
@@ -518,6 +644,10 @@ function showDupCtx(x, y, above = null) {
   const many = ctxPaths.length > 1;
   dupCtx.querySelector('[data-cmd="reveal"] .ctx-label').textContent = t(REVEAL_LABEL);
   dupCtx.querySelector('[data-cmd="reveal"]').disabled = many;
+  // Mark offers itself while a selected copy can still be marked, Unmark while
+  // one is marked (#983).
+  dupCtx.querySelector('[data-cmd="mark"]').disabled = !ctxPaths.some((p) => !marked.has(p) && trackAt(p));
+  dupCtx.querySelector('[data-cmd="unmark"]').disabled = !ctxPaths.some((p) => marked.has(p));
   dupCtx.hidden = false;
   const r = dupCtx.getBoundingClientRect();
   const pad = 8;
@@ -543,6 +673,14 @@ dupCtx.addEventListener("click", (e) => {
     invoke("reveal_file", { path: paths[0] }).catch((err) => toast(String(err), true));
   } else if (cmd === "tagger") {
     hooks.selectInTagger(paths);
+  } else if (cmd === "mark") {
+    // Copy by copy, so a set's last unmarked copy stays unmarked (#983).
+    const sets = setsOnScreen();
+    for (const path of paths) markCopy(path, sets);
+    paintMarks();
+  } else if (cmd === "unmark") {
+    for (const path of paths) marked.delete(path);
+    paintMarks();
   }
 });
 document.addEventListener("mousedown", (e) => {

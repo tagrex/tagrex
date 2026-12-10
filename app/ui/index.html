@@ -301,6 +301,8 @@
         <div id="duplicates-view" hidden>
           <div class="dup-bar">
             <span id="dup-summary" class="hint muted" style="padding: 0"></span>
+            <!-- The copies marked to remove and their size (#983). -->
+            <b id="dup-marked" class="dup-marked" hidden></b>
             <!-- The results' own selection (#981): its count, the row menu for
                  all of it, and letting go of it. Painted by dedup.js. -->
             <span id="dup-sel" class="sel-actions dup-sel" hidden>
@@ -844,6 +846,8 @@
             <p id="dup-audio-hint" class="hint muted" style="padding: 0" data-i18n="dedup.audioHint" hidden>
               Compares the decoded sound, so tags and covers do not matter. Takes longer on a big library.
             </p>
+            <!-- What the ticks do for the chosen criterion (#983); painted by dedup.js. -->
+            <p id="dup-mark-hint" class="hint muted" style="padding: 0"></p>
             <!-- The lock line closes the form; the button is in the panel's
                  footer (#867). -->
             <div class="panel-actions">
@@ -985,6 +989,10 @@
       <button type="button" class="ctx-item" data-cmd="reveal" role="menuitem"><svg class="ico"><use href="#i-folder"/></svg><span class="ctx-label">Show in Finder</span></button>
       <div class="ctx-sep"></div>
       <button type="button" class="ctx-item" data-cmd="tagger" role="menuitem"><svg class="ico"><use href="#i-tag"/></svg><span data-i18n="dedup.selectInTagger">Select in TAGGER</span></button>
+      <!-- Marks (#983): a set's last unmarked copy is never marked. -->
+      <div class="ctx-sep"></div>
+      <button type="button" class="ctx-item" data-cmd="mark" role="menuitem"><svg class="ico"><use href="#i-trash"/></svg><span data-i18n="dedup.ctx.mark">Mark to remove</span></button>
+      <button type="button" class="ctx-item" data-cmd="unmark" role="menuitem"><svg class="ico"><use href="#i-close"/></svg><span data-i18n="dedup.ctx.unmark">Unmark</span></button>
     </div>
 
     <!-- Mask-defined column editor (#150). A column whose value is a mask

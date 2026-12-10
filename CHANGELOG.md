@@ -22,6 +22,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   marked, and an Other tags column names the remaining tag fields that differ,
   with each copy's values in its tooltip
   ([#982](https://github.com/tagrex/tagrex/issues/982)).
+- Each copy in DEDUPLICATOR's results has a tick that marks it to remove;
+  marking removes nothing. For Identical bytes and Identical audio the best
+  copy of each set is kept and the others are marked: the copy in the most
+  complete album folder first, then lossless, the higher bitrate, the longer,
+  more tags filled, with a cover, the shorter path. A set with no clear best
+  is left unmarked, and sets found by tags, length, size or sound are never
+  marked for the user, since they can hold different recordings. The last
+  unmarked copy of a set cannot be marked, the row menu marks and unmarks the
+  selection, and the count and size of the marked copies show above the
+  results ([#983](https://github.com/tagrex/tagrex/issues/983)).
 - The Folder name query reads a release folder name into its parts. A
   parenthesised catalog number such as `(AA 8815)` or `(0041815_CON)` is
   offered first in the query menu as `catno:AA 8815`, which searches the
