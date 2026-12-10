@@ -417,7 +417,8 @@ function stopPlayback() {
 // Reflect the active track + play/pause state in the table without a full
 // re-render (which would drop pending edits mid-typing).
 function markPlayingRow() {
-  tracksBody.querySelectorAll("tr").forEach((tr) => {
+  // DEDUPLICATOR's results play their copies too (#981).
+  document.querySelectorAll("#tracks-body tr, #dup-results tr.dup-file").forEach((tr) => {
     tr.classList.toggle("playing", tr.dataset.path === playingPath);
   });
   plToggle.innerHTML = ico(playingPath && !plPaused ? "pause" : "play");

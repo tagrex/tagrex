@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- DEDUPLICATOR's results can be selected, with a selection of their own that
+  never changes TAGGER's: click, Cmd+click, Shift+click, the arrow keys and
+  Select all, and Esc lets go. A double-click or Space plays a copy to compare
+  by ear, and the row menu (right-click, or "..." beside the count) offers
+  Play, Show in Finder and Select in TAGGER, which makes the chosen copies the
+  TAGGER selection and switches there
+  ([#981](https://github.com/tagrex/tagrex/issues/981)).
 - The Folder name query reads a release folder name into its parts. A
   parenthesised catalog number such as `(AA 8815)` or `(0041815_CON)` is
   offered first in the query menu as `catno:AA 8815`, which searches the

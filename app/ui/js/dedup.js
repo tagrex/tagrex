@@ -3,11 +3,16 @@
 // A read-only scan: it groups the library by the chosen criterion and shows
 // what it found behind a lock banner. Nothing here changes a file — deleting a
 // duplicate is deliberately not offered.
+//
+// The results have a selection of their own (#981), never TAGGER's: rows can be
+// selected, played, shown in the file manager and handed to TAGGER.
 import { el, escapeHtml, fileName, toast } from "./dom.js";
 import { currentLang, t, tn } from "./i18n.js";
 import { invoke } from "./invoke.js";
 import { selectedPaths } from "./state.js";
 import { beginActivity } from "./activity.js";
+import { hooks } from "./hooks.js";
+import { isPlayingPath, playTrack } from "./player.js";
 
 const AUDIO_EVENT = "tagrex://duplicate-progress";
 let audioRunning = false;
@@ -230,7 +235,7 @@ function renderDuplicates(groups, criterion) {
       const head = `<tr class="dup-group"><td colspan="6"><span class="dup-badge">${escapeHtml(tn("dedup.copies", g.files.length))}</span><span class="dup-key">${escapeHtml(groupLabel(g, criterion))}</span></td></tr>`;
       const files = g.files
         .map(
-          (f) => `<tr>
+          (f) => `<tr class="dup-file${isPlayingPath(f.path) ? " playing" : ""}" data-path="${escapeHtml(f.path)}" tabindex="-1">
             <td class="file" title="${escapeHtml(f.path)}">${escapeHtml(fileName(f.path))}</td>
             <td>${escapeHtml(f.artist)}</td>
             <td>${escapeHtml(f.title)}</td>
@@ -246,9 +251,202 @@ function renderDuplicates(groups, criterion) {
   results.innerHTML = `<table class="files dup-results-table">
     <thead><tr><th>${escapeHtml(t("column.file"))}</th><th>${escapeHtml(t("field.artist"))}</th><th>${escapeHtml(t("field.title"))}</th><th>${escapeHtml(t("field.album"))}</th><th class="num">${escapeHtml(t("field.length"))}</th><th class="num">${escapeHtml(t("dedup.sizeRate"))}</th></tr></thead>
     <tbody>${rows}</tbody></table>`;
+  // A selection outlives a redraw (a language change, a return to the mode),
+  // but only for the copies still listed.
+  const listed = new Set(resultPaths());
+  for (const path of [...dupSelection]) if (!listed.has(path)) dupSelection.delete(path);
+  if (anchorPath && !listed.has(anchorPath)) anchorPath = null;
+  if (activePath && !listed.has(activePath)) activePath = null;
+  paintSelection();
 }
+
+// ---- the results' own selection (#981) ----
+// Its own set, never TAGGER's: what is selected here is what the row menu acts
+// on, and TAGGER's selection only changes when Select in TAGGER is chosen.
+const dupSelection = new Set();
+let anchorPath = null; // the row a Shift-click extends from
+let activePath = null; // the row the keys move from
+
+function resultRows() {
+  return [...el("dup-results").querySelectorAll("tr.dup-file")];
+}
+
+function resultPaths() {
+  return resultRows().map((tr) => tr.dataset.path);
+}
+
+// The selected copies in the order the results list them.
+function selectedCopies() {
+  return resultPaths().filter((path) => dupSelection.has(path));
+}
+
+function paintSelection() {
+  for (const tr of resultRows()) {
+    tr.classList.toggle("selected", dupSelection.has(tr.dataset.path));
+    tr.tabIndex = tr.dataset.path === activePath ? 0 : -1;
+  }
+  const count = dupSelection.size;
+  el("dup-sel").hidden = !count;
+  el("dup-sel-count").textContent = count ? tn("count.selected", count) : "";
+}
+
+function setActive(path, focus) {
+  activePath = path;
+  paintSelection();
+  if (!focus || !path) return;
+  const tr = resultRows().find((row) => row.dataset.path === path);
+  if (tr) {
+    tr.focus({ preventScroll: true });
+    tr.scrollIntoView({ block: "nearest" });
+  }
+}
+
+// A click selects the row alone, Cmd/Ctrl+click adds or takes it away, and
+// Shift+click selects the run from the anchor, as in the file table.
+function clickRow(path, { toggle, range }) {
+  if (range && anchorPath) {
+    const paths = resultPaths();
+    const a = paths.indexOf(anchorPath);
+    const b = paths.indexOf(path);
+    if (!toggle) dupSelection.clear();
+    for (const p of paths.slice(Math.min(a, b), Math.max(a, b) + 1)) dupSelection.add(p);
+  } else if (toggle) {
+    if (dupSelection.has(path)) dupSelection.delete(path);
+    else dupSelection.add(path);
+    anchorPath = path;
+  } else {
+    dupSelection.clear();
+    dupSelection.add(path);
+    anchorPath = path;
+  }
+  setActive(path, true);
+}
+
+function clearSelection() {
+  if (!dupSelection.size) return;
+  dupSelection.clear();
+  anchorPath = null;
+  paintSelection();
+}
+
+// Select every copy the results list (Cmd+A while the mode is on).
+function selectAllDuplicates() {
+  const paths = resultPaths();
+  if (!paths.length) return;
+  for (const path of paths) dupSelection.add(path);
+  if (!activePath) activePath = paths[0];
+  paintSelection();
+}
+
+const resultsEl = el("dup-results");
+// The row a double-click began on. Two quick clicks on different rows can
+// reach the page as a double-click; only two on the same row play it.
+let firstClickPath = null;
+resultsEl.addEventListener("click", (e) => {
+  const tr = e.target.closest("tr.dup-file");
+  if (!tr) return;
+  if (e.detail <= 1) firstClickPath = tr.dataset.path;
+  clickRow(tr.dataset.path, { toggle: e.metaKey || e.ctrlKey, range: e.shiftKey });
+});
+resultsEl.addEventListener("dblclick", (e) => {
+  const tr = e.target.closest("tr.dup-file");
+  if (tr && !e.metaKey && !e.ctrlKey && !e.shiftKey && tr.dataset.path === firstClickPath) playTrack(tr.dataset.path);
+});
+resultsEl.addEventListener("contextmenu", (e) => {
+  const tr = e.target.closest("tr.dup-file");
+  if (!tr) return;
+  e.preventDefault();
+  // Right-clicking outside the selection narrows it to that row, so the menu
+  // never acts on copies the user did not see were involved.
+  if (!dupSelection.has(tr.dataset.path)) clickRow(tr.dataset.path, {});
+  else setActive(tr.dataset.path, false);
+  showDupCtx(e.clientX, e.clientY);
+});
+resultsEl.addEventListener("keydown", (e) => {
+  const tr = e.target.closest("tr.dup-file");
+  if (!tr) return;
+  const paths = resultPaths();
+  const i = paths.indexOf(tr.dataset.path);
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const next = paths[e.key === "ArrowDown" ? i + 1 : i - 1];
+    if (next) clickRow(next, { range: e.shiftKey });
+  } else if (e.key === " ") {
+    e.preventDefault();
+    playTrack(tr.dataset.path);
+  } else if (e.key === "Escape" && dupSelection.size && dupCtx.hidden) {
+    e.preventDefault();
+    clearSelection();
+  }
+});
+
+// ---- the row menu (#981) ----
+const dupCtx = el("dup-ctx");
+// The file manager's own name for showing a file, as the file table's menu says.
+const REVEAL_LABEL = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "")
+  ? "ctx.revealMac"
+  : /Win/.test(navigator.platform || navigator.userAgent || "")
+    ? "ctx.revealWindows"
+    : "ctx.revealLinux";
+// The copies the open menu acts on, fixed when it opens.
+let ctxPaths = [];
+
+function hideDupCtx() {
+  dupCtx.hidden = true;
+  ctxPaths = [];
+}
+
+// At the pointer, or over the bar's "..." when `above` is its rectangle.
+function showDupCtx(x, y, above = null) {
+  ctxPaths = selectedCopies();
+  if (!ctxPaths.length) return;
+  const many = ctxPaths.length > 1;
+  dupCtx.querySelector('[data-cmd="reveal"] .ctx-label').textContent = t(REVEAL_LABEL);
+  dupCtx.querySelector('[data-cmd="reveal"]').disabled = many;
+  dupCtx.hidden = false;
+  const r = dupCtx.getBoundingClientRect();
+  const pad = 8;
+  if (above) {
+    x = above.right - r.width;
+    y = above.bottom + 4;
+  }
+  dupCtx.style.left = Math.max(pad, Math.min(x, window.innerWidth - r.width - pad)) + "px";
+  dupCtx.style.top = Math.max(pad, Math.min(y, window.innerHeight - r.height - pad)) + "px";
+}
+
+dupCtx.addEventListener("click", (e) => {
+  const item = e.target.closest(".ctx-item");
+  if (!item || item.disabled) return;
+  const paths = ctxPaths;
+  hideDupCtx();
+  if (!paths.length) return;
+  const cmd = item.dataset.cmd;
+  if (cmd === "play") {
+    // The row the keys are on when it is selected, else the first selected copy.
+    playTrack(paths.includes(activePath) ? activePath : paths[0]);
+  } else if (cmd === "reveal") {
+    invoke("reveal_file", { path: paths[0] }).catch((err) => toast(String(err), true));
+  } else if (cmd === "tagger") {
+    hooks.selectInTagger(paths);
+  }
+});
+document.addEventListener("mousedown", (e) => {
+  if (!dupCtx.hidden && !dupCtx.contains(e.target)) hideDupCtx();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !dupCtx.hidden) hideDupCtx();
+});
+window.addEventListener("scroll", () => dupCtx.hidden || hideDupCtx(), true);
+el("dup-more").addEventListener("click", (e) => {
+  if (!dupCtx.hidden) {
+    hideDupCtx();
+    return;
+  }
+  showDupCtx(0, 0, e.currentTarget.getBoundingClientRect());
+});
+el("dup-sel-clear").addEventListener("click", clearSelection);
 
 el("dup-criterion").addEventListener("change", paintCriterionHint);
 paintCriterionHint();
 
-export { refreshDeduplicator, runDuplicateScan };
+export { refreshDeduplicator, runDuplicateScan, selectAllDuplicates };

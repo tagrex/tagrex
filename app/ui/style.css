@@ -1756,6 +1756,29 @@ body.mode-deduplicator .view-tabs {
   padding: 5px var(--space-4);
   white-space: nowrap;
 }
+/* The results' own selection (#981), tinted as the file table's is. */
+.files.dup-results-table tr.dup-file {
+  cursor: default;
+}
+.files.dup-results-table tr.dup-file:focus {
+  outline: none;
+}
+.files.dup-results-table tr.dup-file.selected td {
+  background: var(--row-sel);
+}
+.files.dup-results-table tr.dup-file.selected:hover td {
+  background: var(--row-sel-hover);
+}
+/* Its count and actions sit beside the summary, not pushed to the end. */
+.dup-bar .dup-sel {
+  margin-left: 0;
+}
+.dup-sel .status-selected {
+  font-weight: 600;
+  color: var(--text);
+  margin-right: var(--space-2);
+  font-size: var(--text-xs);
+}
 .dup-badge {
   display: inline-block;
   margin-right: var(--space-3);

@@ -54,7 +54,7 @@ import { scheduleMaskExample, syncCarryToggles } from "./js/renamer.js";
 import "./js/maskbuilder.js";
 import { previewTagsFromName, refreshNameProbe, scheduleNameProbe } from "./js/fromname.js";
 import { refreshTextProbe, scheduleTextProbe } from "./js/fromtext.js";
-import { refreshDeduplicator, runDuplicateScan } from "./js/dedup.js";
+import { refreshDeduplicator, runDuplicateScan, selectAllDuplicates } from "./js/dedup.js";
 import {
   chooseCover,
   embedCoverFile,
@@ -135,6 +135,7 @@ Object.assign(hooks, {
   mountMeasureRows,
   renderTableHead,
   revealPath,
+  selectInTagger,
   navigablePaths: () => navPaths,
   // A language change repaints the static markup itself; the open panel builds
   // some of its own text, so it is asked to draw again (#50). The library
@@ -3905,8 +3906,12 @@ window.addEventListener(
 // select-all, stays out while Settings or a dialog is open, and matches the
 // physical key, so a Cyrillic layout no longer breaks it.
 function selectAllRows() {
-  // DEDUPLICATOR hides the rows it would select (#980).
-  if (inDeduplicator()) return;
+  // DEDUPLICATOR hides the rows it would select (#980); there the keys select
+  // its own results instead (#981).
+  if (inDeduplicator()) {
+    selectAllDuplicates();
+    return;
+  }
   // While diffing, the sel column is the apply scope (#117), so select all of it.
   if (diffByPath) {
     setApplySelection(new Set(diffByPath.keys()));
@@ -4601,6 +4606,20 @@ function revealPath(path) {
   setActiveRowByPath(path, true);
   syncSelectionUI();
   return true;
+}
+
+// DEDUPLICATOR's Select in TAGGER (#981): the chosen copies become the
+// selection, the first of them on screen. Files the table no longer lists
+// (removed from the list since the scan) are left out.
+function selectInTagger(paths) {
+  const listed = paths.filter((path) => trackAt(path));
+  if (!listed.length) return;
+  selection.clear();
+  for (const path of listed) selection.add(path);
+  selAnchor = listed[0];
+  setMode("tagger");
+  setActiveRowByPath(listed[0], true);
+  syncSelectionUI();
 }
 
 tracksBody.addEventListener("keydown", (e) => {

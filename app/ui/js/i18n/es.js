@@ -1339,6 +1339,7 @@ export const es = {
   "grouping.noValue": "(sin {column})",
   "dedup.copies": { one: "{n} copia", other: "{n} copias" },
   "dedup.sizeRate": "Tamaño · Tasa",
+  "dedup.selectInTagger": "Seleccionar en TAGGER",
   "settings.beatport.signedIn": "Sesión iniciada",
   "settings.beatport.signedInAs": "Sesión iniciada como {user}",
   "settings.beatport.signInAgain": "Iniciar sesión de nuevo…",

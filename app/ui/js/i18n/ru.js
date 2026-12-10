@@ -1340,6 +1340,7 @@ export const ru = {
   "grouping.noValue": "(без: {column})",
   "dedup.copies": { one: "{n} копия", few: "{n} копии", many: "{n} копий" },
   "dedup.sizeRate": "Размер · Битрейт",
+  "dedup.selectInTagger": "Выделить в TAGGER",
   "settings.beatport.signedIn": "Вход выполнен",
   "settings.beatport.signedInAs": "Вход выполнен как {user}",
   "settings.beatport.signInAgain": "Войти снова…",

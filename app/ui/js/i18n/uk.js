@@ -1341,6 +1341,7 @@ export const uk = {
   "grouping.noValue": "(без: {column})",
   "dedup.copies": { one: "{n} копія", few: "{n} копії", many: "{n} копій" },
   "dedup.sizeRate": "Розмір · Бітрейт",
+  "dedup.selectInTagger": "Виділити в TAGGER",
   "settings.beatport.signedIn": "Вхід виконано",
   "settings.beatport.signedInAs": "Вхід виконано як {user}",
   "settings.beatport.signInAgain": "Увійти знову…",

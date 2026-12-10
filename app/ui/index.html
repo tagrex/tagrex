@@ -301,6 +301,13 @@
         <div id="duplicates-view" hidden>
           <div class="dup-bar">
             <span id="dup-summary" class="hint muted" style="padding: 0"></span>
+            <!-- The results' own selection (#981): its count, the row menu for
+                 all of it, and letting go of it. Painted by dedup.js. -->
+            <span id="dup-sel" class="sel-actions dup-sel" hidden>
+              <b id="dup-sel-count" class="status-selected"></b>
+              <button id="dup-more" class="icon" type="button" data-i18n-title="selBar.moreTitle" title="Actions on the selected files" data-i18n-aria-label="selBar.moreTitle" aria-label="Actions on the selected files"><svg class="ico"><use href="#i-more"/></svg></button>
+              <button id="dup-sel-clear" class="icon" type="button" data-i18n-title="selBar.clearTitle" title="Clear the selection" data-i18n-aria-label="selBar.clearTitle" aria-label="Clear the selection"><svg class="ico"><use href="#i-close"/></svg></button>
+            </span>
             <div class="spacer"></div>
             <span class="ro-note"><svg class="ico"><use href="#i-lock"/></svg> <span data-i18n="dedup.readonly">Read-only — nothing is changed.</span></span>
           </div>
@@ -969,6 +976,15 @@
       <button type="button" class="ctx-item" data-cmd="hide" role="menuitem"><svg class="ico"><use href="#i-list-remove"/></svg><span class="ctx-label" data-i18n="ctx.removeFromList">Remove from the list</span></button>
       <div class="ctx-sep"></div>
       <button type="button" class="ctx-item danger" data-cmd="trash" role="menuitem"><svg class="ico"><use href="#i-trash"/></svg><span class="ctx-label" data-i18n="ctx.trash">Move to Trash…</span><span class="ctx-key" data-action="trash"></span></button>
+    </div>
+
+    <!-- DEDUPLICATOR's row menu (#981): for the copies selected in its results,
+         never for TAGGER's selection. -->
+    <div id="dup-ctx" class="ctx-menu" hidden role="menu">
+      <button type="button" class="ctx-item" data-cmd="play" role="menuitem"><svg class="ico"><use href="#i-play"/></svg><span data-i18n="ctx.play">Play</span></button>
+      <button type="button" class="ctx-item" data-cmd="reveal" role="menuitem"><svg class="ico"><use href="#i-folder"/></svg><span class="ctx-label">Show in Finder</span></button>
+      <div class="ctx-sep"></div>
+      <button type="button" class="ctx-item" data-cmd="tagger" role="menuitem"><svg class="ico"><use href="#i-tag"/></svg><span data-i18n="dedup.selectInTagger">Select in TAGGER</span></button>
     </div>
 
     <!-- Mask-defined column editor (#150). A column whose value is a mask

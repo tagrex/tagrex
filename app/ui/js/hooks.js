@@ -33,6 +33,9 @@ export const hooks = {
   // folder hides — what the rows themselves answered before the table was
   // windowed (#189).
   navigablePaths: () => [],
+  // Make these files TAGGER's selection and switch to it: DEDUPLICATOR's
+  // Select in TAGGER (#981), the one way its own selection reaches the table.
+  selectInTagger: () => {},
   // Redraw whatever the open panel builds at runtime after a language change
   // (#50). The static markup is repainted by `applyStaticText`; this is for the
   // strings a panel writes itself — hints, counts, swapped labels.

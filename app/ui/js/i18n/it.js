@@ -1341,6 +1341,7 @@ export const it = {
   "grouping.noValue": "(senza {column})",
   "dedup.copies": { one: "{n} copia", other: "{n} copie" },
   "dedup.sizeRate": "Dimensione · Bitrate",
+  "dedup.selectInTagger": "Seleziona in TAGGER",
   "settings.beatport.signedIn": "Accesso effettuato",
   "settings.beatport.signedInAs": "Accesso effettuato come {user}",
   "settings.beatport.signInAgain": "Accedi di nuovo…",
