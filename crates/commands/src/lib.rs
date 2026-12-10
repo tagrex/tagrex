@@ -87,6 +87,15 @@ pub struct TrackDto {
     /// reported as missing a cover it was not looked at for.
     #[serde(default = "default_has_cover")]
     pub has_cover: bool,
+    /// The audio's bitrate, sample rate and channel count, from the same probe
+    /// (#987): what DEDUPLICATOR tells copies apart by and picks the files to
+    /// decode with, taken from the listing instead of reading every file again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bitrate_kbps: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_rate_hz: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channels: Option<u8>,
 }
 
 fn default_has_cover() -> bool {
@@ -136,6 +145,9 @@ impl TrackDto {
             tag_blocks: Vec::new(),
             compilation_field: None,
             has_cover: true,
+            bitrate_kbps: None,
+            sample_rate_hz: None,
+            channels: None,
         }
     }
 }
@@ -1480,63 +1492,16 @@ fn identical_byte_sets(
     (identical, false)
 }
 
-/// How often a duplicate scan reports the files it has read (#985).
+/// How often a duplicate scan reports the files it has read (#985, #987).
 const SCAN_REPORT_EVERY: usize = 64;
 
-/// The library's files for a duplicate scan (#985), in order. It reports how
-/// many were read, as `(done, total)`, at the start, every
-/// [`SCAN_REPORT_EVERY`] files and at the end, and ends early once `cancel` is
-/// set, which [`ScanWalk::stopped`] then tells.
-struct ScanWalk<'a> {
-    paths: std::vec::IntoIter<PathBuf>,
-    total: usize,
-    done: usize,
-    cancel: &'a AtomicBool,
-    report: &'a dyn Fn(usize, usize),
-    stopped: bool,
-}
-
-impl<'a> ScanWalk<'a> {
-    fn new(paths: Vec<PathBuf>, cancel: &'a AtomicBool, report: &'a dyn Fn(usize, usize)) -> Self {
-        Self {
-            total: paths.len(),
-            paths: paths.into_iter(),
-            done: 0,
-            cancel,
-            report,
-            stopped: false,
-        }
-    }
-
-    fn stopped(&self) -> bool {
-        self.stopped
-    }
-}
-
-impl Iterator for ScanWalk<'_> {
-    type Item = PathBuf;
-
-    fn next(&mut self) -> Option<PathBuf> {
-        if self.stopped {
-            return None;
-        }
-        if self.cancel.load(std::sync::atomic::Ordering::Relaxed) {
-            self.stopped = true;
-            return None;
-        }
-        if self.done.is_multiple_of(SCAN_REPORT_EVERY) {
-            (self.report)(self.done, self.total);
-        }
-        let path = self.paths.next();
-        match path {
-            Some(_) => self.done += 1,
-            None if !self.done.is_multiple_of(SCAN_REPORT_EVERY) => {
-                (self.report)(self.done, self.total)
-            }
-            None => {}
-        }
-        path
-    }
+/// One file of the library as a duplicate scan sees it (#987): its row in
+/// the listing, with the few facts the criteria need.
+struct ScanRow {
+    file: DuplicateFileDto,
+    track_number: String,
+    sample_rate_hz: Option<u32>,
+    channels: Option<u8>,
 }
 
 /// How far apart, in whole seconds, two files' stated lengths may be and still
@@ -2918,6 +2883,9 @@ fn track_dto_of(
             tag_blocks: read.blocks.iter().map(TagBlockDto::from).collect(),
             compilation_field: read.compilation_field().map(|field| field.to_storage_key()),
             has_cover: read.has_cover,
+            bitrate_kbps: read.props.bitrate_kbps,
+            sample_rate_hz: read.props.sample_rate_hz,
+            channels: read.props.channels,
             ..TrackDto::from(read.file)
         },
         Err(_) => TrackDto::unreadable(path),
@@ -3619,6 +3587,53 @@ impl App {
         }
     }
 
+    /// The readable files of the library for a duplicate scan (#987), read as
+    /// a listing reads them: what the session's cache or an earlier launch
+    /// kept is not read again, and the rest is read on several threads. Reports
+    /// the files read as `(done, total)` and stops once `cancel` is set; the
+    /// `bool` says it was stopped, the rows then being those read before.
+    fn duplicate_scan_rows(
+        &self,
+        cancel: &AtomicBool,
+        report: &dyn Fn(usize, usize),
+    ) -> (Vec<ScanRow>, bool) {
+        let listing = self.list_tracks_with_progress(&mut |step| {
+            if let ListProgress::Reading { done, total } = step {
+                if done.is_multiple_of(SCAN_REPORT_EVERY) || done == total {
+                    report(done, total);
+                }
+            }
+            !cancel.load(std::sync::atomic::Ordering::Relaxed)
+        });
+        let field = |track: &TrackDto, key: TagField| {
+            track
+                .tags
+                .get(&key.to_storage_key())
+                .cloned()
+                .unwrap_or_default()
+        };
+        let rows = listing
+            .tracks
+            .into_iter()
+            .filter(|track| !track.unreadable)
+            .map(|track| ScanRow {
+                track_number: field(&track, TagField::TrackNumber),
+                sample_rate_hz: track.sample_rate_hz,
+                channels: track.channels,
+                file: DuplicateFileDto {
+                    artist: field(&track, TagField::Artist),
+                    title: field(&track, TagField::Title),
+                    album: field(&track, TagField::Album),
+                    duration_secs: track.duration_secs.unwrap_or(0),
+                    size_bytes: std::fs::metadata(&track.path).map(|m| m.len()).unwrap_or(0),
+                    bitrate_kbps: track.bitrate_kbps,
+                    path: track.path,
+                },
+            })
+            .collect();
+        (rows, !listing.complete)
+    }
+
     /// Find likely duplicate files across the opened library (#40), by
     /// `criterion`: `"artist_title"`, `"album_track"`, `"duration"`, `"size"`,
     /// or `"hash"` (identical bytes). Strictly read-only — returns groups of two
@@ -3647,26 +3662,18 @@ impl App {
         let mut groups: BTreeMap<String, (String, Vec<DuplicateFileDto>)> = BTreeMap::new();
 
         let report_read = |done, total| report("read", done, total);
-        let mut walk = ScanWalk::new(self.source_paths(), cancel, &report_read);
-        for path in walk.by_ref() {
-            // One parse for the tags and the audio properties: two read every file twice.
-            let Ok(read) = self.read_snapshot(&path) else {
-                continue;
-            };
-            let track = read.file;
-            let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-            let props = Some(read.props);
-            let duration = props.map(|p| p.duration_secs).unwrap_or(0);
-            let bitrate = props.and_then(|p| p.bitrate_kbps);
-            let field = |key| track.tags.get(key).cloned().unwrap_or_default();
-            let artist: String = field(&TagField::Artist);
-            let title: String = field(&TagField::Title);
-            let album: String = field(&TagField::Album);
+        let (rows, mut stopped) = self.duplicate_scan_rows(cancel, &report_read);
+        for row in rows {
+            let ScanRow {
+                file, track_number, ..
+            } = row;
+            let (size, duration) = (file.size_bytes, file.duration_secs);
+            let (artist, title, album) = (&file.artist, &file.title, &file.album);
 
             let keyed = match criterion {
                 "album_track" => {
-                    let trackno = field(&TagField::TrackNumber);
-                    let (a, t) = (norm_key(&album), norm_key(&trackno));
+                    let trackno = track_number;
+                    let (a, t) = (norm_key(album), norm_key(&trackno));
                     (!a.is_empty() && !t.is_empty()).then(|| {
                         (
                             format!("album_track:{a}\u{1}{t}"),
@@ -3683,7 +3690,7 @@ impl App {
                 "hash" => (size > 0).then(|| (format!("size:{size}"), String::new())),
                 // default: artist + title
                 _ => {
-                    let (a, t) = (norm_key(&artist), norm_key(&title));
+                    let (a, t) = (norm_key(artist), norm_key(title));
                     (!a.is_empty() && !t.is_empty())
                         .then(|| (format!("at:{a}\u{1}{t}"), format!("{artist} — {title}")))
                 }
@@ -3696,18 +3703,9 @@ impl App {
                 .entry(key)
                 .or_insert_with(|| (display, Vec::new()))
                 .1
-                .push(DuplicateFileDto {
-                    path: path.to_string_lossy().into_owned(),
-                    artist,
-                    title,
-                    album,
-                    duration_secs: duration,
-                    size_bytes: size,
-                    bitrate_kbps: bitrate,
-                });
+                .push(file);
         }
 
-        let mut stopped = walk.stopped();
         let sets: Vec<(String, Vec<DuplicateFileDto>)> = groups
             .into_values()
             .filter(|(_, files)| files.len() >= 2)
@@ -3755,26 +3753,14 @@ impl App {
 
         let mut shapes: BTreeMap<(Option<u32>, Option<u8>), Vec<DuplicateFileDto>> =
             BTreeMap::new();
-        for path in ScanWalk::new(self.source_paths(), cancel, report) {
-            let Ok(read) = self.read_snapshot(&path) else {
-                continue;
-            };
-            if read.props.duration_secs == 0 {
+        for row in self.duplicate_scan_rows(cancel, report).0 {
+            if row.file.duration_secs == 0 {
                 continue;
             }
-            let field = |key| read.file.tags.get(key).cloned().unwrap_or_default();
             shapes
-                .entry((read.props.sample_rate_hz, read.props.channels))
+                .entry((row.sample_rate_hz, row.channels))
                 .or_default()
-                .push(DuplicateFileDto {
-                    path: path.to_string_lossy().into_owned(),
-                    artist: field(&TagField::Artist),
-                    title: field(&TagField::Title),
-                    album: field(&TagField::Album),
-                    duration_secs: read.props.duration_secs,
-                    size_bytes: std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0),
-                    bitrate_kbps: read.props.bitrate_kbps,
-                });
+                .push(row.file);
         }
         let mut candidates = Vec::new();
         for mut files in shapes.into_values() {
@@ -3824,25 +3810,13 @@ impl App {
         cancel: &AtomicBool,
         report: &dyn Fn(usize, usize),
     ) -> Vec<DuplicateFileDto> {
-        let mut files = Vec::new();
-        for path in ScanWalk::new(self.source_paths(), cancel, report) {
-            let Ok(read) = self.read_snapshot(&path) else {
-                continue;
-            };
-            if read.props.duration_secs == 0 {
-                continue;
-            }
-            let field = |key| read.file.tags.get(key).cloned().unwrap_or_default();
-            files.push(DuplicateFileDto {
-                path: path.to_string_lossy().into_owned(),
-                artist: field(&TagField::Artist),
-                title: field(&TagField::Title),
-                album: field(&TagField::Album),
-                duration_secs: read.props.duration_secs,
-                size_bytes: std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0),
-                bitrate_kbps: read.props.bitrate_kbps,
-            });
-        }
+        let mut files: Vec<DuplicateFileDto> = self
+            .duplicate_scan_rows(cancel, report)
+            .0
+            .into_iter()
+            .filter(|row| row.file.duration_secs > 0)
+            .map(|row| row.file)
+            .collect();
         files.sort_by(|a, b| {
             a.duration_secs
                 .cmp(&b.duration_secs)
@@ -9067,6 +9041,9 @@ impl From<tagrex_core::model::TrackFile> for TrackDto {
             tag_blocks: Vec::new(),
             compilation_field: None,
             has_cover: true,
+            bitrate_kbps: None,
+            sample_rate_hz: None,
+            channels: None,
         }
     }
 }

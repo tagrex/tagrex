@@ -105,6 +105,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   from 38 s to a third of a second. Copies are now confirmed by comparing
   their bytes rather than by a hash
   ([#986](https://github.com/tagrex/tagrex/issues/986)).
+- DEDUPLICATOR's scans read the library as opening a folder does: a file
+  unchanged since the session or an earlier launch read it is not read
+  again, and the rest are read several at a time. The first scan after a
+  relaunch no longer reads every file again on its own
+  ([#987](https://github.com/tagrex/tagrex/issues/987)).
 - The lyricist and the remixer are one field each, `LYRICIST` and `REMIXER`,
   on every format. They are written under each format's standard name (`TEXT`
   and `TPE4` in ID3v2, `LYRICIST` and `REMIXER` in Vorbis Comments, the
