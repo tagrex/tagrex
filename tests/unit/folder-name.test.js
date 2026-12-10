@@ -14,6 +14,9 @@ const cases = [
   ['(1999) Bangin the Box Volume 4', 'Bangin the Box Volume 4', null, '1999'],
   ["VA - Three DJ's In A Box - Volume II (1997) [FLAC]", "Three DJ's In A Box Volume II", null, '1997'],
   ['Jay-Z - The Blueprint (2001)', 'Jay-Z The Blueprint', null, '2001'],
+  ['[ISP 1185] Anita Adams - Got To Feel Good', 'Anita Adams Got To Feel Good', 'ISP 1185', null],
+  ['[PLATMU2] Poltergeist - Vicious Circles', 'Poltergeist Vicious Circles', 'PLATMU2', null],
+  ['Artist - Title [CAT_042] [2004] [FLAC]', 'Artist Title', 'CAT 042', '2004'],
   ['Boards of Canada - Music Has the Right to Children', 'Boards of Canada Music Has the Right to Children', null, null],
 ];
 
@@ -38,6 +41,7 @@ test('a numbered part of the title is no catalog number (#978)', () => {
     ['Artist - Album (CD1)', 'Artist Album (CD1)'],
     ['Artist - Album (2CD)', 'Artist Album (2CD)'],
     ['Artist - Album (Remastered 2009)', 'Artist Album (Remastered 2009)'],
+    ['Artist - Album [Vol. 2]', 'Artist Album [Vol. 2]'],
   ]) {
     assert.deepEqual({ text: parseFolderName(name).text, catno: parseFolderName(name).catno }, { text, catno: null }, name);
   }
@@ -45,6 +49,11 @@ test('a numbered part of the title is no catalog number (#978)', () => {
 
 test('only the first catalog number is taken (#978)', () => {
   assert.equal(parseFolderName('Artist - Title (CAT 1) (CAT 2)').catno, 'CAT 1');
+  assert.equal(parseFolderName('[CAT 1] Artist - Title (CAT 2)').catno, 'CAT 1');
+});
+
+test('a media tag in square brackets goes, as a format tag does (#978)', () => {
+  assert.equal(parseFolderName('Artist - Album [2CD]').text, 'Artist Album');
 });
 
 test('square brackets that are not format tags stay (#978)', () => {

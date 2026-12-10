@@ -4,6 +4,7 @@
 //   (AA 8815) - Artist - Title (1999)
 //   Artist - Title-(0041815_CON)-CDM-1996-GRP [flac]
 //   Artist-Title-(BESTBOY2309)-WEB-1996-GRP
+//   [ISP 1185] Artist - Title
 // Sent whole, the catalog number, the media and format tags, the year and the
 // group or collector tag all become search words, and each one narrows the
 // search. Read apart, the catalog number is the most precise key a provider
@@ -47,21 +48,17 @@ function parseFolderName(name) {
   let catno = null;
   let year = null;
 
-  // [flac], [MP3 320]: format and media tags in square brackets.
-  rest = rest.replace(/\[([^\]]*)\]/g, (whole, inner) =>
-    inner
-      .split(/[\s_-]+/)
-      .filter(Boolean)
-      .every((word) => FORMAT.test(word) || MEDIA.test(word))
-      ? " "
-      : whole,
-  );
-
-  // A parenthesised year is the year; a parenthesised group with a digit is
-  // the catalog number, the first one only. Either leaves a separator behind
-  // so the words on both sides stay apart.
-  rest = rest.replace(/\(([^)]*)\)/g, (whole, inner) => {
-    const value = inner.trim();
+  // Groups in parentheses or square brackets, left to right. [flac] and
+  // [MP3 320] are format and media tags and go. A year is the year. A group
+  // that looks like a catalog number, (AA 8815) or [ISP 1185], is the catalog
+  // number, the first one only. Year and catalog number leave a separator
+  // behind so the words on both sides stay apart.
+  rest = rest.replace(/\[([^\]]*)\]|\(([^)]*)\)/g, (whole, square, round) => {
+    const value = (square ?? round).trim();
+    const words = value.split(/[\s_-]+/).filter(Boolean);
+    if (square !== undefined && words.length > 0 && words.every((word) => FORMAT.test(word) || MEDIA.test(word))) {
+      return " ";
+    }
     if (YEAR.test(value)) {
       year ??= value;
       return "-";
