@@ -85,6 +85,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- DEDUPLICATOR no longer acts on the TAGGER selection hidden behind its
+  results. The footer shows only the library's file count, the selection bar
+  and its row menu (Move to Trash, Clear tags and the rest) are hidden, Delete
+  and Select all do nothing there, Esc no longer throws away a staged plan
+  whose bar the mode hides, and focus leaves the hidden table. Back in another
+  mode the selection is as it was
+  ([#980](https://github.com/tagrex/tagrex/issues/980)).
 - Stopping the reading of a large folder no longer hangs on "Stopping…":
   putting the files read so far in name order compared their shared folder
   path a character at a time, which took about a second per 100,000 files in

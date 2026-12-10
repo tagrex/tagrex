@@ -1342,7 +1342,11 @@ function updateStatus() {
     return;
   }
   const selected = selectedPaths().length;
-  const filtering = filterText || activeHealthLabel();
+  // DEDUPLICATOR hides the table (#980): its scan covers the whole library, so
+  // the footer counts the library and says nothing of a filter or a selection
+  // the user cannot see there.
+  const dedup = inDeduplicator();
+  const filtering = !dedup && (filterText || activeHealthLabel());
   const files = filtering
     ? `${tracks.filter(matchesFilter).length}/${tn("unit.file", total)}`
     : tn("unit.file", total);
@@ -1363,6 +1367,7 @@ function updateStatus() {
     readRest.addEventListener("click", refreshLibrary);
     statusSel.append(" · ", readRest);
   }
+  if (dedup) return;
   // With files selected and nothing staged the footer is the selection bar
   // (#936): the selected count reads stronger than the idle count beside it.
   if (selected && !diffByPath) {
@@ -1391,15 +1396,23 @@ function updateStatus() {
 // under its own label. DEDUPLICATOR scans the library, not the selection, and
 // sub-tabs with no main button (ONLINE searches from its own field) offer none.
 function selectionPrimary() {
-  if (document.body.classList.contains("mode-deduplicator")) return null;
+  if (inDeduplicator()) return null;
   const panel = document.querySelector(".mode-panel:not([hidden])");
   if (!panel) return null;
   return [...panel.querySelectorAll("button.primary")].find((b) => !b.closest("[hidden]")) || null;
 }
 
+// DEDUPLICATOR replaces the file table with its own results (#118), and the
+// TAGGER selection stays behind it, kept for the return. Nothing may act on
+// that selection while it is out of sight (#980): the selection bar, the row
+// menu it opens, Delete, Select all and Esc's discard all check this.
+function inDeduplicator() {
+  return currentMode === "deduplicator";
+}
+
 function syncSelectionBar() {
   const bar = el("sel-actions");
-  const on = tracks.length > 0 && selection.size > 0 && !diffByPath;
+  const on = tracks.length > 0 && selection.size > 0 && !diffByPath && !inDeduplicator();
   bar.hidden = !on;
   if (!on) return;
   const target = selectionPrimary();
@@ -1417,7 +1430,7 @@ el("sel-primary").addEventListener("click", () => {
 });
 el("sel-more").addEventListener("click", (e) => {
   const paths = selectedPaths();
-  if (!paths.length || diffByPath) return;
+  if (!paths.length || diffByPath || inDeduplicator()) return;
   // Play plays the row the keyboard is on when it is selected, else the first
   // selected file in table order.
   const path = selection.has(activeRowPath) ? activeRowPath : paths[0];
@@ -3099,6 +3112,9 @@ function setMode(name) {
   if (dedup) {
     // The read-only scan owns the main area; a staged plan's diff-state stays
     // intact underneath — its floating bar just hides until a normal mode returns.
+    // Focus leaves the table it hides (#980), or arrows and paste would still
+    // reach rows the user cannot see (the mode's shortcut works from a cell).
+    if (tableWrap.contains(document.activeElement)) document.activeElement.blur();
     el("files-view").hidden = true;
     el("duplicates-view").hidden = false;
     setDraftVisible(false);
@@ -3110,8 +3126,9 @@ function setMode(name) {
   // Uncollapse when a tab is clicked, so switching modes always reveals the panel.
   document.body.classList.remove("panel-collapsed");
   (MODE_REFRESH[name] || (() => {}))();
-  // The selection bar offers the new job's main button (#936).
-  syncSelectionBar();
+  // The selection bar offers the new job's main button (#936), and the footer
+  // drops or brings back the selection DEDUPLICATOR hides (#980).
+  updateStatus();
 }
 
 // Refresh the TAGGER field grid for the selection. The Discogs card list
@@ -3870,6 +3887,9 @@ window.addEventListener(
       stopBpm();
       return;
     }
+    // DEDUPLICATOR hides the plan's bar (#980): a plan out of sight is not
+    // thrown away by a key meant for something on screen.
+    if (inDeduplicator()) return;
     const discard = el("diff-discard");
     if (discard && !discard.disabled) {
       e.preventDefault();
@@ -3885,6 +3905,8 @@ window.addEventListener(
 // select-all, stays out while Settings or a dialog is open, and matches the
 // physical key, so a Cyrillic layout no longer breaks it.
 function selectAllRows() {
+  // DEDUPLICATOR hides the rows it would select (#980).
+  if (inDeduplicator()) return;
   // While diffing, the sel column is the apply scope (#117), so select all of it.
   if (diffByPath) {
     setApplySelection(new Set(diffByPath.keys()));
@@ -5116,9 +5138,10 @@ initHoverCard();
 initShortcuts({
   selectAll: selectAllRows,
   // The same as the file menu's Move to Trash (#600), with its confirmation, on
-  // the selection; inert while a plan is staged, like the menu.
+  // the selection; inert while a plan is staged, like the menu, and in
+  // DEDUPLICATOR, where the selection is out of sight (#980).
   trash: () => {
-    if (diffByPath) return;
+    if (diffByPath || inDeduplicator()) return;
     const paths = selectedPaths();
     if (paths.length) trashFiles(paths);
   },
