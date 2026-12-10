@@ -125,6 +125,7 @@ export const en = {
   "dedup.stop": "Stop",
   "dedup.stopping": "Stopping…",
   "activity.dedupRead": "Reading the library…",
+  "activity.dedupBytes": "Comparing bytes…",
   "activity.dedupQuick": "Comparing audio…",
   "activity.dedupFull": "Confirming matches…",
   "activity.dedupPrint": "Listening to the files…",

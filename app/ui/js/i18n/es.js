@@ -123,6 +123,7 @@ export const es = {
   "dedup.stop": "Detener",
   "dedup.stopping": "Deteniendo…",
   "activity.dedupRead": "Leyendo la biblioteca…",
+  "activity.dedupBytes": "Comparando bytes…",
   "activity.dedupQuick": "Comparando audio…",
   "activity.dedupFull": "Confirmando coincidencias…",
   "activity.dedupPrint": "Escuchando los archivos…",

@@ -1391,6 +1391,95 @@ pub struct DuplicateGroupDto {
     pub files: Vec<DuplicateFileDto>,
 }
 
+/// How much of each file the byte comparison reads first (#986): files whose
+/// openings differ are never read further.
+const BYTE_HEAD: usize = 64 * 1024;
+
+/// The first [`BYTE_HEAD`] bytes of `path`, or fewer for a shorter file.
+fn file_head(path: &str) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut head = Vec::with_capacity(BYTE_HEAD);
+    std::fs::File::open(path)?
+        .take(BYTE_HEAD as u64)
+        .read_to_end(&mut head)?;
+    Ok(head)
+}
+
+/// Whether two files hold the same bytes, read side by side (#986).
+fn same_bytes(a: &str, b: &str) -> std::io::Result<bool> {
+    use std::io::Read;
+    let (mut a, mut b) = (std::fs::File::open(a)?, std::fs::File::open(b)?);
+    if a.metadata()?.len() != b.metadata()?.len() {
+        return Ok(false);
+    }
+    let (mut left, mut right) = (vec![0u8; 256 * 1024], vec![0u8; 256 * 1024]);
+    loop {
+        let read = a.read(&mut left)?;
+        if read == 0 {
+            // Equal lengths: the other is at its end too, unless it grew.
+            return Ok(b.read(&mut right[..1])? == 0);
+        }
+        b.read_exact(&mut right[..read])?;
+        if left[..read] != right[..read] {
+            return Ok(false);
+        }
+    }
+}
+
+/// Split sets of files that share a size into sets of identical bytes (#986).
+/// Files are compared by their openings first, so only those whose openings
+/// match are read in full, and the match is decided by the bytes themselves,
+/// never a hash. Reports `"bytes"` progress over the files to compare; stopped,
+/// it returns the sets confirmed so far and `true`.
+fn identical_byte_sets(
+    sets: Vec<(String, Vec<DuplicateFileDto>)>,
+    cancel: &AtomicBool,
+    report: &dyn Fn(&'static str, usize, usize),
+) -> (Vec<(String, Vec<DuplicateFileDto>)>, bool) {
+    use std::collections::HashMap;
+    let total: usize = sets.iter().map(|(_, files)| files.len()).sum();
+    let mut done = 0;
+    let mut identical = Vec::new();
+    report("bytes", 0, total);
+    for (_, files) in sets {
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            return (identical, true);
+        }
+        let count = files.len();
+        // Same opening first: a file that cannot be read is left out.
+        let mut by_head: HashMap<Vec<u8>, Vec<DuplicateFileDto>> = HashMap::new();
+        for file in files {
+            if let Ok(head) = file_head(&file.path) {
+                by_head.entry(head).or_default().push(file);
+            }
+        }
+        for (_, candidates) in by_head.into_iter().filter(|(_, c)| c.len() >= 2) {
+            // Each file joins the first class whose first file it equals.
+            let mut classes: Vec<Vec<DuplicateFileDto>> = Vec::new();
+            for file in candidates {
+                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                    return (identical, true);
+                }
+                let class = classes
+                    .iter()
+                    .position(|class| same_bytes(&class[0].path, &file.path).unwrap_or(false));
+                match class {
+                    Some(i) => classes[i].push(file),
+                    None => classes.push(vec![file]),
+                }
+            }
+            for class in classes.into_iter().filter(|c| c.len() >= 2) {
+                identical.push(("identical bytes".to_string(), class));
+            }
+        }
+        done += count;
+        report("bytes", done, total);
+    }
+    // In path order, so a scan lists its sets the same way each time.
+    identical.sort_by_cached_key(|(_, files)| files.iter().map(|f| f.path.clone()).min());
+    (identical, false)
+}
+
 /// How often a duplicate scan reports the files it has read (#985).
 const SCAN_REPORT_EVERY: usize = 64;
 
@@ -3538,7 +3627,9 @@ impl App {
     /// the data a criterion needs (e.g. no artist/title), are skipped.
     pub fn find_duplicates(&self, criterion: &str) -> Result<Vec<DuplicateGroupDto>, AppError> {
         let never = AtomicBool::new(false);
-        Ok(self.find_duplicates_with(criterion, &never, &|_, _| {})?.0)
+        Ok(self
+            .find_duplicates_with(criterion, &never, &|_, _, _| {})?
+            .0)
     }
 
     /// [`Self::find_duplicates`] reporting the files read as `(done, total)`
@@ -3548,15 +3639,15 @@ impl App {
         &self,
         criterion: &str,
         cancel: &AtomicBool,
-        report: &dyn Fn(usize, usize),
+        report: &dyn Fn(&'static str, usize, usize),
     ) -> Result<(Vec<DuplicateGroupDto>, bool), AppError> {
         use std::collections::BTreeMap;
-        use std::hash::{Hash, Hasher};
 
         // internal key -> (human-readable key, members)
         let mut groups: BTreeMap<String, (String, Vec<DuplicateFileDto>)> = BTreeMap::new();
 
-        let mut walk = ScanWalk::new(self.source_paths(), cancel, report);
+        let report_read = |done, total| report("read", done, total);
+        let mut walk = ScanWalk::new(self.source_paths(), cancel, &report_read);
         for path in walk.by_ref() {
             // One parse for the tags and the audio properties: two read every file twice.
             let Ok(read) = self.read_snapshot(&path) else {
@@ -3587,26 +3678,9 @@ impl App {
                     (duration > 0).then(|| (format!("duration:{duration}"), format!("{duration}s")))
                 }
                 "size" => (size > 0).then(|| (format!("size:{size}"), format!("{size} bytes"))),
-                "hash" => (|| -> std::io::Result<_> {
-                    use std::io::Read;
-                    let mut file = std::fs::File::open(&path)?;
-                    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                    let length = file.metadata()?.len();
-                    length.hash(&mut hasher);
-                    let mut buffer = [0u8; 64 * 1024];
-                    loop {
-                        let read = file.read(&mut buffer)?;
-                        if read == 0 {
-                            break;
-                        }
-                        hasher.write(&buffer[..read]);
-                    }
-                    Ok((
-                        format!("hash:{:016x}", hasher.finish()),
-                        "identical bytes".to_string(),
-                    ))
-                })()
-                .ok(),
+                // Grouped by size here; only files that share a size are
+                // compared by their bytes afterwards (#986).
+                "hash" => (size > 0).then(|| (format!("size:{size}"), String::new())),
                 // default: artist + title
                 _ => {
                     let (a, t) = (norm_key(&artist), norm_key(&title));
@@ -3633,9 +3707,20 @@ impl App {
                 });
         }
 
-        let mut result: Vec<DuplicateGroupDto> = groups
+        let mut stopped = walk.stopped();
+        let sets: Vec<(String, Vec<DuplicateFileDto>)> = groups
             .into_values()
             .filter(|(_, files)| files.len() >= 2)
+            .collect();
+        let sets = if criterion == "hash" && !stopped {
+            let (identical, cut) = identical_byte_sets(sets, cancel, report);
+            stopped = cut;
+            identical
+        } else {
+            sets
+        };
+        let mut result: Vec<DuplicateGroupDto> = sets
+            .into_iter()
             .map(|(key, mut files)| {
                 files.sort_by(|a, b| a.path.cmp(&b.path));
                 DuplicateGroupDto { key, files }
@@ -3643,7 +3728,7 @@ impl App {
             .collect();
         // Largest groups first; stable by key.
         result.sort_by(|a, b| b.files.len().cmp(&a.files.len()).then(a.key.cmp(&b.key)));
-        Ok((result, walk.stopped()))
+        Ok((result, stopped))
     }
 
     /// The files worth decoding for the identical-audio scan (#821): those
@@ -16206,6 +16291,53 @@ mod tests {
     }
 
     #[test]
+    fn identical_bytes_compares_only_equal_sizes_and_decides_by_the_bytes() {
+        let dir = TempDir::new("byte-sets");
+        let a = dir.tagged_flac("a.flac", "Artist", "Title");
+        use std::io::Write;
+        // Past the opening the comparison reads first (#986), so a difference
+        // at the end is only seen by reading in full.
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&a)
+            .unwrap()
+            .write_all(&vec![7; BYTE_HEAD * 3])
+            .unwrap();
+        let (b, c, d) = (
+            dir.0.join("b.flac"),
+            dir.0.join("c.flac"),
+            dir.0.join("d.flac"),
+        );
+        for copy in [&b, &c, &d] {
+            std::fs::copy(&a, copy).unwrap();
+        }
+        // d: the same size and opening as the others, a different last byte.
+        let mut bytes = std::fs::read(&d).unwrap();
+        *bytes.last_mut().unwrap() = 8;
+        std::fs::write(&d, &bytes).unwrap();
+
+        let app = open_app(&dir);
+        let stages = std::cell::RefCell::new(Vec::new());
+        let never = AtomicBool::new(false);
+        let (groups, stopped) = app
+            .find_duplicates_with("hash", &never, &|stage, done, total| {
+                stages.borrow_mut().push((stage, done, total))
+            })
+            .unwrap();
+        assert!(!stopped);
+        assert_eq!(groups.len(), 1);
+        let paths: Vec<&str> = groups[0].files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            [&a, &b, &c].map(|p| p.to_str().unwrap()).to_vec(),
+            "d differs only in its last byte"
+        );
+        // The four files of one size are compared, after all four are read.
+        assert_eq!(stages.borrow().last(), Some(&("bytes", 4, 4)));
+        assert!(stages.borrow().contains(&("read", 4, 4)));
+    }
+
+    #[test]
     fn find_duplicates_groups_by_normalized_artist_and_title() {
         let dir = TempDir::new("dups");
         dir.tagged_flac("a.flac", "The Field", "Over the Ice");
@@ -16237,7 +16369,7 @@ mod tests {
         let seen = std::cell::RefCell::new(Vec::new());
         let never = AtomicBool::new(false);
         let (groups, stopped) = app
-            .find_duplicates_with("artist_title", &never, &|done, total| {
+            .find_duplicates_with("artist_title", &never, &|_, done, total| {
                 seen.borrow_mut().push((done, total))
             })
             .unwrap();
@@ -16249,7 +16381,7 @@ mod tests {
         // Stopped before the first file: nothing read, nothing found (#985).
         let stop = AtomicBool::new(true);
         let (groups, stopped) = app
-            .find_duplicates_with("artist_title", &stop, &|_, _| {})
+            .find_duplicates_with("artist_title", &stop, &|_, _, _| {})
             .unwrap();
         assert!(stopped);
         assert!(groups.is_empty());

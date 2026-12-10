@@ -44,11 +44,13 @@ function paintScanButton() {
 }
 
 // The activity title for each stage a scan reports. Every scan first reads
-// the library's files (#985); identical audio (#821) then compares openings
+// the library's files (#985); identical bytes then compares the files that
+// share a size (#986); identical audio (#821) compares openings
 // and confirms in full; likely the same recording (#894) fingerprints, then
 // compares the fingerprints.
 const STAGE_TITLES = {
   read: "activity.dedupRead",
+  bytes: "activity.dedupBytes",
   quick: "activity.dedupQuick",
   full: "activity.dedupFull",
   print: "activity.dedupPrint",

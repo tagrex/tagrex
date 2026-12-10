@@ -126,6 +126,7 @@ export const uk = {
   "dedup.stop": "Зупинити",
   "dedup.stopping": "Зупиняю…",
   "activity.dedupRead": "Читання бібліотеки…",
+  "activity.dedupBytes": "Порівняння байтів…",
   "activity.dedupQuick": "Порівнюю звук…",
   "activity.dedupFull": "Перевіряю збіги…",
   "activity.dedupPrint": "Слухаю файли…",

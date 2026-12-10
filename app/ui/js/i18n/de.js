@@ -121,6 +121,7 @@ export const de = {
   "dedup.stop": "Stoppen",
   "dedup.stopping": "Wird gestoppt…",
   "activity.dedupRead": "Bibliothek wird gelesen…",
+  "activity.dedupBytes": "Bytes werden verglichen…",
   "activity.dedupQuick": "Klang wird verglichen…",
   "activity.dedupFull": "Treffer werden bestätigt…",
   "activity.dedupPrint": "Dateien werden angehört…",

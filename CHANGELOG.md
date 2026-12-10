@@ -99,6 +99,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- DEDUPLICATOR's Identical bytes reads only the files that share their size
+  with another file, compares their openings first, and reads in full only
+  those whose openings match. On a test library of 1102 files the scan went
+  from 38 s to a third of a second. Copies are now confirmed by comparing
+  their bytes rather than by a hash
+  ([#986](https://github.com/tagrex/tagrex/issues/986)).
 - The lyricist and the remixer are one field each, `LYRICIST` and `REMIXER`,
   on every format. They are written under each format's standard name (`TEXT`
   and `TPE4` in ID3v2, `LYRICIST` and `REMIXER` in Vorbis Comments, the

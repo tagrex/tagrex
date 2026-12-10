@@ -552,20 +552,23 @@ struct DuplicatesDto {
     cancelled: bool,
 }
 
-/// Reports the files a duplicate scan has read so far, as the `"read"` stage
-/// of the scan's progress (#985).
-fn report_read(app_handle: &tauri::AppHandle) -> impl Fn(usize, usize) + '_ {
-    move |done, total| {
+/// Reports a duplicate scan's progress by stage: `"read"` (#985) or
+/// `"bytes"` (#986).
+fn report_stage(app_handle: &tauri::AppHandle) -> impl Fn(&'static str, usize, usize) + '_ {
+    move |stage, done, total| {
         let _ = tauri::Emitter::emit(
             app_handle,
             DUPLICATE_PROGRESS_EVENT,
-            DuplicateProgressDto {
-                stage: "read",
-                done,
-                total,
-            },
+            DuplicateProgressDto { stage, done, total },
         );
     }
+}
+
+/// Reports the files a duplicate scan has read so far, as the `"read"` stage
+/// of the scan's progress (#985).
+fn report_read(app_handle: &tauri::AppHandle) -> impl Fn(usize, usize) + '_ {
+    let report = report_stage(app_handle);
+    move |done, total| report("read", done, total)
 }
 
 #[tauri::command]
@@ -582,7 +585,7 @@ async fn find_duplicates(
         .run(move || {
             with_app(&state, |app| {
                 let (groups, cancelled) = app
-                    .find_duplicates_with(&criterion, &cancel, &report_read(&app_handle))
+                    .find_duplicates_with(&criterion, &cancel, &report_stage(&app_handle))
                     .map_err(ErrorDto::from)?;
                 Ok(DuplicatesDto { groups, cancelled })
             })
@@ -599,7 +602,8 @@ struct DuplicateControl(Arc<AtomicBool>);
 #[derive(Clone, serde::Serialize)]
 struct DuplicateProgressDto {
     /// `"read"` while the library's files are read (#985), for every
-    /// criterion; `"quick"` while the start of each file is compared, `"full"` while the
+    /// criterion; `"bytes"` while files of one size are compared (#986);
+    /// `"quick"` while the start of each file is compared, `"full"` while the
     /// likely copies are decoded in full; for the "likely the same recording"
     /// scan (#894), `"print"` while files are fingerprinted and `"compare"`
     /// while the fingerprints are compared.

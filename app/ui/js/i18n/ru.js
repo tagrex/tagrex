@@ -125,6 +125,7 @@ export const ru = {
   "dedup.stop": "Остановить",
   "dedup.stopping": "Останавливаю…",
   "activity.dedupRead": "Чтение библиотеки…",
+  "activity.dedupBytes": "Сравнение байтов…",
   "activity.dedupQuick": "Сравниваю звук…",
   "activity.dedupFull": "Проверяю совпадения…",
   "activity.dedupPrint": "Слушаю файлы…",

@@ -125,6 +125,7 @@ export const it = {
   "dedup.stop": "Interrompi",
   "dedup.stopping": "Interruzione…",
   "activity.dedupRead": "Lettura della libreria…",
+  "activity.dedupBytes": "Confronto dei byte…",
   "activity.dedupQuick": "Confronto audio…",
   "activity.dedupFull": "Verifica corrispondenze…",
   "activity.dedupPrint": "Ascolto dei file…",
