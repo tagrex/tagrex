@@ -100,7 +100,9 @@ and quality limits in [Settings › Cover art](settings.md#cover-art).
 
 Pick a **Source** — Discogs, MusicBrainz, Beatport, Bandcamp or Soundeo — and
 search. Discogs needs a personal token; see
-[Settings › Discogs](settings.md#discogs). The rest need none.
+[Settings › Discogs](settings.md#discogs). If you search Discogs without one,
+a dialog asks for it, links to the Discogs page that gives it out, and runs
+the search when you save it. The rest need none.
 
 > This application uses Discogs' API but is not affiliated with, sponsored or
 > endorsed by Discogs. "Discogs" is a trademark of Zink Media, LLC.

@@ -2564,6 +2564,31 @@ body.diffing {
 .modal-detail[hidden] {
   display: none;
 }
+/* The Discogs token prompt (#995): the question, what to do, the field, and a
+   link to where Discogs hands the token out. */
+.modal.token-prompt {
+  max-width: 400px;
+}
+.token-prompt input {
+  width: 100%;
+}
+.token-prompt .link-btn {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: calc(-1 * var(--space-2));
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font-size: var(--text-xs);
+  color: var(--accent-ink);
+  cursor: pointer;
+}
+.token-prompt .link-btn:hover span {
+  text-decoration: underline;
+}
 /* A choice of two acts and a cancel (#683): the answers stack full width, the
    safe default on top, so no label wraps whatever the language. The file the
    question is about sits on its own line under it, in the value font. The

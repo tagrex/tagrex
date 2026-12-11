@@ -1282,6 +1282,21 @@
       </div>
     </div>
 
+    <!-- Discogs token prompt (#995): asked in place when a Discogs search has
+         no token, instead of a toast that sends the user off to Settings. -->
+    <div id="token-modal" class="modal-backdrop" hidden>
+      <div class="modal token-prompt" role="dialog" aria-modal="true" aria-labelledby="token-message" aria-describedby="token-detail">
+        <p id="token-message" class="modal-msg" data-i18n="token.message">Searching Discogs needs your personal Discogs token.</p>
+        <p id="token-detail" class="modal-detail" data-i18n="token.detail">Discogs gives one to every account on its Developers settings page. TagRex keeps it on this computer, as in Settings.</p>
+        <input id="token-input" type="password" class="mono" data-i18n-placeholder="settings.discogs.tokenPlaceholder" placeholder="Personal Discogs token" spellcheck="false" autocomplete="off" />
+        <button id="token-get" type="button" class="link-btn"><span data-i18n="token.get">Get a token on Discogs</span><svg class="ico"><use href="#i-external"/></svg></button>
+        <div class="modal-actions">
+          <button id="token-cancel" data-i18n="action.cancel">Cancel</button>
+          <button id="token-ok" class="primary" data-i18n="token.ok" disabled>Save and search</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Settings window (#79, reworked): app-wide preferences, opened from the top-bar
          gear — a centred dialog with the groups listed on the left and one group
          shown at a time (a search shows all that match) — deliberately outside the RENAMER/TAGGER/… per-mode panel flow. -->

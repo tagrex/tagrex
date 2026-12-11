@@ -13,6 +13,7 @@ import { hooks } from "./hooks.js";
 import { fmtTime } from "./player.js";
 import { refreshFieldEditor } from "./editor.js";
 import { updateSettingsDot } from "./settings.js";
+import { askDiscogsToken } from "./tokenprompt.js";
 import { MEDIA_GLYPH_SETS } from "./mediaglyphs.js";
 import { mediaGlyphSet } from "./prefs.js";
 import { mediaKind } from "./vinyl.js";
@@ -173,8 +174,9 @@ async function runSearch(reset) {
       : { album: parts.catno }
     : { album: parts.text };
   // Only Discogs needs a token; MusicBrainz is unauthenticated (#33).
+  // Without a token, ask for it in place (#995) and search once it is saved.
   if (source === "discogs" && !token) {
-    toast(t("toast.online.needToken"), true);
+    if (await askDiscogsToken()) return runSearch(reset);
     return;
   }
   if (source === "beatport" && !token) {

@@ -2736,6 +2736,9 @@ enum AboutLink {
     Releases,
     License,
     Acknowledgements,
+    /// Where Discogs hands out personal tokens, linked from the token prompt
+    /// (#995).
+    DiscogsToken,
 }
 
 impl AboutLink {
@@ -2748,6 +2751,7 @@ impl AboutLink {
             AboutLink::Acknowledgements => {
                 "https://github.com/tagrex/tagrex/blob/main/README.md#acknowledgements"
             }
+            AboutLink::DiscogsToken => "https://www.discogs.com/settings/developers",
         }
     }
 }

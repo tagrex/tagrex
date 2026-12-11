@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- A Discogs search without a token asks for it in a small dialog instead of a
+  toast that sent you to Settings: it says where Discogs gives the token out,
+  links to that page, and **Save and search** saves the token as Settings
+  does and runs the search
+  ([#995](https://github.com/tagrex/tagrex/issues/995)).
 - The key notation rule has a fourth choice, **Camelot 08A**, which writes
   the wheel number with two digits (`01A` to `12B`), so the Key column and
   file names that carry the key sort in wheel order as plain text. The other
