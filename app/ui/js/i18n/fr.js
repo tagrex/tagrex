@@ -344,6 +344,7 @@ export const fr = {
   "toolbar.clearFilter": "Effacer le filtre",
   "filter.termTitle": "{term}. Cliquez pour la modifier.",
   "filter.removeTerm": "Retirer cette condition",
+  "filter.emptyValue": "(vide)",
   "toolbar.presets": "Préréglages de filtre et de tri",
   "toolbar.presetsTitle": "Enregistrer et réappliquer des préréglages de filtre + tri",
   "health.title": "Santé de la bibliothèque",

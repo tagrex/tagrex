@@ -345,6 +345,7 @@ export const uk = {
   "toolbar.clearFilter": "Очистити фільтр",
   "filter.termTitle": "{term}. Клацніть, щоб змінити.",
   "filter.removeTerm": "Прибрати цю умову",
+  "filter.emptyValue": "(порожньо)",
   "toolbar.presets": "Набори фільтра й сортування",
   "toolbar.presetsTitle": "Зберігати та застосовувати набори фільтра й сортування",
   "health.title": "Здоров'я бібліотеки",

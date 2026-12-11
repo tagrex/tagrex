@@ -94,6 +94,14 @@ plain substring matching:
   `artist:aphex twin title:xtal` asks for both, and plain words before the
   terms search every column. A row has to match all of them. Put a value in
   double quotes only if it contains a `word:` of its own.
+- **Empty fields.** `genre:""` finds the files with no genre. It works with
+  every column.
+- **Number ranges.** On Year, BPM, Track, Track Total, Disc, Track/Total,
+  Disc/Total and Length, a value with a hyphen is a range. Both ends are
+  included, and either end can be left out: `year:1995-1999`, `bpm:128-`,
+  `length:-2:00`. Length takes `m:ss` or seconds. A value counts by its first
+  number, so a year of `1996-03-01` is 1996. A start above the end, as in
+  `year:1996-03`, is a text search.
 - **Chips.** Press Enter and each finished term becomes a chip in the box,
   showing the column's name and the value. The × on a chip removes that
   condition, Backspace in an empty box removes the last one, and clicking a

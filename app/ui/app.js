@@ -23,7 +23,14 @@ import { vinylPositionOf } from "./js/vinyl.js";
 import { initLaunchOpen } from "./js/dragdrop.js";
 import { readSession, resumeEnabled, sessionSnapshot, writeSession } from "./js/session.js";
 import { encodeTsv, isBlock, parseTsv, planBlockPaste, planFill } from "./js/cellrange.js";
-import { composeFilterQuery, formatFilterTerm, parseFilterQuery } from "./js/filterquery.js";
+import {
+  composeFilterQuery,
+  formatFilterTerm,
+  inFilterRange,
+  leadingNumber,
+  parseFilterQuery,
+  parseFilterRange,
+} from "./js/filterquery.js";
 import { mergeTrackRows } from "./js/rowmerge.js";
 import { pairEdits, pairFieldsOf, pairSortValue, renderPair } from "./js/trackpair.js";
 import {
@@ -394,13 +401,25 @@ function fieldValue(track, key) {
 // is in js/filterquery.js. In regex mode each pattern is compiled once here,
 // inside a try/catch, so an invalid pattern is flagged (`filterError`) and can
 // never throw from the render loop.
+// The columns a `field:from-to` term reads as a number range (#991).
+const RANGE_COLUMNS = new Set(["year", "bpm", "track", "tracktotal", "disc", "trackpair", "discpair", "length"]);
+
 function recompileFilter() {
   setFilterError(false);
   const keys = new Set(allColumnKeys());
   const { free, terms } = parseFilterQuery(filterText, (key) => keys.has(key));
-  const parts = [{ scope: null, needle: free }, ...terms.map(({ key, value }) => ({ scope: key, needle: value }))]
-    .filter((part) => part.needle)
+  const parts = [
+    { scope: null, needle: free },
+    ...terms.map(({ key, value, empty }) => {
+      if (empty) return { scope: key, empty: true };
+      // A range is a pattern in regex mode, as any other value.
+      const range = !filterRegex && RANGE_COLUMNS.has(key) ? parseFilterRange(value) : null;
+      return range ? { scope: key, range } : { scope: key, needle: value };
+    }),
+  ]
+    .filter((part) => part.needle || part.empty || part.range)
     .map((part) => {
+      if (!part.needle) return part;
       let re = null;
       if (filterRegex) {
         try {
@@ -422,7 +441,13 @@ function matchesFilter(track) {
 }
 
 // One condition of the filter: the free text, or one `field:value` term.
-function matchesFilterPart(track, { scope, needle, re }) {
+function matchesFilterPart(track, { scope, needle, re, empty, range }) {
+  // `field:""` and `field:from-to` (#991) test the column's value itself.
+  if (empty) return !fieldValue(track, scope).trim();
+  if (range) {
+    const n = scope === "length" ? track.duration_secs : leadingNumber(fieldValue(track, scope));
+    return inFilterRange(n, range);
+  }
   // A broken regex filters nothing (the box shows the error) so the UI never
   // hangs or empties out mid-keystroke.
   if (filterRegex && !re) return true;
@@ -4943,7 +4968,7 @@ el("filter-clear").addEventListener("click", () => {
 function showFilterQuery(query) {
   const keys = new Set(allColumnKeys());
   const { free, terms } = parseFilterQuery(String(query || "").trim(), (key) => keys.has(key));
-  filterChips = terms.filter((term) => term.value);
+  filterChips = terms.filter((term) => term.value || term.empty);
   el("filter").value = free;
   setFilterText(composeFilterQuery(free, filterChips));
   renderFilterChips();
@@ -4966,7 +4991,7 @@ function renderFilterChips() {
     // keeps the canonical one, which the tooltip spells.
     const name = document.createElement("span");
     name.className = "filter-term-text";
-    name.textContent = `${columnLabel(term.key)}: ${term.value}`;
+    name.textContent = `${columnLabel(term.key)}: ${term.empty ? msg("filter.emptyValue") : term.value}`;
     chip.title = msg("filter.termTitle", { term: formatFilterTerm(term) });
     const remove = document.createElement("button");
     remove.type = "button";
@@ -4988,7 +5013,7 @@ el("filter").addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
     const keys = new Set(allColumnKeys());
     const { free, terms } = parseFilterQuery(box.value, (key) => keys.has(key));
-    const done = terms.filter((term) => term.value);
+    const done = terms.filter((term) => term.value || term.empty);
     if (!done.length) return;
     e.preventDefault();
     filterChips = [...filterChips, ...done];

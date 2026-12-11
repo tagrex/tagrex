@@ -8,6 +8,10 @@
 // when the filter took a single term. A value that itself holds a `word:` is
 // written in double quotes, with `\"` and `\\` inside them.
 //
+// Two values mean more than "contains" (#991): `field:""` matches a file with
+// nothing in that field, and on a number column `field:1995-1999`, `bpm:128-`
+// or `length:-2:00` matches a value in that range, both ends included.
+//
 // The query string is the source of truth; the chips in the filter field are a
 // view of its terms.
 
@@ -59,7 +63,9 @@ export function parseFilterQuery(text, isKey) {
       // Whatever follows a closing quote, up to the next term, is free text.
       free.push(source.slice(end, next ? next.start : source.length));
     }
-    terms.push({ key: term.key, value });
+    // An empty pair of quotes asks for an empty field (#991). A bare `key:`
+    // with nothing after it is a term still being typed, which matches anything.
+    terms.push(value === "" && end > term.valueStart ? { key: term.key, value, empty: true } : { key: term.key, value });
     term = next;
   }
   return {
@@ -74,6 +80,7 @@ export function parseFilterQuery(text, isKey) {
 /// One term as the query spells it, quoted only when its value would not read
 /// back as itself.
 export function formatFilterTerm({ key, value }) {
+  if (value === "") return `${key}:""`;
   const plain = !/^\s|\s$|^"/.test(value) && !/\s[A-Za-z0-9_]+:/.test(value);
   return plain ? `${key}:${value}` : `${key}:"${value.replace(/[\\"]/g, "\\$&")}"`;
 }
@@ -81,4 +88,40 @@ export function formatFilterTerm({ key, value }) {
 /// The query for free text and terms: the free text first, then each term.
 export function composeFilterQuery(free, terms) {
   return [String(free || "").trim(), ...terms.map(formatFilterTerm)].filter(Boolean).join(" ");
+}
+
+// A number as a range end: `128`, `128.5`, or a time `2:00` / `1:02:00` in
+// seconds.
+const RANGE_END = String.raw`\d+(?:\.\d+)?|\d+(?::\d{1,2}){1,2}`;
+const RANGE = new RegExp(`^\\s*(${RANGE_END})?\\s*-\\s*(${RANGE_END})?\\s*$`);
+
+function rangeEnd(text) {
+  if (text === undefined) return null;
+  if (!text.includes(":")) return Number(text);
+  return text.split(":").reduce((total, part) => total * 60 + Number(part), 0);
+}
+
+/// The range a term's value asks for (#991): `{ lo, hi }`, either end null when
+/// open, or null when the value is not a range. A start above the end, as in
+/// `1996-03`, is not a range either: the value stays a text search.
+export function parseFilterRange(value) {
+  const m = RANGE.exec(String(value ?? ""));
+  if (!m || (m[1] === undefined && m[2] === undefined)) return null;
+  const lo = rangeEnd(m[1]);
+  const hi = rangeEnd(m[2]);
+  if (lo !== null && hi !== null && lo > hi) return null;
+  return { lo, hi };
+}
+
+/// The number a field's text starts with, or null: `1996-03-01` is 1996,
+/// `03/12` is 3, `128.00` is 128.
+export function leadingNumber(text) {
+  const m = /^\s*(\d+(?:\.\d+)?)/.exec(String(text ?? ""));
+  return m ? Number(m[1]) : null;
+}
+
+/// Whether `n` lies in `range`, both ends included. A missing number never does.
+export function inFilterRange(n, { lo, hi }) {
+  if (n === null || n === undefined || Number.isNaN(n)) return false;
+  return (lo === null || n >= lo) && (hi === null || n <= hi);
 }

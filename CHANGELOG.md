@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The table filter finds empty fields and number ranges. `genre:""` keeps the
+  files with no genre, and works for every column. On Year, BPM, Track, Track
+  Total, Disc, Track/Total, Disc/Total and Length a value with a hyphen is a
+  range with both ends included, either of which can be left out:
+  `year:1995-1999`, `bpm:128-`, `length:-2:00`. A value counts by its first
+  number, so a year of 1996-03-01 is 1996, and a start above the end, as in
+  `year:1996-03`, stays a text search. The chip for an empty field reads
+  "Genre: (empty)" ([#991](https://github.com/tagrex/tagrex/issues/991)).
 - A release card in ONLINE shows why it fits the selected files, as chips
   under its details: whether the catalog number and the year in the folder
   name agree with the release, how many files are selected against the

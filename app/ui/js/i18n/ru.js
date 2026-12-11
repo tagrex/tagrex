@@ -344,6 +344,7 @@ export const ru = {
   "toolbar.clearFilter": "Очистить фильтр",
   "filter.termTitle": "{term}. Щёлкните, чтобы изменить.",
   "filter.removeTerm": "Убрать это условие",
+  "filter.emptyValue": "(пусто)",
   "toolbar.presets": "Наборы фильтра и сортировки",
   "toolbar.presetsTitle": "Сохранять и применять наборы фильтра и сортировки",
   "health.title": "Здоровье библиотеки",

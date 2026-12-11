@@ -344,6 +344,7 @@ export const it = {
   "toolbar.clearFilter": "Svuota il filtro",
   "filter.termTitle": "{term}. Fai clic per modificarla.",
   "filter.removeTerm": "Rimuovi questa condizione",
+  "filter.emptyValue": "(vuoto)",
   "toolbar.presets": "Preset filtro e ordinamento",
   "toolbar.presetsTitle": "Salva e riapplica preset di filtro + ordinamento",
   "health.title": "Salute della libreria",

@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 // filterquery.js has no imports, so it loads as it is.
-const { composeFilterQuery, formatFilterTerm, parseFilterQuery } = await import(
+const { composeFilterQuery, formatFilterTerm, inFilterRange, leadingNumber, parseFilterQuery, parseFilterRange } =
+  await import(
   '../../app/ui/js/filterquery.js'
 );
 
@@ -81,4 +82,44 @@ test('free text and terms compose into a query that parses back (#937)', () => {
     assert.deepEqual(parse(query), { free, terms }, query);
   }
   assert.equal(composeFilterQuery('  x ', [{ key: 'year', value: '1992' }]), 'x year:1992');
+});
+
+test('empty quotes ask for an empty field, a bare key does not (#991)', () => {
+  assert.deepEqual(parse('artist:x title:""'), {
+    free: '',
+    terms: [
+      { key: 'artist', value: 'x' },
+      { key: 'title', value: '', empty: true },
+    ],
+  });
+  assert.deepEqual(parse('title:'), { free: '', terms: [{ key: 'title', value: '' }] });
+  assert.equal(formatFilterTerm({ key: 'title', value: '', empty: true }), 'title:""');
+  const terms = [{ key: 'title', value: '', empty: true }, { key: 'year', value: '1995-1999' }];
+  assert.deepEqual(parse(composeFilterQuery('x', terms)), { free: 'x', terms });
+});
+
+test('a range has a start, an end or both, and a start not above the end (#991)', () => {
+  assert.deepEqual(parseFilterRange('1995-1999'), { lo: 1995, hi: 1999 });
+  assert.deepEqual(parseFilterRange(' 1995 - 1999 '), { lo: 1995, hi: 1999 });
+  assert.deepEqual(parseFilterRange('128-'), { lo: 128, hi: null });
+  assert.deepEqual(parseFilterRange('-2:00'), { lo: null, hi: 120 });
+  assert.deepEqual(parseFilterRange('1:02:00-'), { lo: 3720, hi: null });
+  assert.deepEqual(parseFilterRange('127.5-128.5'), { lo: 127.5, hi: 128.5 });
+  assert.equal(parseFilterRange('1996-03'), null);
+  assert.equal(parseFilterRange('1996'), null);
+  assert.equal(parseFilterRange('-'), null);
+  assert.equal(parseFilterRange('a-b'), null);
+});
+
+test('a field counts by its leading number (#991)', () => {
+  assert.equal(leadingNumber('1996-03-01'), 1996);
+  assert.equal(leadingNumber('03/12'), 3);
+  assert.equal(leadingNumber('128.00'), 128);
+  assert.equal(leadingNumber('A1'), null);
+  assert.equal(leadingNumber(''), null);
+  assert.equal(inFilterRange(1995, { lo: 1995, hi: 1999 }), true);
+  assert.equal(inFilterRange(1999, { lo: 1995, hi: 1999 }), true);
+  assert.equal(inFilterRange(2000, { lo: 1995, hi: 1999 }), false);
+  assert.equal(inFilterRange(300, { lo: 128, hi: null }), true);
+  assert.equal(inFilterRange(null, { lo: null, hi: 120 }), false);
 });

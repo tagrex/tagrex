@@ -340,6 +340,7 @@ export const de = {
   "toolbar.clearFilter": "Filter leeren",
   "filter.termTitle": "{term}. Zum Bearbeiten klicken.",
   "filter.removeTerm": "Diese Bedingung entfernen",
+  "filter.emptyValue": "(leer)",
   "toolbar.presets": "Filter- und Sortier-Presets",
   "toolbar.presetsTitle": "Presets für Filter + Sortierung speichern und wieder anwenden",
   "health.title": "Bibliotheksgesundheit",

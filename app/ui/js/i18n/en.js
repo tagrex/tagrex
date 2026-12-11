@@ -346,6 +346,7 @@ export const en = {
   "toolbar.clearFilter": "Clear the filter",
   "filter.termTitle": "{term}. Click to edit it.",
   "filter.removeTerm": "Remove this condition",
+  "filter.emptyValue": "(empty)",
   "toolbar.presets": "Filter and sort presets",
   "toolbar.presetsTitle": "Save and re-apply filter + sort presets",
   "health.title": "Library health",
