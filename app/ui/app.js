@@ -3358,6 +3358,12 @@ function showFileCtx(x, y, tr, td = null, opts = {}) {
       ? { path, field: td.dataset.field, value: td.textContent.trim(), locked: td.classList.contains("locked") }
       : null;
   const writableCell = fileCtxCell && !fileCtxCell.locked && isTagColumn(fileCtxCell.field);
+  // Select the files with this cell's value (#997): any tag cell, empty or not.
+  const same = fileCtx.querySelector('[data-cmd="select-same"]');
+  same.hidden = !fileCtxCell;
+  if (fileCtxCell) {
+    same.querySelector(".ctx-label").textContent = msg("ctx.selectSame", { field: columnLabel(fileCtxCell.field) });
+  }
   fileCtx.querySelector('[data-cmd="paste-here"]').disabled = !writableCell;
   const fill = fileCtx.querySelector('[data-cmd="fill"]');
   fill.hidden = !(writableCell && many);
@@ -3380,6 +3386,37 @@ function showFileCtx(x, y, tr, td = null, opts = {}) {
   }
   fileCtx.style.left = Math.max(pad, Math.min(x, window.innerWidth - r.width - pad)) + "px";
   fileCtx.style.top = Math.max(pad, Math.min(y, window.innerHeight - r.height - pad)) + "px";
+}
+
+// The value a file shows in a column, a pending edit included: what the cell
+// says, which is what "the same value" means to the eye (#997).
+function shownValue(track, field) {
+  const pending = edits.get(track.path);
+  if (pending && pending.has(field)) return String(pending.get(field) ?? "").trim();
+  return String(fieldValue(track, field) ?? "").trim();
+}
+
+// Select every listed file whose value in `field` is the one `path` shows
+// (#997). The filter decides what is listed, so a file it hides is left out;
+// the row the menu was opened on stays the active one.
+function selectSameValue(path, field) {
+  const track = trackAt(path);
+  if (!track) return;
+  const value = shownValue(track, field);
+  const same = tracks.filter((t) => !t.unreadable && matchesFilter(t) && shownValue(t, field) === value);
+  if (!same.length) return;
+  selection.clear();
+  for (const t of same) selection.add(t.path);
+  selAnchor = path;
+  setActiveRowByPath(path, false);
+  syncSelectionUI();
+  toast(
+    msg(value ? "toast.selectedSame" : "toast.selectedSameEmpty", {
+      files: tn("unit.file", same.length),
+      field: columnLabel(field),
+      value,
+    }),
+  );
 }
 
 // Drop rows from the table without touching disk. The library is the model, so
@@ -3434,6 +3471,8 @@ fileCtx.addEventListener("click", (e) => {
     setMode("tagger");
     setSubtab("online");
     findOnline();
+  } else if (item.dataset.cmd === "select-same") {
+    if (cell && row) selectSameValue(row, cell.field);
   } else if (item.dataset.cmd === "rename") {
     openRenameOne(paths[0]);
   } else if (item.dataset.cmd === "reveal") {

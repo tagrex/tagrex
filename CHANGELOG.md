@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Right-clicking a tag cell offers **Select files with the same** Album (or
+  whichever column it is): every listed file whose value in that column is
+  the cell's is selected, the files without a value for an empty cell. Files
+  the filter hides stay out, and a toast says how many were selected
+  ([#997](https://github.com/tagrex/tagrex/issues/997)).
 - Covers can be made square, for players that stretch art that is not:
   Settings › Tags and covers › Cover art › **Square** crops the middle square
   out of the image or pads the whole image on white. Like the other cover

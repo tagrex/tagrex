@@ -965,6 +965,9 @@
       <button type="button" class="ctx-item" data-cmd="play" role="menuitem"><svg class="ico"><use href="#i-play"/></svg><span data-i18n="ctx.play">Play</span></button>
       <button type="button" class="ctx-item" data-cmd="edit" role="menuitem"><svg class="ico"><use href="#i-tag"/></svg><span data-i18n="ctx.editTags">Edit tags</span></button>
       <button type="button" class="ctx-item" data-cmd="online" role="menuitem"><svg class="ico"><use href="#i-search"/></svg><span data-i18n="ctx.findOnline">Find online</span></button>
+      <!-- Every listed file whose value in the right-clicked column is this
+           cell's (#997): a quick way to a bulk edit without a filter. -->
+      <button type="button" class="ctx-item" data-cmd="select-same" role="menuitem" hidden><svg class="ico"><use href="#i-select-all"/></svg><span class="ctx-label">Select files with the same value</span></button>
       <!-- Blocks of cells (#890): the selection's values out as spreadsheet
            text, a block in from the cell that was right-clicked, and that
            cell's value into the same field of the whole selection. -->
