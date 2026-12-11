@@ -174,6 +174,13 @@ lines, so this is the aid if you want one. The count starts again under each
 folder heading and each tracklist section, so a group's first row is never
 shaded. Off by default; takes effect on **Save**.
 
+**Audio output** — the device the player plays through. **System default** is
+the output chosen in the system's sound settings. The list shows the devices
+connected when Settings opens. A track that plays when you save goes on from
+the same place on the new device. If the chosen device is not connected, or does
+not open within 3 seconds, the player keeps the output it has. The choice stays,
+and the player tries the device again at the next start.
+
 ## AI assistants
 
 Lets an AI assistant read the library that is open in TagRex, over the Model
@@ -309,7 +316,7 @@ platform, under `com.tagrex.desktop`:
 | `mcp/` | AI assistant connections: their keys (hashed), the credential files and where the running window listens |
 
 A few purely visual preferences — theme, accent colour, column layout and widths, filter flags,
-grouping key, volume, keyboard shortcuts, the LAB fonts — are stored by the
+grouping key, volume, audio output, keyboard shortcuts, the LAB fonts — are stored by the
 interface itself rather than in `settings.json`.
 
 **Nothing is stored inside your music folders**, and no database of your

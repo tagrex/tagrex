@@ -69,6 +69,35 @@ enum Cmd {
     Stop,
     Seek(f64),
     SetVolume(f32),
+    /// Play through this output device (#999): its id, or `None` for the
+    /// system's default output.
+    SetOutput(Option<String>),
+}
+
+/// An output device the player can use (#999): its stable id, which a setting
+/// keeps, and the name to show.
+#[derive(Debug, Clone, Serialize)]
+pub struct OutputDevice {
+    pub id: String,
+    pub name: String,
+}
+
+/// The output devices of the system's audio host, in its own order (#999).
+/// Empty when the host lists none, for example on a box with no audio.
+pub fn output_devices() -> Vec<OutputDevice> {
+    let Ok(devices) = cpal::default_host().output_devices() else {
+        return Vec::new();
+    };
+    devices
+        .filter_map(|device| {
+            let id = device.id().ok()?.to_string();
+            let name = device
+                .description()
+                .map(|description| description.name().to_string())
+                .unwrap_or_else(|_| id.clone());
+            Some(OutputDevice { id, name })
+        })
+        .collect()
 }
 
 /// Handle to the audio thread. `Send + Sync`, so it lives directly in Tauri's
@@ -107,6 +136,11 @@ impl Player {
     }
     pub fn set_volume(&self, level: f32) {
         let _ = self.tx.send(Cmd::SetVolume(level));
+    }
+    /// Play through the output device with this id, or the system default for
+    /// `None` (#999). A track that is playing goes on from where it was.
+    pub fn set_output(&self, id: Option<String>) {
+        let _ = self.tx.send(Cmd::SetOutput(id));
     }
     pub fn status(&self) -> PlayerStatus {
         self.status.lock().unwrap().clone()
@@ -208,7 +242,7 @@ fn audio_thread(rx: Receiver<Cmd>, status: Arc<Mutex<PlayerStatus>>) {
     // If no audio device is available (e.g. a headless box), give up quietly:
     // commands are dropped and the status stays idle. The rest of the app is
     // unaffected.
-    let mut device = match open_output() {
+    let mut device = match open_output(None) {
         Ok(device) => device,
         Err(err) => {
             eprintln!("audio: no output device, preview disabled: {err}");
@@ -229,6 +263,8 @@ fn audio_thread(rx: Receiver<Cmd>, status: Arc<Mutex<PlayerStatus>>) {
     let mut volume: f32 = 1.0;
     // Whether the decoder refused the last seek on the current track (#190).
     let mut seek_refused = false;
+    // The output device asked for (#999); `None` is the system default.
+    let mut output: Option<String> = None;
     sink.set_volume(volume);
 
     loop {
@@ -286,6 +322,63 @@ fn audio_thread(rx: Receiver<Cmd>, status: Arc<Mutex<PlayerStatus>>) {
                     volume = level.clamp(0.0, 1.0);
                     sink.set_volume(volume);
                 }
+                Cmd::SetOutput(id) => {
+                    if id == output {
+                        continue;
+                    }
+                    // A device that is gone or refuses the stream keeps the
+                    // one that plays now: silence would be the worse answer.
+                    let mut opened = match open_output_within(id.clone(), OPEN_TIMEOUT) {
+                        Ok(opened) => opened,
+                        Err(err) => {
+                            eprintln!("audio: output device unavailable: {err}");
+                            continue;
+                        }
+                    };
+                    opened.log_on_drop(false);
+                    output = id;
+                    // The track that plays goes on from the same place on the
+                    // new device; the primed next one is asked for again.
+                    let current = queue.front().map(|track| track.path.clone());
+                    let at = clock.position();
+                    sink.stop();
+                    sink = new_sink(&opened);
+                    sink.set_volume(volume);
+                    device = opened;
+                    queue.clear();
+                    // Paused before anything is queued, so a paused track
+                    // makes no sound on the new device.
+                    if paused {
+                        sink.pause();
+                    }
+                    // The decoder is moved to the position before the device
+                    // gets it: a seek through the sink waits for the device to
+                    // take samples, and a device that takes none (a virtual
+                    // one with no listener) would hold this thread for good.
+                    if let Some(path) = current {
+                        match open_decoder(&path) {
+                            Ok(mut decoder) => {
+                                let sought = rodio::Source::try_seek(&mut decoder, at).is_ok();
+                                let duration =
+                                    TagEngine::read_duration(&path).unwrap_or(Duration::ZERO);
+                                sink.append(decoder);
+                                queue.push_back(Track { path, duration });
+                                clock.start();
+                                if sought {
+                                    clock.seek(at);
+                                }
+                                if paused {
+                                    clock.pause();
+                                }
+                            }
+                            Err(err) => {
+                                eprintln!("audio: can't play {}: {err}", path.display());
+                                clock.stop();
+                                paused = false;
+                            }
+                        }
+                    }
+                }
                 Cmd::Seek(secs) => {
                     if !queue.is_empty() {
                         // The clock is what the UI shows, so it may only move
@@ -327,20 +420,36 @@ fn audio_thread(rx: Receiver<Cmd>, status: Arc<Mutex<PlayerStatus>>) {
     }
 }
 
-/// Open the default output device.
+/// Open the output device with this id, or the default one for `None` (#999).
+/// An id that names no device of the host is an error, not the default: the
+/// caller decides what a missing device means.
 ///
 /// rodio asks every device for a fixed ~50 ms buffer — 2048 frames at 48 kHz —
 /// and since cpal 0.18 a device whose range stops short of that refuses the
 /// stream: Bluetooth headphones on macOS take at most 960 (#513). rodio's own
 /// fallback tries no other configuration there, so the retry is ours: the same
 /// device, with rodio's 50 ms clamped into the range the device reports.
-fn open_output() -> Result<MixerDeviceSink, DeviceSinkError> {
-    let first = match DeviceSinkBuilder::open_default_sink() {
+fn open_output(id: Option<&str>) -> Result<MixerDeviceSink, DeviceSinkError> {
+    let named = || -> Option<cpal::Device> {
+        let id: cpal::DeviceId = id?.parse().ok()?;
+        cpal::default_host().device_by_id(&id)
+    };
+    let first = match id {
+        None => DeviceSinkBuilder::open_default_sink(),
+        Some(_) => named()
+            .ok_or(DeviceSinkError::NoDevice)
+            .and_then(DeviceSinkBuilder::from_device)
+            .and_then(|builder| builder.open_stream()),
+    };
+    let first = match first {
         Ok(device) => return Ok(device),
         Err(err) => err,
     };
     let fitted = || -> Option<MixerDeviceSink> {
-        let device = cpal::default_host().default_output_device()?;
+        let device = match id {
+            None => cpal::default_host().default_output_device()?,
+            Some(_) => named()?,
+        };
         let config = device.default_output_config().ok()?;
         let SupportedBufferSize::Range { min, max } = *config.buffer_size() else {
             return None;
@@ -353,6 +462,28 @@ fn open_output() -> Result<MixerDeviceSink, DeviceSinkError> {
             .ok()
     };
     fitted().ok_or(first)
+}
+
+/// How long a chosen output device may take to open (#999).
+const OPEN_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// [`open_output`] on a thread of its own, given `limit` to answer (#999).
+/// Some virtual devices never return from opening a stream (a conferencing
+/// app's loopback device with that app closed did so on macOS), and the player
+/// thread must not wait on one for good. Past the limit the device counts as
+/// unavailable; its opening thread is left to finish or hang on its own.
+fn open_output_within(
+    id: Option<String>,
+    limit: Duration,
+) -> Result<MixerDeviceSink, DeviceSinkError> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(open_output(id.as_deref()));
+    });
+    rx.recv_timeout(limit).unwrap_or_else(|_| {
+        eprintln!("audio: the output device did not open within {limit:?}");
+        Err(DeviceSinkError::NoDevice)
+    })
 }
 
 /// A fresh queue on the output device. Play and Stop each start one, because a

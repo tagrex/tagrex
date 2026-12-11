@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Settings › General › **Audio output** chooses the device the player plays
+  through, from the devices the system lists. A track that plays goes on from
+  the same place on the new device. A device that is not connected, or does not
+  open within 3 seconds, leaves the current output in place, and the choice is
+  kept for the next start ([#999](https://github.com/tagrex/tagrex/issues/999)).
 - Bandcamp search finds singles too (a track that belongs to no album), marked
   "Single" on the card; tracks of an album stay out, since the album is the
   release. A release card also fills in the year, country and format its search

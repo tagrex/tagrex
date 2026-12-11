@@ -1769,6 +1769,21 @@ fn player_set_volume(player: State<Player>, level: f64) {
     player.set_volume(level as f32);
 }
 
+/// The output devices the player can use, for the choice in Settings (#999).
+/// Off the main thread: asking the audio host can take a moment.
+#[tauri::command]
+async fn player_output_devices() -> Result<Vec<tagrex_player::OutputDevice>, ErrorDto> {
+    tauri::async_runtime::spawn_blocking(tagrex_player::output_devices)
+        .await
+        .map_err(shell_error)
+}
+
+/// Play through this output device, or the system default for no id (#999).
+#[tauri::command]
+fn player_set_output(player: State<Player>, id: Option<String>) {
+    player.set_output(id.filter(|id| !id.is_empty()));
+}
+
 #[tauri::command]
 fn player_status(player: State<Player>) -> PlayerStatus {
     player.status()
@@ -3301,6 +3316,8 @@ fn main() {
             player_stop,
             player_seek,
             player_set_volume,
+            player_output_devices,
+            player_set_output,
             waveform,
             builtin_action_groups,
             transform_sample,

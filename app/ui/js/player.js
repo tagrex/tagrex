@@ -746,4 +746,37 @@ plTitle.dataset.i18n = "player.noTrack";
 setPlayerControlsEnabled(false);
 plToggle.disabled = true;
 
-export { fmtTime, showPlayerBar, playTrack, isPlayingPath };
+// The output device (#999): a choice of this machine, like the volume, so it
+// lives in localStorage and is pushed to the backend at startup and on change.
+// Empty means the system's default output.
+const OUTPUT_STORAGE_KEY = "tagrex.audioOutput";
+// Its name, kept beside it to name a device that is not connected.
+const OUTPUT_NAME_STORAGE_KEY = "tagrex.audioOutputName";
+function audioOutputName() {
+  try {
+    return localStorage.getItem(OUTPUT_NAME_STORAGE_KEY) || "";
+  } catch (e) {
+    return "";
+  }
+}
+function audioOutput() {
+  try {
+    return localStorage.getItem(OUTPUT_STORAGE_KEY) || "";
+  } catch (e) {
+    return "";
+  }
+}
+function setAudioOutput(id, name = "") {
+  try {
+    if (id) localStorage.setItem(OUTPUT_STORAGE_KEY, id);
+    else localStorage.removeItem(OUTPUT_STORAGE_KEY);
+    if (id && name) localStorage.setItem(OUTPUT_NAME_STORAGE_KEY, name);
+    else localStorage.removeItem(OUTPUT_NAME_STORAGE_KEY);
+  } catch (e) {
+    /* localStorage unavailable: the choice lasts until the app quits */
+  }
+  invoke("player_set_output", { id: id || null });
+}
+if (audioOutput()) invoke("player_set_output", { id: audioOutput() });
+
+export { fmtTime, showPlayerBar, playTrack, isPlayingPath, audioOutput, audioOutputName, setAudioOutput };

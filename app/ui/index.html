@@ -1403,6 +1403,13 @@
               <input id="set-resume-session" type="checkbox" />
             </div>
             <p class="settings-hint" data-i18n="settings.resumeSessionHint">At launch, open the folder that was open last time, in the same mode and tab, with its sort, filter, selection and scroll position. Changes that were staged but not applied do not come back. A folder handed to the app at launch, with Open With or on its icon, is opened instead.</p>
+            <!-- The output device of the player (#999); options are built in
+                 settings.js from the devices the system lists. -->
+            <div class="settings-row">
+              <label for="set-audio-output" data-i18n="settings.audioOutput">Audio output</label>
+              <select id="set-audio-output"></select>
+            </div>
+            <p class="settings-hint" data-i18n="settings.audioOutputHint">Where the player plays. System default is the output chosen in the system's sound settings. If the chosen device is not connected, the player uses the default, and the device again at the next start when it is back.</p>
             <div class="settings-row">
               <label for="set-check-updates" data-i18n="settings.checkUpdates">Check for updates</label>
               <div class="settings-inline">

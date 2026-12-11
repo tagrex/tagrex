@@ -1577,6 +1577,15 @@ function mockInvoke(cmd, args) {
     case "player_seek":
       if (mockPlayer.current) mockPlayer.restart(args.secs);
       return Promise.resolve();
+    // The output devices (#999): two, so the Settings list has a choice.
+    case "player_output_devices":
+      return Promise.resolve([
+        { id: "coreaudio:BuiltInSpeakerDevice", name: "MacBook Pro Speakers" },
+        { id: "coreaudio:AppleUSBAudioEngine:Focusrite", name: "Scarlett 2i2 USB" },
+      ]);
+    case "player_set_output":
+      mockPlayer.output = args.id;
+      return Promise.resolve();
     case "player_set_volume":
       // Browser dev has no audio thread; just accept it so the UI path is live.
       mockPlayer.volume = args.level;

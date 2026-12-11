@@ -23,6 +23,7 @@ import {
   setCapturing,
 } from "./shortcuts.js";
 import { actionGroups, savedSettings, setSavedSettings } from "./state.js";
+import { audioOutput, audioOutputName, setAudioOutput } from "./player.js";
 import {
   applyBadgeFont,
   MEDIA_GLYPH_SET_DEFAULT,
@@ -399,6 +400,33 @@ async function beatportSignOut() {
   await refreshBeatportAccount();
 }
 
+// The output devices to choose from (#999), asked for each time Settings
+// opens, since headphones come and go. A saved device that is not connected
+// now stays listed, so opening Settings does not forget it.
+async function renderAudioOutputs() {
+  const select = el("set-audio-output");
+  const saved = audioOutput();
+  let devices = [];
+  try {
+    devices = await invoke("player_output_devices", {});
+  } catch (e) {
+    /* no audio host: only the default is offered */
+  }
+  select.replaceChildren();
+  const add = (value, label) => {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    select.append(option);
+  };
+  add("", t("settings.audioOutput.default"));
+  for (const device of devices || []) add(device.id, device.name);
+  if (saved && !(devices || []).some((device) => device.id === saved)) {
+    add(saved, t("settings.audioOutput.missing", { name: audioOutputName() || saved }));
+  }
+  select.value = saved;
+}
+
 async function openSettings() {
   await refreshBeatportAccount();
   await refreshAssistants();
@@ -446,6 +474,7 @@ async function openSettings() {
   el("set-checkbox-col").checked = checkboxColEnabled();
   el("set-zebra-rows").checked = zebraRowsEnabled();
   el("set-resume-session").checked = resumeEnabled();
+  await renderAudioOutputs();
   setModeTabsChoice(modeTabsStyle());
   setValueFontChoice(valueFont());
   el("set-table-font").value = tableFontPx();
@@ -619,6 +648,8 @@ async function saveSettings() {
     applyCheckboxCol(el("set-checkbox-col").checked);
     applyZebraRows(el("set-zebra-rows").checked);
     setResumeEnabled(el("set-resume-session").checked);
+    const output = el("set-audio-output");
+    if (output.value !== audioOutput()) setAudioOutput(output.value, output.selectedOptions[0]?.textContent || "");
     // (Value font, like the theme, is a live control — already applied on click.)
     applyTableFont(parseInt(el("set-table-font").value, 10));
     await invoke("save_discogs_token", { token });
@@ -804,6 +835,7 @@ initGroupResets([
       !el("set-checkbox-col").checked &&
       !el("set-zebra-rows").checked &&
       el("set-resume-session").checked &&
+      el("set-audio-output").value === "" &&
       el("set-check-updates").checked &&
       panelWidthIsDefault(),
     reset: () => {
@@ -814,6 +846,7 @@ initGroupResets([
       el("set-checkbox-col").checked = false;
       el("set-zebra-rows").checked = false;
       el("set-resume-session").checked = true;
+      el("set-audio-output").value = "";
       el("set-check-updates").checked = true;
       resetPanelWidth();
     },
