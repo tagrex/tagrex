@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The table filter suggests what the open files hold. Typing the start of a
+  column's name, in English or in the interface language, offers the column
+  (`gen` gives `genre:`), and after `genre:` the list shows every genre in the
+  files with its number of files, most files first, so spellings such as
+  "Hard Trance" and "Hard-Trance" show up side by side. The last row,
+  "(empty)", counts the files with no value. A number column shows the range
+  its files cover and how to write a range instead. A chosen value becomes a
+  chip at once. As in the table's cells, no row is chosen until an arrow key
+  steps into the list, so typing and pressing Enter work as before
+  ([#992](https://github.com/tagrex/tagrex/issues/992)).
 - The table filter finds empty fields and number ranges. `genre:""` keeps the
   files with no genre, and works for every column. On Year, BPM, Track, Track
   Total, Disc, Track/Total, Disc/Total and Length a value with a hyphen is a

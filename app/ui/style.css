@@ -1404,6 +1404,23 @@ body.panel-collapsed .col-splitter {
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
+/* The same list under the table filter (#992). A field name row shows the
+   key it writes on the right, where a value row shows its count. */
+.fs-menu .sg-count {
+  font-family: var(--font-mono);
+}
+/* The "(empty)" row: a condition, not a value, so it reads apart from them. */
+.fs-menu .fs-empty .sg-value {
+  font-style: italic;
+  color: var(--muted);
+}
+/* What a number column covers, above its rows. */
+.fs-hint {
+  max-width: 320px;
+  padding: 3px var(--space-2);
+  font-size: var(--text-2xs);
+  color: var(--muted);
+}
 
 /* ---- shared bits ---- */
 h2 {

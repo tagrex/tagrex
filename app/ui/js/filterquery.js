@@ -125,3 +125,36 @@ export function inFilterRange(n, { lo, hi }) {
   if (n === null || n === undefined || Number.isNaN(n)) return false;
   return (lo === null || n >= lo) && (hi === null || n <= hi);
 }
+
+/// The term being typed where the caret is (#992), for the suggestion list:
+/// `{ kind: "value", key, start, partial }` inside an unfinished term's value,
+/// `{ kind: "key", start, partial }` on a bare word that may become a field
+/// name, or null. `start` is where the text a suggestion replaces begins; it
+/// ends at the caret. A value opened with a quote is reported without it.
+export function typingFilterTerm(text, caret, isKey) {
+  const source = String(text || "");
+  const head = source.slice(0, caret ?? source.length);
+  let open = null;
+  let freeFrom = 0;
+  for (let term = nextTerm(head, 0, isKey); term; ) {
+    open = term;
+    let from = term.valueStart;
+    if (head[from] === '"') {
+      const close = closingQuote(head, from + 1);
+      if (close === -1) break;
+      // A closed quote finishes its term; what follows is free text again.
+      open = null;
+      from = close + 1;
+      freeFrom = from;
+    }
+    term = nextTerm(head, from, isKey);
+  }
+  if (open) {
+    const raw = head.slice(open.valueStart);
+    const partial = raw.startsWith('"') ? raw.slice(1) : raw;
+    return { kind: "value", key: open.key, start: open.start, partial };
+  }
+  const word = /(?<=^|\s)[\p{L}\p{N}_]+$/u.exec(head.slice(freeFrom));
+  if (!word) return null;
+  return { kind: "key", start: freeFrom + word.index, partial: word[0] };
+}

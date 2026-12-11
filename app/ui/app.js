@@ -31,6 +31,7 @@ import {
   parseFilterQuery,
   parseFilterRange,
 } from "./js/filterquery.js";
+import { filterSuggestKey, initFilterSuggest } from "./js/filtersuggest.js";
 import { mergeTrackRows } from "./js/rowmerge.js";
 import { pairEdits, pairFieldsOf, pairSortValue, renderPair } from "./js/trackpair.js";
 import {
@@ -5005,20 +5006,28 @@ function renderFilterChips() {
   box.parentElement.classList.toggle("is-empty", !box.value && !filterChips.length);
 }
 
+// Enter finishes the terms typed so far: each becomes a chip, and the free
+// text stays in the box. False when there was no finished term.
+function finishFilterTerms() {
+  const box = el("filter");
+  const keys = new Set(allColumnKeys());
+  const { free, terms } = parseFilterQuery(box.value, (key) => keys.has(key));
+  const done = terms.filter((term) => term.value || term.empty);
+  if (!done.length) return false;
+  filterChips = [...filterChips, ...done];
+  box.value = free;
+  filterChipsChanged();
+  return true;
+}
+
 el("filter").addEventListener("keydown", (e) => {
   const box = e.target;
   if (e.isComposing) return;
-  // Enter finishes the terms typed so far: each becomes a chip, and the free
-  // text stays in the box.
+  // The suggestion list (#992) takes the arrows, and Enter once an arrow has
+  // stepped into it.
+  if (filterSuggestKey(e)) return;
   if (e.key === "Enter") {
-    const keys = new Set(allColumnKeys());
-    const { free, terms } = parseFilterQuery(box.value, (key) => keys.has(key));
-    const done = terms.filter((term) => term.value || term.empty);
-    if (!done.length) return;
-    e.preventDefault();
-    filterChips = [...filterChips, ...done];
-    box.value = free;
-    filterChipsChanged();
+    if (finishFilterTerms()) e.preventDefault();
     return;
   }
   // Backspace at the start of an empty box takes the last chip away.
@@ -5045,6 +5054,19 @@ el("filter").parentElement.addEventListener("click", (e) => {
   filterChipsChanged();
   box.focus();
   box.setSelectionRange(box.value.length, box.value.length);
+});
+// Field names and values offered under the filter box (#992), from what the
+// open files hold. A chosen value becomes a chip at once.
+initFilterSuggest(el("filter"), el("filter").parentElement, {
+  columns: () => allColumnKeys().map((key) => ({ key, label: columnLabel(key) })),
+  isKey: (key) => allColumnKeys().includes(key),
+  valueOf: fieldValue,
+  isRangeColumn: (key) => RANGE_COLUMNS.has(key),
+  numberOf: (track, key, text) => (key === "length" ? track.duration_secs : leadingNumber(text)),
+  formatNumber: (key, n) => (key === "length" ? fmtTime(n) : String(n)),
+  // In regex mode a value is a pattern, so a chosen one is matched as written.
+  literal: (value) => (filterRegex ? value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : value),
+  finish: finishFilterTerms,
 });
 // Regex / case toggles (#44): flip the flag, persist, recompile, repaint.
 el("filter-regex").addEventListener("click", () => {

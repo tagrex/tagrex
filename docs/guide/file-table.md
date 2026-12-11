@@ -102,6 +102,14 @@ plain substring matching:
   `length:-2:00`. Length takes `m:ss` or seconds. A value counts by its first
   number, so a year of `1996-03-01` is 1996. A start above the end, as in
   `year:1996-03`, is a text search.
+- **Suggestions.** A list under the box offers what the open files hold.
+  Type the start of a column's name to get the column, for example `gen` for
+  `genre:`. After `genre:` the list shows each genre in the files with its
+  number of files, most files first, and "(empty)" for the files without one.
+  On a number column it shows the range the files cover instead. Use the arrow
+  keys and Enter, or click, to choose a row: a value becomes a chip at once.
+  Nothing is chosen until you step into the list, so typing and pressing Enter
+  work as before. Esc closes the list.
 - **Chips.** Press Enter and each finished term becomes a chip in the box,
   showing the column's name and the value. The × on a chip removes that
   condition, Backspace in an empty box removes the last one, and clicking a

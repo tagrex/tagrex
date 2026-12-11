@@ -346,6 +346,7 @@ export const uk = {
   "filter.termTitle": "{term}. Клацніть, щоб змінити.",
   "filter.removeTerm": "Прибрати цю умову",
   "filter.emptyValue": "(порожньо)",
+  "filter.suggest.range": "У цих файлах від {from} до {to}. Діапазон пишеться як {from}-{to}, будь-який кінець можна пропустити.",
   "toolbar.presets": "Набори фільтра й сортування",
   "toolbar.presetsTitle": "Зберігати та застосовувати набори фільтра й сортування",
   "health.title": "Здоров'я бібліотеки",

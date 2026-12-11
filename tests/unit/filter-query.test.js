@@ -2,7 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 // filterquery.js has no imports, so it loads as it is.
-const { composeFilterQuery, formatFilterTerm, inFilterRange, leadingNumber, parseFilterQuery, parseFilterRange } =
+const {
+  composeFilterQuery,
+  formatFilterTerm,
+  inFilterRange,
+  leadingNumber,
+  parseFilterQuery,
+  parseFilterRange,
+  typingFilterTerm,
+} =
   await import(
   '../../app/ui/js/filterquery.js'
 );
@@ -122,4 +130,20 @@ test('a field counts by its leading number (#991)', () => {
   assert.equal(inFilterRange(2000, { lo: 1995, hi: 1999 }), false);
   assert.equal(inFilterRange(300, { lo: 128, hi: null }), true);
   assert.equal(inFilterRange(null, { lo: null, hi: 120 }), false);
+});
+
+test('the term at the caret is a value, a field name being typed, or nothing (#992)', () => {
+  const at = (text, caret) => typingFilterTerm(text, caret, isKey);
+  assert.deepEqual(at('artist:'), { kind: 'value', key: 'artist', start: 0, partial: '' });
+  assert.deepEqual(at('x artist:aphex tw'), { kind: 'value', key: 'artist', start: 2, partial: 'aphex tw' });
+  assert.deepEqual(at('artist:"hard t'), { kind: 'value', key: 'artist', start: 0, partial: 'hard t' });
+  assert.deepEqual(at('aphex ar'), { kind: 'key', start: 6, partial: 'ar' });
+  assert.deepEqual(at('жа'), { kind: 'key', start: 0, partial: 'жа' });
+  // A closed quote finishes its term, and the word after it is free text.
+  assert.deepEqual(at('title:"live year:1992" ar'), { kind: 'key', start: 23, partial: 'ar' });
+  assert.equal(at('title:""'), null);
+  assert.equal(at('aphex '), null);
+  assert.equal(at(''), null);
+  // Only the text before the caret counts.
+  assert.deepEqual(at('artist:aphex title:x', 9), { kind: 'value', key: 'artist', start: 0, partial: 'ap' });
 });

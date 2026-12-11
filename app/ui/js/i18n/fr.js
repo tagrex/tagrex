@@ -345,6 +345,7 @@ export const fr = {
   "filter.termTitle": "{term}. Cliquez pour la modifier.",
   "filter.removeTerm": "Retirer cette condition",
   "filter.emptyValue": "(vide)",
+  "filter.suggest.range": "Dans ces fichiers, de {from} à {to}. Une plage s’écrit {from}-{to}, et une borne peut manquer.",
   "toolbar.presets": "Préréglages de filtre et de tri",
   "toolbar.presetsTitle": "Enregistrer et réappliquer des préréglages de filtre + tri",
   "health.title": "Santé de la bibliothèque",

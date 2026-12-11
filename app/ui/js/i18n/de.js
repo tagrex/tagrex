@@ -341,6 +341,7 @@ export const de = {
   "filter.termTitle": "{term}. Zum Bearbeiten klicken.",
   "filter.removeTerm": "Diese Bedingung entfernen",
   "filter.emptyValue": "(leer)",
+  "filter.suggest.range": "In diesen Dateien {from} bis {to}. Ein Bereich lautet {from}-{to}, ein Ende darf fehlen.",
   "toolbar.presets": "Filter- und Sortier-Presets",
   "toolbar.presetsTitle": "Presets für Filter + Sortierung speichern und wieder anwenden",
   "health.title": "Bibliotheksgesundheit",

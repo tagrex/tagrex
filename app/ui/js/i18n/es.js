@@ -343,6 +343,7 @@ export const es = {
   "filter.termTitle": "{term}. Haz clic para editarla.",
   "filter.removeTerm": "Quitar esta condición",
   "filter.emptyValue": "(vacío)",
+  "filter.suggest.range": "En estos archivos, de {from} a {to}. Un rango se escribe {from}-{to} y se puede omitir un extremo.",
   "toolbar.presets": "Preajustes de filtro y orden",
   "toolbar.presetsTitle": "Guardar y volver a aplicar preajustes de filtro + orden",
   "health.title": "Salud de la biblioteca",

@@ -345,6 +345,7 @@ export const ru = {
   "filter.termTitle": "{term}. Щёлкните, чтобы изменить.",
   "filter.removeTerm": "Убрать это условие",
   "filter.emptyValue": "(пусто)",
+  "filter.suggest.range": "В этих файлах от {from} до {to}. Диапазон пишется как {from}-{to}, любой конец можно опустить.",
   "toolbar.presets": "Наборы фильтра и сортировки",
   "toolbar.presetsTitle": "Сохранять и применять наборы фильтра и сортировки",
   "health.title": "Здоровье библиотеки",

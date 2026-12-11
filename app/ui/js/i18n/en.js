@@ -347,6 +347,7 @@ export const en = {
   "filter.termTitle": "{term}. Click to edit it.",
   "filter.removeTerm": "Remove this condition",
   "filter.emptyValue": "(empty)",
+  "filter.suggest.range": "{from} to {to} in these files. A range reads {from}-{to}, and either end can be left out.",
   "toolbar.presets": "Filter and sort presets",
   "toolbar.presetsTitle": "Save and re-apply filter + sort presets",
   "health.title": "Library health",
