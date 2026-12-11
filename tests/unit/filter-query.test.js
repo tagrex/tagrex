@@ -4,8 +4,10 @@ import assert from 'node:assert/strict';
 // filterquery.js has no imports, so it loads as it is.
 const {
   composeFilterQuery,
+  exactValue,
   formatFilterTerm,
   inFilterRange,
+  isPendingExact,
   leadingNumber,
   parseFilterQuery,
   parseFilterRange,
@@ -146,4 +148,17 @@ test('the term at the caret is a value, a field name being typed, or nothing (#9
   assert.equal(at(''), null);
   // Only the text before the caret counts.
   assert.deepEqual(at('artist:aphex title:x', 9), { kind: 'value', key: 'artist', start: 0, partial: 'ap' });
+});
+
+test('a value starting with = asks for the whole field (#993)', () => {
+  assert.equal(exactValue('=Trance'), 'Trance');
+  assert.equal(exactValue('= Hard Trance '), 'Hard Trance');
+  assert.equal(exactValue('Trance'), null);
+  assert.equal(exactValue('='), null);
+  assert.equal(isPendingExact('='), true);
+  assert.equal(isPendingExact('=x'), false);
+  // An exact term round-trips through the query like any other.
+  const terms = [{ key: 'artist', value: '=Aphex Twin' }];
+  assert.equal(composeFilterQuery('', terms), 'artist:=Aphex Twin');
+  assert.deepEqual(parse('artist:=Aphex Twin'), { free: '', terms });
 });

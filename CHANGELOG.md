@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- A filter value that starts with `=` matches the whole field:
+  `genre:=Trance` finds "Trance" but not "Hard Trance", and the chip reads
+  "Genre = Trance". A value chosen from the filter's suggestions is written
+  this way, so the table shows the number of files the list gave (in regex
+  mode as an escaped `^value$`). A bare `genre:=` is a term still being typed
+  and matches anything ([#993](https://github.com/tagrex/tagrex/issues/993)).
 - The table filter suggests what the open files hold. Typing the start of a
   column's name, in English or in the interface language, offers the column
   (`gen` gives `genre:`), and after `genre:` the list shows every genre in the

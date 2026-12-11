@@ -10,7 +10,8 @@
 //
 // Two values mean more than "contains" (#991): `field:""` matches a file with
 // nothing in that field, and on a number column `field:1995-1999`, `bpm:128-`
-// or `length:-2:00` matches a value in that range, both ends included.
+// or `length:-2:00` matches a value in that range, both ends included. A value
+// that starts with `=` (#993) matches the whole field: `genre:=Trance`.
 //
 // The query string is the source of truth; the chips in the filter field are a
 // view of its terms.
@@ -157,4 +158,19 @@ export function typingFilterTerm(text, caret, isKey) {
   const word = /(?<=^|\s)[\p{L}\p{N}_]+$/u.exec(head.slice(freeFrom));
   if (!word) return null;
   return { kind: "key", start: freeFrom + word.index, partial: word[0] };
+}
+
+/// The value an exact term asks for (#993): what follows a leading `=`, or
+/// null when the value does not start with one. A lone `=` is a term still
+/// being typed, so it asks for nothing and is null too; `isPendingExact` says so.
+export function exactValue(value) {
+  const text = String(value ?? "");
+  if (!text.startsWith("=")) return null;
+  const rest = text.slice(1).trim();
+  return rest ? rest : null;
+}
+
+/// Whether a value is a bare `=`, an exact term with nothing typed yet.
+export function isPendingExact(value) {
+  return String(value ?? "").trim() === "=";
 }

@@ -25,8 +25,10 @@ import { readSession, resumeEnabled, sessionSnapshot, writeSession } from "./js/
 import { encodeTsv, isBlock, parseTsv, planBlockPaste, planFill } from "./js/cellrange.js";
 import {
   composeFilterQuery,
+  exactValue,
   formatFilterTerm,
   inFilterRange,
+  isPendingExact,
   leadingNumber,
   parseFilterQuery,
   parseFilterRange,
@@ -413,12 +415,19 @@ function recompileFilter() {
     { scope: null, needle: free },
     ...terms.map(({ key, value, empty }) => {
       if (empty) return { scope: key, empty: true };
+      // `field:=value` matches the whole field (#993); a bare `=` is still
+      // being typed and asks for nothing. In regex mode `=` is just a character.
+      if (!filterRegex) {
+        if (isPendingExact(value)) return { scope: key, needle: "" };
+        const exact = exactValue(value);
+        if (exact !== null) return { scope: key, exact };
+      }
       // A range is a pattern in regex mode, as any other value.
       const range = !filterRegex && RANGE_COLUMNS.has(key) ? parseFilterRange(value) : null;
       return range ? { scope: key, range } : { scope: key, needle: value };
     }),
   ]
-    .filter((part) => part.needle || part.empty || part.range)
+    .filter((part) => part.needle || part.empty || part.range || part.exact)
     .map((part) => {
       if (!part.needle) return part;
       let re = null;
@@ -442,9 +451,13 @@ function matchesFilter(track) {
 }
 
 // One condition of the filter: the free text, or one `field:value` term.
-function matchesFilterPart(track, { scope, needle, re, empty, range }) {
+function matchesFilterPart(track, { scope, needle, re, empty, range, exact }) {
   // `field:""` and `field:from-to` (#991) test the column's value itself.
   if (empty) return !fieldValue(track, scope).trim();
+  if (exact) {
+    const value = fieldValue(track, scope).trim();
+    return filterCase ? value === exact : value.toLowerCase() === exact.toLowerCase();
+  }
   if (range) {
     const n = scope === "length" ? track.duration_secs : leadingNumber(fieldValue(track, scope));
     return inFilterRange(n, range);
@@ -4969,7 +4982,7 @@ el("filter-clear").addEventListener("click", () => {
 function showFilterQuery(query) {
   const keys = new Set(allColumnKeys());
   const { free, terms } = parseFilterQuery(String(query || "").trim(), (key) => keys.has(key));
-  filterChips = terms.filter((term) => term.value || term.empty);
+  filterChips = terms.filter((term) => (term.value && !isPendingExact(term.value)) || term.empty);
   el("filter").value = free;
   setFilterText(composeFilterQuery(free, filterChips));
   renderFilterChips();
@@ -4992,7 +5005,13 @@ function renderFilterChips() {
     // keeps the canonical one, which the tooltip spells.
     const name = document.createElement("span");
     name.className = "filter-term-text";
-    name.textContent = `${columnLabel(term.key)}: ${term.empty ? msg("filter.emptyValue") : term.value}`;
+    // An exact term (#993) reads "Genre = Trance".
+    const exact = exactValue(term.value);
+    name.textContent = term.empty
+      ? `${columnLabel(term.key)}: ${msg("filter.emptyValue")}`
+      : exact !== null
+        ? `${columnLabel(term.key)} = ${exact}`
+        : `${columnLabel(term.key)}: ${term.value}`;
     chip.title = msg("filter.termTitle", { term: formatFilterTerm(term) });
     const remove = document.createElement("button");
     remove.type = "button";
@@ -5012,7 +5031,7 @@ function finishFilterTerms() {
   const box = el("filter");
   const keys = new Set(allColumnKeys());
   const { free, terms } = parseFilterQuery(box.value, (key) => keys.has(key));
-  const done = terms.filter((term) => term.value || term.empty);
+  const done = terms.filter((term) => (term.value && !isPendingExact(term.value)) || term.empty);
   if (!done.length) return false;
   filterChips = [...filterChips, ...done];
   box.value = free;
@@ -5064,8 +5083,9 @@ initFilterSuggest(el("filter"), el("filter").parentElement, {
   isRangeColumn: (key) => RANGE_COLUMNS.has(key),
   numberOf: (track, key, text) => (key === "length" ? track.duration_secs : leadingNumber(text)),
   formatNumber: (key, n) => (key === "length" ? fmtTime(n) : String(n)),
-  // In regex mode a value is a pattern, so a chosen one is matched as written.
-  literal: (value) => (filterRegex ? value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : value),
+  // A chosen value matches the whole field (#993), so the table shows the
+  // count the list gave: `=value`, or in regex mode the escaped `^value$`.
+  literal: (value) => (filterRegex ? `^${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$` : `=${value}`),
   finish: finishFilterTerms,
 });
 // Regex / case toggles (#44): flip the flag, persist, recompile, repaint.

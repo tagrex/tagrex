@@ -108,6 +108,8 @@ function rowsFor(term) {
     return { rows, hint: "" };
   }
   const stats = columnStats(term.key);
+  // An exact term's `=` (#993) is not part of the value being looked for.
+  const typed = term.partial.replace(/^=/, "");
   let rows = [];
   let hint = "";
   if (options.isRangeColumn(term.key)) {
@@ -117,13 +119,13 @@ function rowsFor(term) {
       hint = t("filter.suggest.range", { from, to });
     }
   } else {
-    rows = narrow(stats.values, term.partial, (entry) => entry.value).map((entry) => ({ kind: "value", ...entry }));
+    rows = narrow(stats.values, typed, (entry) => entry.value).map((entry) => ({ kind: "value", ...entry }));
   }
   // The empty row stays while nothing of a value has been typed: it is the
   // answer to "which files have none", not a spelling.
-  if (stats.empty > 0 && !term.partial.trim()) rows.push({ kind: "empty", files: stats.empty });
+  if (stats.empty > 0 && !typed.trim()) rows.push({ kind: "empty", files: stats.empty });
   const settled =
-    rows.length === 1 && rows[0].kind === "value" && rows[0].value.toLowerCase() === term.partial.trim().toLowerCase();
+    rows.length === 1 && rows[0].kind === "value" && rows[0].value.toLowerCase() === typed.trim().toLowerCase();
   return { rows: settled ? [] : rows, hint: settled ? "" : hint };
 }
 
@@ -145,7 +147,7 @@ function rowMarkup(row, index) {
     value = escapeHtml(t("filter.emptyValue"));
     side = String(row.files);
   } else {
-    value = marked(row.value, row.at, typing.partial.trim().length);
+    value = marked(row.value, row.at, typing.partial.replace(/^=/, "").trim().length);
     side = String(row.files);
   }
   return `<button type="button" class="${cls}" data-index="${index}">

@@ -94,6 +94,9 @@ plain substring matching:
   `artist:aphex twin title:xtal` asks for both, and plain words before the
   terms search every column. A row has to match all of them. Put a value in
   double quotes only if it contains a `word:` of its own.
+- **Whole values.** A value that starts with `=` matches the whole field, so
+  `genre:=Trance` finds "Trance" but not "Hard Trance". Without `=`, a value
+  matches anywhere in the field.
 - **Empty fields.** `genre:""` finds the files with no genre. It works with
   every column.
 - **Number ranges.** On Year, BPM, Track, Track Total, Disc, Track/Total,
@@ -107,9 +110,12 @@ plain substring matching:
   `genre:`. After `genre:` the list shows each genre in the files with its
   number of files, most files first, and "(empty)" for the files without one.
   On a number column it shows the range the files cover instead. Use the arrow
-  keys and Enter, or click, to choose a row: a value becomes a chip at once.
-  Nothing is chosen until you step into the list, so typing and pressing Enter
-  work as before. Esc closes the list.
+  keys and Enter, or click, to choose a row. A value becomes a whole-value
+  chip at once, so the table shows the number of files the list gave. The
+  list keeps spellings that differ only in case apart; with Aa off, the chip
+  finds all of them. Nothing
+  is chosen until you step into the list, so typing and pressing Enter work as
+  before. Esc closes the list.
 - **Chips.** Press Enter and each finished term becomes a chip in the box,
   showing the column's name and the value. The × on a chip removes that
   condition, Backspace in an empty box removes the last one, and clicking a
