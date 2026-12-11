@@ -1840,6 +1840,14 @@ function mockInvoke(cmd, args) {
           { id: "aeb1c1c0-0000-0000-0000-000000000001", artist: "Various Artists", title: "La Bush", year: 1996, score: 1.0, thumb_url: null, cover_url: null, country: "BE", label: "Antler-Subway", format: "CD", catalog_number: "TOTH 006" },
         ]);
       }
+      // Bandcamp hits state no year until the release page is read, and a
+      // track with no album comes back as a single (#998).
+      if (args.source === "bandcamp") {
+        return Promise.resolve([
+          { id: "https://x.bandcamp.com/album/la-bush", artist: "Various", title: "La Bush", year: null, score: 0, thumb_url: null, cover_url: null, country: null, label: null, format: null, catalog_number: null },
+          { id: "https://x.bandcamp.com/track/desert-rain", artist: "The X Factor", title: "Desert Rain", year: null, score: 0, thumb_url: null, cover_url: null, country: null, label: null, format: "Single", catalog_number: null },
+        ]);
+      }
       {
         // Fake a paginated Discogs response so "Load more" / Stop (#95/#96) can
         // be exercised in the browser mock: 23 hits total, sliced by page.

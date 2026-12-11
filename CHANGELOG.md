@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Bandcamp search finds singles too (a track that belongs to no album), marked
+  "Single" on the card; tracks of an album stay out, since the album is the
+  release. A release card also fills in the year, country and format its search
+  hit did not state once the release has been read, so Bandcamp cards show
+  their year ([#998](https://github.com/tagrex/tagrex/issues/998)).
 - Right-clicking a tag cell offers **Select files with the same** Album (or
   whichever column it is): every listed file whose value in that column is
   the cell's is selected, the files without a value for an empty cell. Files

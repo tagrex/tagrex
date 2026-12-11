@@ -170,12 +170,14 @@ impl MetadataProvider for BandcampProvider {
             SEARCH_API,
             &json!({
                 "search_text": text,
-                "search_filter": "a", // albums
+                // Everything, so a single (a track with no album) is found
+                // too (#998); parse_search keeps albums and singles.
+                "search_filter": "",
                 "full_page": false,
                 "fan_id": Value::Null,
             }),
         )?;
-        // The autocomplete endpoint returns a single ranked set (~50 albums), not
+        // The autocomplete endpoint returns a single ranked set (~50 hits), not
         // pages, so the page asked for is cut from it here (#400) — handing back
         // all of it made the app fetch every album's page to fill its cards.
         Ok(query.page_of(parse_search(&body)?))
@@ -228,8 +230,10 @@ fn is_bandcamp_url(text: &str) -> bool {
         && (lower.contains("/album/") || lower.contains("/track/"))
 }
 
-/// Parse the autocomplete endpoint's JSON into album candidates. Non-album
-/// results (artists, tracks) are dropped — the picker imports releases.
+/// Parse the autocomplete endpoint's JSON into release candidates: albums, and
+/// tracks that belong to no album, which are singles (#998). Artists and the
+/// tracks of an album are dropped: the picker imports releases, and the album
+/// is the release such a track is on.
 fn parse_search(body: &str) -> Result<Vec<ReleaseCandidate>, ProviderError> {
     let value: Value =
         serde_json::from_str(body).map_err(|err| ProviderError::Other(err.to_string()))?;
@@ -241,9 +245,14 @@ fn parse_search(body: &str) -> Result<Vec<ReleaseCandidate>, ProviderError> {
         .unwrap_or_default();
     let candidates = results
         .iter()
-        .filter(|result| result.get("type").and_then(Value::as_str) == Some("a"))
+        .filter(|result| match result.get("type").and_then(Value::as_str) {
+            Some("a") => true,
+            Some("t") => str_field(result, "album_name").is_none(),
+            _ => false,
+        })
         .filter_map(|result| {
             let url = str_field(result, "item_url_path")?;
+            let single = result.get("type").and_then(Value::as_str) == Some("t");
             let art_id = result.get("art_id").and_then(Value::as_u64);
             Some(ReleaseCandidate {
                 id: ReleaseId(url),
@@ -259,7 +268,9 @@ fn parse_search(body: &str) -> Result<Vec<ReleaseCandidate>, ProviderError> {
                 cover_url: art_id.map(|art| cover_url(art, 16)),
                 country: None,
                 label: None,
-                format: None,
+                // A single is said so on its card; an album's format comes
+                // with its page.
+                format: single.then(|| "Single".to_string()),
                 catalog_number: None,
             })
         })
@@ -588,6 +599,36 @@ mod tests {
             hit.cover_url.as_deref(),
             Some("https://f4.bcbits.com/img/a0702813439_16.jpg")
         );
+    }
+
+    // #998: a track with no album is a single and stays; a track of an album
+    // goes, since the album is the release it is on.
+    #[test]
+    fn keeps_singles_and_drops_album_tracks() {
+        let body = r#"{
+            "auto": { "results": [
+              { "type": "t", "id": 2, "art_id": 4262967704, "name": "Psalm 23 (Single)",
+                "band_name": "Miqedem", "album_name": null, "album_id": null,
+                "item_url_path": "https://miqedem.bandcamp.com/track/psalm-23" },
+              { "type": "t", "id": 3, "art_id": 1317333535, "name": "Falling Free",
+                "band_name": "Curve", "album_name": "Rare and Unreleased", "album_id": 3465087733,
+                "item_url_path": "https://curve.bandcamp.com/track/falling-free" },
+              { "type": "a", "id": 1, "art_id": 702813439, "name": "Drukqs",
+                "band_name": "Aphex Twin",
+                "item_url_path": "https://aphextwin.bandcamp.com/album/drukqs" }
+            ] }
+        }"#;
+        let hits = parse_search(body).unwrap();
+        let ids: Vec<&str> = hits.iter().map(|hit| hit.id.0.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "https://miqedem.bandcamp.com/track/psalm-23",
+                "https://aphextwin.bandcamp.com/album/drukqs"
+            ]
+        );
+        assert_eq!(hits[0].format.as_deref(), Some("Single"));
+        assert_eq!(hits[1].format, None);
     }
 
     #[test]

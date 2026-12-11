@@ -278,6 +278,31 @@ function candidateMeta(c) {
   return [c.country, c.year, c.format].filter(Boolean).join(" · ");
 }
 
+// Fill what a search hit did not state from its fetched release, and redraw
+// the card's meta line (#998): a Bandcamp hit has no year until its page is
+// read. Only empty fields are filled, so a search that stated them keeps them.
+function fillMetaFromRelease(c, release) {
+  if (!release) return;
+  let changed = false;
+  for (const key of ["country", "year", "format"]) {
+    if (!c[key] && release[key]) {
+      c[key] = release[key];
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  const card = releaseList().querySelector(`[data-id="${cssEscape(c.id)}"]`);
+  if (!card) return;
+  const meta = candidateMeta(c);
+  let line = card.querySelector(".release-meta");
+  if (!line) {
+    line = document.createElement("span");
+    line.className = "release-meta";
+    card.querySelector(".release-title")?.after(line);
+  }
+  line.textContent = meta;
+}
+
 function releaseList() {
   return el("release-list");
 }
@@ -831,6 +856,7 @@ async function prefetchReleaseCounts(items, gen) {
         if (pill) pill.textContent = countLabel(c.id);
         updateMediaBadge(c); // fill the badge's ×N now that disc count is known
         applyImage(c); // a thumbnail that waited for this lookup (#748)
+        fillMetaFromRelease(c, releaseCache.get(c.id)); // a year the search lacked (#998)
         paintFit(c); // the tracklist is here: the chips that need it (#990)
         scheduleFitPairing();
         limitsInARow = 0;
@@ -901,7 +927,10 @@ async function toggleCard(card) {
     body.dataset.loaded = "1";
     const tkPill = countPillOf(id); if (tkPill) tkPill.textContent = countLabel(id);
     const candidate = releaseCandidates.find((c) => c.id === id);
-    if (candidate) paintFit(candidate);
+    if (candidate) {
+      fillMetaFromRelease(candidate, release); // a year the search lacked (#998)
+      paintFit(candidate);
+    }
     scheduleFitPairing();
     loadFullCover(id, release.cover_image_url, card);
   } catch (e) {
