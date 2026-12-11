@@ -110,6 +110,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   again, and the rest are read several at a time. The first scan after a
   relaunch no longer reads every file again on its own
   ([#987](https://github.com/tagrex/tagrex/issues/987)).
+- DEDUPLICATOR keeps what Identical audio and Likely the same recording
+  decode between launches, and decodes again only the files that are new
+  or changed. On a 22k-file library a repeat Likely the same recording scan
+  went from 13 minutes to 23 s, and a repeat Identical audio scan from 8
+  minutes to under a second. Work done before a stop is kept too
+  ([#988](https://github.com/tagrex/tagrex/issues/988)).
 - The lyricist and the remixer are one field each, `LYRICIST` and `REMIXER`,
   on every format. They are written under each format's standard name (`TEXT`
   and `TPE4` in ID3v2, `LYRICIST` and `REMIXER` in Vorbis Comments, the

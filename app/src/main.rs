@@ -627,68 +627,74 @@ struct AudioDuplicatesDto {
 /// Seconds of audio the quick pass of the identical-audio scan compares.
 const QUICK_DIGEST_SECS: u32 = 10;
 
-/// Audio digests kept between identical-audio scans for the session (#823),
-/// by path and length decoded (`None` for the whole file), each with the
-/// fingerprint the file had when it was decoded. A file whose fingerprint
-/// changed since is decoded again. Failures are not kept.
-type DigestStore =
-    std::collections::HashMap<(String, Option<u32>), (tagrex_commands::FileFingerprint, [u8; 32])>;
-
-#[derive(Default)]
-struct DigestCache(Arc<Mutex<DigestStore>>);
+/// Where the sound scans keep what they decoded (#823), between launches too
+/// (#988): next to the listing store. Without a usable folder nothing is kept.
+fn analysis_store(app: &tauri::AppHandle) -> tagrex_commands::AnalysisStore {
+    match app.path().app_config_dir() {
+        Ok(dir) if std::fs::create_dir_all(&dir).is_ok() => {
+            tagrex_commands::AnalysisStore::open(&dir.join("analysis.sqlite"))
+        }
+        _ => tagrex_commands::AnalysisStore::none(),
+    }
+}
 
 /// One digest result per file, `None` for a file not reached before a cancel.
 type Digests = Vec<Option<Result<[u8; 32], tagrex_player::digest::DigestError>>>;
 
-/// Entries the digest cache holds before it starts over: two per file, so a
-/// library of this many files' worth of candidates, a few megabytes.
-const DIGEST_CACHE_LIMIT: usize = 200_000;
-
 /// The audio digest of each file, on several threads, in the order given.
-/// `None` for a file not reached before a cancel. A digest `cache` holds for
-/// the file as it is now is used instead of decoding it (#823); the count of
-/// those comes back with the digests.
+/// `None` for a file not reached before a cancel. A digest the `store` keeps
+/// for the file as it is now is used instead of decoding it (#823, #988); the
+/// count of those comes back with the digests.
 fn digest_files(
     files: &[DuplicateFileDto],
     seconds: Option<u32>,
     cancel: &AtomicBool,
-    cache: &Mutex<DigestStore>,
+    store: &tagrex_commands::AnalysisStore,
     report: &(dyn Fn(usize, usize) + Sync),
 ) -> (Digests, usize) {
+    let kind = match seconds {
+        Some(seconds) => format!("digest:{seconds}"),
+        None => "digest:full".to_string(),
+    };
     analyse_files(
         files,
         cancel,
-        cache,
-        DIGEST_CACHE_LIMIT,
-        &|file| (file.path.clone(), seconds),
+        store,
+        &kind,
+        &|digest: &[u8; 32]| digest.to_vec(),
+        &|bytes| <[u8; 32]>::try_from(bytes).ok(),
         &|path| tagrex_player::digest::audio_digest(path, seconds, cancel),
         report,
     )
 }
 
+/// Results a scan hands to the store at a time while it runs, so a stop, or
+/// the app closing, keeps nearly all of the work done (#988).
+const ANALYSIS_SAVE_EVERY: usize = 256;
+
 /// One analysis of each file, on several threads, in the order given: the
 /// audio digest (#821) or the acoustic fingerprint (#894). `None` for a file
-/// not reached before a cancel. A result the `cache` holds for the file as it
-/// is now is used instead of decoding it (#823); the count of those comes back
-/// with the results. The cache starts over once it holds `limit` entries.
-#[allow(clippy::type_complexity)]
-fn analyse_files<K, T>(
+/// not reached before a cancel. A result of `kind` the `store` keeps for the
+/// file as it is now is used instead of decoding it (#823), and each new one
+/// is kept, `encode`d, for later scans and launches (#988); the count of
+/// results reused comes back with the results.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+fn analyse_files<T: Send>(
     files: &[DuplicateFileDto],
     cancel: &AtomicBool,
-    cache: &Mutex<std::collections::HashMap<K, (tagrex_commands::FileFingerprint, T)>>,
-    limit: usize,
-    key_of: &(dyn Fn(&DuplicateFileDto) -> K + Sync),
+    store: &tagrex_commands::AnalysisStore,
+    kind: &str,
+    encode: &(dyn Fn(&T) -> Vec<u8> + Sync),
+    decode: &(dyn Fn(&[u8]) -> Option<T> + Sync),
     analyse: &(dyn Fn(&Path) -> Result<T, tagrex_player::digest::DigestError> + Sync),
     report: &(dyn Fn(usize, usize) + Sync),
 ) -> (
     Vec<Option<Result<T, tagrex_player::digest::DigestError>>>,
     usize,
-)
-where
-    K: std::hash::Hash + Eq + Send,
-    T: Clone + Send,
-{
+) {
     use std::sync::atomic::AtomicUsize;
+    let kept = store.load(kind, files.iter().map(|file| file.path.as_str()));
+    let fresh = Mutex::new(Vec::new());
     let next = AtomicUsize::new(0);
     let done = AtomicUsize::new(0);
     let reused = AtomicUsize::new(0);
@@ -711,12 +717,15 @@ where
                     break;
                 };
                 let path = Path::new(&file.path);
-                let key = key_of(file);
-                let stamp = tagrex_commands::FileFingerprint::of(path);
+                let stamp =
+                    tagrex_commands::FileFingerprint::of(path).and_then(|stamp| stamp.token());
                 let cached = stamp.as_ref().and_then(|stamp| {
-                    let cache = cache.lock().unwrap();
-                    let (kept, value) = cache.get(&key)?;
-                    (kept == stamp).then(|| value.clone())
+                    let (kept_stamp, bytes) = kept.get(&file.path)?;
+                    if kept_stamp == stamp {
+                        decode(bytes)
+                    } else {
+                        None
+                    }
                 });
                 let value = match cached {
                     Some(value) => {
@@ -726,11 +735,15 @@ where
                     None => {
                         let value = analyse(path);
                         if let (Ok(value), Some(stamp)) = (&value, stamp) {
-                            let mut cache = cache.lock().unwrap();
-                            if cache.len() >= limit {
-                                cache.clear();
+                            let full = {
+                                let mut fresh = fresh.lock().unwrap();
+                                fresh.push((file.path.clone(), stamp, encode(value)));
+                                (fresh.len() >= ANALYSIS_SAVE_EVERY)
+                                    .then(|| std::mem::take(&mut *fresh))
+                            };
+                            if let Some(rows) = full {
+                                store.save(kind, &rows);
                             }
-                            cache.insert(key, (stamp, value.clone()));
                         }
                         value
                     }
@@ -740,6 +753,7 @@ where
             });
         }
     });
+    store.save(kind, &fresh.into_inner().unwrap());
     let values = results
         .into_iter()
         .map(|slot| slot.into_inner().unwrap())
@@ -753,7 +767,7 @@ where
 fn audio_duplicates(
     candidates: Vec<DuplicateFileDto>,
     cancel: &AtomicBool,
-    cache: &Mutex<DigestStore>,
+    store: &tagrex_commands::AnalysisStore,
     report: &(dyn Fn(&'static str, usize, usize) + Sync),
 ) -> AudioDuplicatesDto {
     use tagrex_player::digest::DigestError;
@@ -774,7 +788,7 @@ fn audio_duplicates(
         &candidates,
         Some(QUICK_DIGEST_SECS),
         cancel,
-        cache,
+        store,
         &|done, total| report("quick", done, total),
     );
     let opened = sort(candidates, quick);
@@ -784,7 +798,7 @@ fn audio_duplicates(
             .into_iter()
             .flat_map(|group| group.files)
             .collect();
-        let (full, reused_full) = digest_files(&likely, None, cancel, cache, &|done, total| {
+        let (full, reused_full) = digest_files(&likely, None, cancel, store, &|done, total| {
             report("full", done, total)
         });
         reused += reused_full;
@@ -799,24 +813,6 @@ fn audio_duplicates(
     }
 }
 
-/// Acoustic fingerprints kept between "likely the same recording" scans for
-/// the session (#894), by path, each with the fingerprint the file had when it
-/// was decoded, like [`DigestStore`].
-type PrintStore = std::collections::HashMap<
-    String,
-    (
-        tagrex_commands::FileFingerprint,
-        tagrex_player::acoustic::SoundPrint,
-    ),
->;
-
-#[derive(Default)]
-struct PrintCache(Arc<Mutex<PrintStore>>);
-
-/// Prints the cache holds before it starts over: a few kilobytes each, so a
-/// few tens of megabytes at most.
-const PRINT_CACHE_LIMIT: usize = 10_000;
-
 /// The "likely the same recording" scan over `candidates` (#894), which come
 /// sorted by length: the opening minutes of each file are fingerprinted, then
 /// each file is compared with the files that follow it within
@@ -826,7 +822,7 @@ const PRINT_CACHE_LIMIT: usize = 10_000;
 fn sound_duplicates(
     candidates: Vec<DuplicateFileDto>,
     cancel: &AtomicBool,
-    cache: &Mutex<PrintStore>,
+    store: &tagrex_commands::AnalysisStore,
     report: &(dyn Fn(&'static str, usize, usize) + Sync),
 ) -> AudioDuplicatesDto {
     use std::sync::atomic::AtomicUsize;
@@ -835,9 +831,10 @@ fn sound_duplicates(
     let (prints, reused) = analyse_files(
         &candidates,
         cancel,
-        cache,
-        PRINT_CACHE_LIMIT,
-        &|file| file.path.clone(),
+        store,
+        &format!("print:{}", tagrex_player::acoustic::PRINT_SECONDS),
+        &tagrex_player::acoustic::SoundPrint::to_bytes,
+        &tagrex_player::acoustic::SoundPrint::from_bytes,
         &|path| tagrex_player::acoustic::sound_print(path, cancel),
         &|done, total| report("print", done, total),
     );
@@ -912,19 +909,17 @@ fn sound_duplicates(
 /// fingerprint of their opening minutes (#894): another format, bitrate,
 /// sample rate or channel count, or another master. Read-only, like
 /// [`find_duplicates`]. Only files near another file in length are decoded;
-/// fingerprints of files unchanged since an earlier scan in the session are
-/// reused; a cancel during the comparison keeps nothing, as groups are only
+/// fingerprints of files unchanged since an earlier scan, in this launch or
+/// an earlier one (#988), are reused; a cancel during the comparison keeps nothing, as groups are only
 /// known once every pair is compared.
 #[tauri::command]
 async fn find_sound_duplicates(
     app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
     control: State<'_, DuplicateControl>,
-    cache: State<'_, PrintCache>,
 ) -> Result<AudioDuplicatesDto, ErrorDto> {
     control.0.store(false, Ordering::SeqCst);
     let cancel = control.0.clone();
-    let cache = cache.0.clone();
     let session = state.inner().clone();
     // Reading the library to pick the candidates reports progress and can be
     // stopped too (#985).
@@ -944,7 +939,7 @@ async fn find_sound_duplicates(
                 DuplicateProgressDto { stage, done, total },
             );
         };
-        sound_duplicates(candidates, &cancel, &cache, &report)
+        sound_duplicates(candidates, &cancel, &analysis_store(&app_handle), &report)
     })
     .await
     .map_err(shell_error)
@@ -958,17 +953,15 @@ async fn find_sound_duplicates(
 /// seconds, and only the files whose openings match are decoded in full. The
 /// decoding runs outside the session lock on several threads; a cancel keeps
 /// the groups already confirmed. Digests of files unchanged since an earlier
-/// scan in the session are reused (#823).
+/// scan, in this launch or an earlier one, are reused (#823, #988).
 #[tauri::command]
 async fn find_audio_duplicates(
     app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
     control: State<'_, DuplicateControl>,
-    cache: State<'_, DigestCache>,
 ) -> Result<AudioDuplicatesDto, ErrorDto> {
     control.0.store(false, Ordering::SeqCst);
     let cancel = control.0.clone();
-    let cache = cache.0.clone();
     let session = state.inner().clone();
     // Reading the library to pick the candidates reports progress and can be
     // stopped too (#985).
@@ -988,7 +981,7 @@ async fn find_audio_duplicates(
                 DuplicateProgressDto { stage, done, total },
             );
         };
-        audio_duplicates(candidates, &cancel, &cache, &report)
+        audio_duplicates(candidates, &cancel, &analysis_store(&app_handle), &report)
     })
     .await
     .map_err(shell_error)
@@ -3171,8 +3164,6 @@ fn main() {
         .manage(BpmControl::default())
         .manage(DuplicateControl::default())
         .manage(ListingControl::default())
-        .manage(DigestCache::default())
-        .manage(PrintCache::default())
         .manage(update::PendingUpdate::default())
         .manage(SettingsNotice::default())
         .manage(mcp::McpState::default())
@@ -3699,7 +3690,8 @@ mod tests {
         };
 
         let heard = Mutex::new(Vec::new());
-        let cache = Mutex::new(Default::default());
+        let store_path = dir.join("analysis.sqlite");
+        let cache = tagrex_commands::AnalysisStore::open(&store_path);
         let found = audio_duplicates(
             candidates(),
             &AtomicBool::new(false),
@@ -3742,6 +3734,15 @@ mod tests {
         let again = audio_duplicates(candidates(), &AtomicBool::new(false), &cache, &|_, _, _| {});
         assert_eq!(again.groups, found.groups);
         assert_eq!(again.reused, 7);
+        // #988: and so does a scan after a relaunch.
+        let relaunched = audio_duplicates(
+            candidates(),
+            &AtomicBool::new(false),
+            &tagrex_commands::AnalysisStore::open(&store_path),
+            &|_, _, _| {},
+        );
+        assert_eq!(relaunched.groups, found.groups);
+        assert_eq!(relaunched.reused, 7);
         // A file written since is decoded again, and still matches.
         std::fs::write(
             dir.join("tagged.wav"),
@@ -3757,7 +3758,7 @@ mod tests {
         let stopped = audio_duplicates(
             vec![found.groups[0].files[0].clone()],
             &AtomicBool::new(true),
-            &Mutex::new(Default::default()),
+            &tagrex_commands::AnalysisStore::none(),
             &|_, _, _| {},
         );
         assert!(stopped.cancelled && stopped.groups.is_empty() && stopped.failed.is_empty());
@@ -3818,7 +3819,8 @@ mod tests {
         };
 
         let heard = Mutex::new(Vec::new());
-        let cache = Mutex::new(Default::default());
+        let store_path = dir.join("analysis.sqlite");
+        let cache = tagrex_commands::AnalysisStore::open(&store_path);
         let found = sound_duplicates(
             candidates(),
             &AtomicBool::new(false),
@@ -3854,11 +3856,20 @@ mod tests {
         let again = sound_duplicates(candidates(), &AtomicBool::new(false), &cache, &|_, _, _| {});
         assert_eq!(again.groups, found.groups);
         assert_eq!(again.reused, 4);
+        // #988: and so does a scan after a relaunch.
+        let relaunched = sound_duplicates(
+            candidates(),
+            &AtomicBool::new(false),
+            &tagrex_commands::AnalysisStore::open(&store_path),
+            &|_, _, _| {},
+        );
+        assert_eq!(relaunched.groups, found.groups);
+        assert_eq!(relaunched.reused, 4);
 
         let stopped = sound_duplicates(
             candidates(),
             &AtomicBool::new(true),
-            &Mutex::new(Default::default()),
+            &tagrex_commands::AnalysisStore::none(),
             &|_, _, _| {},
         );
         assert!(stopped.cancelled && stopped.groups.is_empty() && stopped.failed.is_empty());

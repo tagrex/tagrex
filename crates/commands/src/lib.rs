@@ -12,10 +12,12 @@
 //! than core types, so `tagrex-core` stays serialization-agnostic. Tag map
 //! keys use [`TagField`]'s lossless storage-key codec.
 
+mod analysis_store;
 mod field_rules;
 mod listing_store;
 mod output;
 mod read_cache;
+pub use analysis_store::{AnalysisRow, AnalysisStore};
 pub use field_rules::FieldRuleError;
 pub use read_cache::Fingerprint as FileFingerprint;
 mod sidecars;

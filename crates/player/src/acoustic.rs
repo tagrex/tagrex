@@ -60,6 +60,28 @@ impl SoundPrint {
     pub fn usable(&self) -> bool {
         self.usable
     }
+
+    /// The print as bytes, to keep between launches (#988).
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.items
+            .iter()
+            .flat_map(|item| item.to_le_bytes())
+            .collect()
+    }
+
+    /// A print kept by [`SoundPrint::to_bytes`]; `None` for bytes that are not one.
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        if !bytes.len().is_multiple_of(4) {
+            return None;
+        }
+        let items: Vec<u32> = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|item| u32::from_le_bytes(*item))
+            .collect();
+        Some(Self::new(&items))
+    }
 }
 
 /// The fingerprint of the first [`PRINT_SECONDS`] of `path`.
@@ -215,6 +237,20 @@ mod tests {
         let short = print(&melody(44_100, 3, 1), 44_100, 1);
         assert!(!short.usable());
         assert!(!sounds_alike(&short, &short));
+    }
+
+    // #988: a print kept as bytes comes back the same, usable or not.
+    #[test]
+    fn a_print_survives_its_bytes() {
+        let tune = print(&melody(44_100, 20, 1), 44_100, 1);
+        let back = SoundPrint::from_bytes(&tune.to_bytes()).unwrap();
+        assert_eq!(back.items, tune.items);
+        assert!(back.usable() && sounds_alike(&back, &tune));
+        let silence = print(&vec![0.0; 44_100 * 30], 44_100, 1);
+        assert!(!SoundPrint::from_bytes(&silence.to_bytes())
+            .unwrap()
+            .usable());
+        assert!(SoundPrint::from_bytes(&[1, 2, 3]).is_none());
     }
 
     #[test]
