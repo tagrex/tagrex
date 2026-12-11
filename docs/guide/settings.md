@@ -91,6 +91,11 @@ track. `0` disables resizing.
 
 **JPEG quality** — 1–100, used when a cover is resized.
 
+**Square** — makes every cover TagRex embeds square, for players that stretch
+art that is not. **Crop to a square** cuts the middle square out of the image.
+**Pad to a square** lays the whole image on white. **Optimize** in the EDITOR
+cover panel does the same to covers already in the files.
+
 ## BPM detection
 
 **Detect BPM**: on by default. Off hides the metronome on the table toolbar,

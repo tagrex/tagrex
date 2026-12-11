@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Covers can be made square, for players that stretch art that is not:
+  Settings › Tags and covers › Cover art › **Square** crops the middle square
+  out of the image or pads the whole image on white. Like the other cover
+  settings it applies to every cover TagRex embeds, and **Optimize** in the
+  EDITOR cover panel applies it to covers already in the files
+  ([#996](https://github.com/tagrex/tagrex/issues/996)).
 - A Discogs search without a token asks for it in a small dialog instead of a
   toast that sent you to Settings: it says where Discogs gives the token out,
   links to that page, and **Save and search** saves the token as Settings

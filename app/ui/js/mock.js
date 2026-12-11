@@ -152,6 +152,7 @@ function mockCoverRules() {
   if (s.cover_max_px) parts.push(`${s.cover_max_px} px`);
   if (s.cover_format) parts.push(s.cover_format.toUpperCase());
   if (s.cover_max_kb) parts.push(`${s.cover_max_kb} KB`);
+  if (s.cover_square) parts.push("1:1");
   return parts.join(", ");
 }
 
@@ -1819,6 +1820,7 @@ function mockInvoke(cmd, args) {
           cover_quality: 85,
           cover_format: "",
           cover_max_kb: 0,
+          cover_square: "",
           import_skip_fields: [],
           multi_value_separator: "",
           legacy_code_page: "",

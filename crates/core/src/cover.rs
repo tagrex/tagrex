@@ -8,7 +8,7 @@
 use crate::model::CoverArt;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
-use image::{DynamicImage, Rgb, RgbImage};
+use image::{DynamicImage, Rgb, RgbImage, Rgba, RgbaImage};
 use std::io::Cursor;
 
 /// An image's width and height from its header alone, or `None` when the
@@ -113,8 +113,33 @@ impl CoverFormat {
     }
 }
 
-/// What a cover TagRex embeds has to meet: the size (#41), the format (#940)
-/// and the file size (#941). A zero `max_px` or `max_bytes` is no limit.
+/// Whether covers are made square (#996), for players that stretch art that
+/// is not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CoverSquare {
+    /// Left as they are.
+    #[default]
+    Off,
+    /// Cut to a square in the middle, as long as the shorter side.
+    Crop,
+    /// Laid on a white square as long as the longer side, nothing cut.
+    Pad,
+}
+
+impl CoverSquare {
+    /// From the settings value: `crop`, `pad`, anything else is off.
+    pub fn from_setting(value: &str) -> Self {
+        match value {
+            "crop" => Self::Crop,
+            "pad" => Self::Pad,
+            _ => Self::Off,
+        }
+    }
+}
+
+/// What a cover TagRex embeds has to meet: the size (#41), the format (#940),
+/// the file size (#941) and the shape (#996). A zero `max_px` or `max_bytes`
+/// is no limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CoverRules {
     pub max_px: u32,
@@ -122,6 +147,7 @@ pub struct CoverRules {
     pub quality: u8,
     pub format: CoverFormat,
     pub max_bytes: u64,
+    pub square: CoverSquare,
 }
 
 /// The lowest JPEG quality [`fit_cover`] steps down to before it makes an
@@ -162,6 +188,7 @@ pub fn breaks_rules(art: &CoverArt, rules: &CoverRules) -> bool {
     (rules.max_px != 0 && (width > rules.max_px || height > rules.max_px))
         || wrong_format(format, rules)
         || (rules.max_bytes != 0 && art.data.len() as u64 > rules.max_bytes)
+        || (rules.square != CoverSquare::Off && width != height)
 }
 
 /// `art` brought to `rules` (#940, #941): shrunk to the size, encoded in the
@@ -175,7 +202,8 @@ pub fn breaks_rules(art: &CoverArt, rules: &CoverRules) -> bool {
 /// file size limit comes back as the smallest encoding tried, unless that is
 /// no smaller than what it was, so [`breaks_rules`] still says so.
 pub fn fit_cover(art: &CoverArt, rules: &CoverRules) -> CoverArt {
-    if rules.format == CoverFormat::AsIs && rules.max_bytes == 0 {
+    if rules.format == CoverFormat::AsIs && rules.max_bytes == 0 && rules.square == CoverSquare::Off
+    {
         return resize_cover(art, rules.max_px, rules.quality);
     }
     if !breaks_rules(art, rules) {
@@ -185,9 +213,11 @@ pub fn fit_cover(art: &CoverArt, rules: &CoverRules) -> CoverArt {
         return art.clone();
     };
     let over_px = rules.max_px != 0 && (width > rules.max_px || height > rules.max_px);
+    let off_square = rules.square != CoverSquare::Off && width != height;
     let Some(image) = decode_within(&art.data, format, width, height, rules.max_px) else {
         return art.clone();
     };
+    let image = make_square(image, rules.square);
     let target = if rules.format == CoverFormat::Png {
         image::ImageFormat::Png
     } else {
@@ -198,7 +228,7 @@ pub fn fit_cover(art: &CoverArt, rules: &CoverRules) -> CoverArt {
         return art.clone();
     };
     // Only the file size was over and nothing smaller came of it.
-    if !over_px && !wrong_format(format, rules) && data.len() >= art.data.len() {
+    if !over_px && !off_square && !wrong_format(format, rules) && data.len() >= art.data.len() {
         return art.clone();
     }
     CoverArt {
@@ -211,6 +241,35 @@ pub fn fit_cover(art: &CoverArt, rules: &CoverRules) -> CoverArt {
         data,
         kind: art.kind,
         description: art.description.clone(),
+    }
+}
+
+/// `image` made square as `square` asks (#996): cut in the middle to the
+/// shorter side, or laid on white as long as the longer side. A square image
+/// comes back as it is.
+fn make_square(image: DynamicImage, square: CoverSquare) -> DynamicImage {
+    let (width, height) = (image.width(), image.height());
+    if width == height {
+        return image;
+    }
+    match square {
+        CoverSquare::Off => image,
+        CoverSquare::Crop => {
+            let side = width.min(height);
+            image.crop_imm((width - side) / 2, (height - side) / 2, side, side)
+        }
+        CoverSquare::Pad => {
+            let side = width.max(height);
+            let mut canvas = RgbaImage::from_pixel(side, side, Rgba([255, 255, 255, 255]));
+            image::imageops::overlay(
+                &mut canvas,
+                &image.to_rgba8(),
+                i64::from((side - width) / 2),
+                i64::from((side - height) / 2),
+            );
+            // Opaque throughout now, so it is kept without an alpha channel.
+            DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(canvas).to_rgb8())
+        }
     }
 }
 
@@ -748,7 +807,45 @@ mod tests {
             quality: 85,
             format,
             max_bytes,
+            square: CoverSquare::Off,
         }
+    }
+
+    /// #996: a cover that is not square is cut to the shorter side or laid on
+    /// white to the longer one; a square one is left alone.
+    #[test]
+    fn a_cover_is_made_square() {
+        let wide = art("image/png", png(300, 200));
+        let crop = CoverRules {
+            square: CoverSquare::Crop,
+            ..rules(0, CoverFormat::AsIs, 0)
+        };
+        let pad = CoverRules {
+            square: CoverSquare::Pad,
+            ..rules(0, CoverFormat::AsIs, 0)
+        };
+        assert!(breaks_rules(&wide, &crop));
+        assert!(!breaks_rules(&wide, &rules(0, CoverFormat::AsIs, 0)));
+        let cropped = fit_cover(&wide, &crop);
+        assert_eq!(dimensions(&cropped.data), (200, 200));
+        assert!(!breaks_rules(&cropped, &crop));
+        assert_eq!(cropped.kind, wide.kind);
+        let padded = fit_cover(&wide, &pad);
+        assert_eq!(dimensions(&padded.data), (300, 300));
+        let pixels = image::load_from_memory(&padded.data).unwrap().to_rgb8();
+        // White above the picture, the picture's own colour in the middle.
+        assert!(pixels.get_pixel(150, 10).0.iter().all(|&c| c > 245));
+        assert!(pixels.get_pixel(150, 150).0[0] < 160);
+        // With a size limit the square is cut from the shrunk image.
+        let both = CoverRules {
+            square: CoverSquare::Crop,
+            ..rules(150, CoverFormat::AsIs, 0)
+        };
+        assert_eq!(dimensions(&fit_cover(&wide, &both).data), (100, 100));
+        let square = art("image/png", png(120, 120));
+        assert_eq!(fit_cover(&square, &crop), square);
+        assert_eq!(CoverSquare::from_setting("pad"), CoverSquare::Pad);
+        assert_eq!(CoverSquare::from_setting(""), CoverSquare::Off);
     }
 
     fn art(mime: &str, data: Vec<u8>) -> CoverArt {

@@ -1658,6 +1658,10 @@ pub struct SettingsDto {
     /// The largest file one cover image may be, in KB (#941). 0 = no limit.
     #[serde(default)]
     pub cover_max_kb: u32,
+    /// Whether covers are made square (#996): `crop`, `pad`, or empty for
+    /// as they are. See [`tagrex_core::cover::CoverSquare`].
+    #[serde(default)]
+    pub cover_square: String,
     /// Whether an online import brings the release's cover with it (#207):
     /// `never`, `if-missing` (the default) or `always`. See [`ImportCover`].
     #[serde(default = "default_import_cover")]
@@ -1798,6 +1802,7 @@ impl Default for SettingsDto {
             cover_quality: 0,
             cover_format: String::new(),
             cover_max_kb: 0,
+            cover_square: String::new(),
             import_cover: default_import_cover(),
             import_vinyl_position: false,
             import_vinyl_numbering: String::new(),
@@ -2923,6 +2928,7 @@ pub struct App {
     cover_format: Cell<tagrex_core::cover::CoverFormat>,
     /// The largest file one cover image may be, in KB, 0 = none (#941).
     cover_max_kb: Cell<u32>,
+    cover_square: Cell<tagrex_core::cover::CoverSquare>,
     /// Whether a rename/move carries matching sidecar files (#58), from settings.
     carry_sidecars: Cell<bool>,
     /// Whether a reorganize carries the rest of the source folder (#161), from
@@ -3005,6 +3011,7 @@ impl App {
             cover_quality: Cell::new(85),
             cover_format: Cell::new(tagrex_core::cover::CoverFormat::AsIs),
             cover_max_kb: Cell::new(0),
+            cover_square: Cell::new(tagrex_core::cover::CoverSquare::Off),
             carry_sidecars: Cell::new(default_carry_sidecars()),
             carry_folder_extras: Cell::new(default_carry_folder_extras()),
             sidecar_extensions: RefCell::new(default_sidecar_extensions()),
@@ -3195,6 +3202,10 @@ impl App {
                 &settings.cover_format,
             ));
         self.cover_max_kb.set(settings.cover_max_kb);
+        self.cover_square
+            .set(tagrex_core::cover::CoverSquare::from_setting(
+                &settings.cover_square,
+            ));
         self.carry_sidecars.set(settings.carry_sidecars);
         self.carry_folder_extras.set(settings.carry_folder_extras);
         *self.sidecar_extensions.borrow_mut() = settings.sidecar_extensions.clone();
@@ -5504,6 +5515,7 @@ impl App {
             quality: self.cover_quality.get(),
             format: self.cover_format.get(),
             max_bytes: u64::from(self.cover_max_kb.get()) * 1024,
+            square: self.cover_square.get(),
         }
     }
 
@@ -5527,6 +5539,10 @@ impl App {
         }
         if self.cover_max_kb.get() != 0 {
             parts.push(format!("{} KB", self.cover_max_kb.get()));
+        }
+        // The shape as a ratio (#996), which reads the same in every language.
+        if rules.square != tagrex_core::cover::CoverSquare::Off {
+            parts.push("1:1".to_string());
         }
         parts.join(", ")
     }
@@ -10260,6 +10276,7 @@ mod tests {
             cover_quality: 90,
             cover_format: "png".into(),
             cover_max_kb: 300,
+            cover_square: "pad".into(),
             import_cover: "never".into(),
             import_vinyl_position: false,
             import_vinyl_numbering: "sides".into(),
@@ -10282,6 +10299,7 @@ mod tests {
         assert_eq!(app.cover_quality.get(), 90);
         assert_eq!(app.cover_format.get(), tagrex_core::cover::CoverFormat::Png);
         assert_eq!(app.cover_max_kb.get(), 300);
+        assert_eq!(app.cover_square.get(), tagrex_core::cover::CoverSquare::Pad);
         assert_eq!(app.bpm_floor.get(), 70);
         assert_eq!(app.bpm_max_length(), Some(Duration::from_secs(15 * 60)));
         assert_eq!(app.vinyl_numbering.get(), VinylNumbering::Sides);
@@ -15964,6 +15982,45 @@ mod tests {
         assert_eq!(plan.notes.len(), 1);
         assert_eq!(plan.notes[0].code, "plan.coverNotShrunk");
         assert_eq!(plan.notes[0].count, Some(1));
+    }
+
+    // #996: with the square setting on, a cover that is not square is offered
+    // to Optimize and comes back square; a square one is left alone.
+    #[test]
+    fn covers_in_files_are_made_square() {
+        let dir = TempDir::new("square-covers");
+        let a = dir.tagged_flac("a.flac", "Artist", "One");
+        let b = dir.tagged_flac("b.flac", "Artist", "Two");
+        let wide = CoverArt {
+            mime: "image/png".to_string(),
+            data: noisy_png(300, 200),
+            kind: CoverKind::Front,
+            description: String::new(),
+        };
+        let square = CoverArt {
+            mime: "image/png".to_string(),
+            data: noisy_png(64, 64),
+            kind: CoverKind::Front,
+            description: String::new(),
+        };
+        TagEngine::write_covers(&a, std::slice::from_ref(&wide)).unwrap();
+        TagEngine::write_covers(&b, std::slice::from_ref(&square)).unwrap();
+        let paths = vec![a.clone(), b.clone()];
+        let app = open_app(&dir);
+        assert_eq!(app.read_cover_summary(&paths).unwrap().oversized, 0);
+
+        app.cover_square.set(tagrex_core::cover::CoverSquare::Crop);
+        let summary = app.read_cover_summary(&paths).unwrap();
+        assert_eq!((summary.oversized, summary.rules.as_str()), (1, "1:1"));
+        let plan = app.preview_shrink_covers(&paths).unwrap();
+        assert_eq!(plan.changes.len(), 1);
+        assert_eq!(plan.changes[0].path, a.to_string_lossy());
+        let new = &plan.changes[0].cover_change.as_ref().unwrap().new;
+        let fitted = cover_dto_to_art(&new[0]).unwrap();
+        assert_eq!(
+            tagrex_core::cover::cover_dimensions(&fitted.data),
+            Some((200, 200))
+        );
     }
 
     // #940/#941: the images in the files are converted to the chosen format

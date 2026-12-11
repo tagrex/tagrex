@@ -416,6 +416,7 @@ async function openSettings() {
     el("set-cover-quality").value = s.cover_quality || 85;
     el("set-cover-format").value = s.cover_format || "";
     el("set-cover-max-kb").value = s.cover_max_kb || 0;
+    el("set-cover-square").value = s.cover_square || "";
     el("set-bpm-range").value = String(s.bpm_floor || 0);
     el("set-bpm-detection").checked = s.bpm_detection !== false;
     el("set-bpm-max").value = s.bpm_max_minutes ?? BPM_MAX_MINUTES_DEFAULT;
@@ -599,6 +600,7 @@ async function saveSettings() {
       cover_quality: Math.min(100, Math.max(1, parseInt(el("set-cover-quality").value, 10) || 85)),
       cover_format: el("set-cover-format").value,
       cover_max_kb: Math.max(0, parseInt(el("set-cover-max-kb").value, 10) || 0),
+      cover_square: el("set-cover-square").value,
       action_groups: actionGroups,
       sidecar_extensions: parseSidecarExts(el("set-sidecar-exts").value),
       import_skip_fields: importSkipFromForm(),
@@ -751,6 +753,7 @@ initGroupResets([
       (parseInt(el("set-cover-quality").value, 10) || 85) === 85 &&
       el("set-cover-format").value === "" &&
       (parseInt(el("set-cover-max-kb").value, 10) || 0) === 0 &&
+      el("set-cover-square").value === "" &&
       el("set-bpm-range").value === "0" &&
       el("set-bpm-detection").checked &&
       bpmMaxFromForm() === BPM_MAX_MINUTES_DEFAULT,
@@ -763,6 +766,7 @@ initGroupResets([
       el("set-cover-quality").value = 85;
       el("set-cover-format").value = "";
       el("set-cover-max-kb").value = 0;
+      el("set-cover-square").value = "";
       el("set-bpm-range").value = "0";
       el("set-bpm-detection").checked = true;
       el("set-bpm-max").value = BPM_MAX_MINUTES_DEFAULT;

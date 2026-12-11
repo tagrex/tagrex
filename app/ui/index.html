@@ -1529,6 +1529,16 @@
                 <span class="settings-hint" data-i18n="settings.coverQualityHint">1–100, used when a cover is re-encoded</span>
               </div>
             </div>
+            <!-- #996: covers made square, for players that stretch art that is not. -->
+            <div class="settings-row">
+              <label for="set-cover-square" data-i18n="settings.coverSquare">Square</label>
+              <select id="set-cover-square">
+                <option value="" data-i18n="settings.coverSquare.off">As is</option>
+                <option value="crop" data-i18n="settings.coverSquare.crop">Crop to a square</option>
+                <option value="pad" data-i18n="settings.coverSquare.pad">Pad to a square</option>
+              </select>
+            </div>
+            <p class="settings-hint" data-i18n="settings.coverSquareHint">Crop cuts the middle square out of the image. Pad lays the whole image on white.</p>
             <p class="settings-hint" data-i18n="settings.coverHint">Every cover TagRex embeds is brought to these settings first, so it doesn't bloat every file: a larger one is downscaled, one in another format is converted, and one over the file size goes to lower JPEG quality, then to a smaller size. As is re-encodes a cover only when it has to, as JPEG. Optimize in the EDITOR cover panel does the same to the images already in the files.</p>
             <!-- BPM detection (#536, #538): whether it is offered, which files it
                  passes over, and the range a measured tempo is folded into. -->
