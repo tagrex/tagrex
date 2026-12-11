@@ -4786,6 +4786,49 @@ button.release-import {
   text-overflow: ellipsis;
 }
 
+/* Line 5 (#990): why the release fits the selected files, as chips. Shown only
+   when there is something to compare, so a card without a selection keeps its
+   four lines. The chips wrap rather than clip: a hidden chip would be hidden
+   evidence. */
+.release-fit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 2px;
+}
+.release-fit[hidden] {
+  display: none;
+}
+/* One piece of evidence. The icon says agree / disagree, so colour is never
+   the only signal (#782); a chip that agrees in part has no icon and stays
+   neutral. */
+.fit-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  line-height: 1.2;
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.fit-chip .ico {
+  width: 11px;
+  height: 11px;
+  flex: none;
+}
+.fit-chip.hit {
+  color: var(--add);
+  border-color: color-mix(in srgb, var(--add) 45%, transparent);
+}
+.fit-chip.miss {
+  color: var(--del);
+  border-color: color-mix(in srgb, var(--del) 45%, transparent);
+}
+
 /* Release match-key badge (#124): the catalogue number and the track count as
    ONE segmented unit behind a single, unified border — the catalogue segment
    accent-filled (the DJ's fastest match key), the count segment neutral, split

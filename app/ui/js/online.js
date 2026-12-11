@@ -17,6 +17,7 @@ import { MEDIA_GLYPH_SETS } from "./mediaglyphs.js";
 import { mediaGlyphSet } from "./prefs.js";
 import { mediaKind } from "./vinyl.js";
 import { catnoQuery, parseFolderName, splitCatnoQuery } from "./foldername.js";
+import { fitChips, pairingCounts, sharedYear } from "./releasefit.js";
 import {
   edits,
   previewPlan,
@@ -192,6 +193,8 @@ async function runSearch(reset) {
     searchHasMore = false;
     releaseCandidates = [];
     releaseCache.clear();
+    fitPairings.clear();
+    fitPairingsFor = "";
     coverCache.clear();
     imageCache.clear();
     expandedIds.clear();
@@ -413,6 +416,8 @@ function renderReleaseList() {
       card.querySelector(".release-tracklist").dataset.loaded = "1";
     }
   }
+  paintAllFits();
+  scheduleFitPairing();
   updateLoadMoreUi();
 }
 
@@ -630,6 +635,7 @@ function cardMarkup(c) {
             ${artist}
             <span class="release-title" title="${escapeHtml(c.title)}">${escapeHtml(c.title)}</span>
             ${metaLine}
+            <span class="release-fit" hidden></span>
           </span>
           <span class="release-caret" aria-hidden="true">${ico("chevron-right")}</span>
         </button>
@@ -823,6 +829,8 @@ async function prefetchReleaseCounts(items, gen) {
         if (pill) pill.textContent = countLabel(c.id);
         updateMediaBadge(c); // fill the badge's ×N now that disc count is known
         applyImage(c); // a thumbnail that waited for this lookup (#748)
+        paintFit(c); // the tracklist is here: the chips that need it (#990)
+        scheduleFitPairing();
         limitsInARow = 0;
       } catch (e) {
         // A rate limit pauses the sweep and retries this release after it.
@@ -890,6 +898,9 @@ async function toggleCard(card) {
     renderTracklist(card, release);
     body.dataset.loaded = "1";
     const tkPill = countPillOf(id); if (tkPill) tkPill.textContent = countLabel(id);
+    const candidate = releaseCandidates.find((c) => c.id === id);
+    if (candidate) paintFit(candidate);
+    scheduleFitPairing();
     loadFullCover(id, release.cover_image_url, card);
   } catch (e) {
     body.innerHTML = "";
@@ -1111,6 +1122,195 @@ function refreshReleaseMatches() {
       applyDurationDeltas(card, release);
     }
   }
+  // Every card's chips are about the selection too, open or not (#990).
+  paintAllFits();
+  scheduleFitPairing();
+}
+
+// ---- why a card fits the selection (#990) ----
+// Each card says, as chips, what agrees with the selected files and what does
+// not: the folder's catalog number and year, the file count, and once the
+// release is loaded the pairing engine's titles, the lengths and the pairs it
+// cannot settle (releasefit.js decides the chips). The cards already load
+// every release in the background for the track count, so the chips cost no
+// provider request; the engine runs locally, one card at a time.
+
+// Past this many selected files the lengths and the engine are skipped: a
+// release is not compared with a whole library, and the chips must follow the
+// selection as it changes.
+const FIT_MAX_FILES = 200;
+// A release this long (a USB "edition" of thousands of tracks) is not paired
+// on every selection change.
+const FIT_MAX_TRACKS = 400;
+// The engine's counts per release, for the selection they were made for.
+const fitPairings = new Map(); // release id -> { titled, isrc, waits }
+let fitPairingsFor = "";
+let fitTimer = 0;
+let fitRunning = false;
+let fitAgain = false;
+
+// What the chips compare against: the selected files, and the catalog number
+// and year of the folder the query presets read (the first selected file's),
+// the year falling back to the one every selected file states.
+function fitContext() {
+  const paths = selectedPaths();
+  const source = presetSourceTrack();
+  const folder = source ? parseFolderName(folderNameOf(source.path)) : { catno: null, year: null };
+  const year =
+    folder.year || (paths.length > 0 && paths.length <= FIT_MAX_FILES
+      ? sharedYear(paths.map((path) => trackAt(path)?.tags.year))
+      : null);
+  return { paths, catno: folder.catno, year };
+}
+
+// How many selected files run as long as a track (within MATCH_SECS), out of
+// how many could: the same pairing the tracklist's tally uses.
+function lengthFit(release) {
+  const stated = release.tracks.filter((t) => t.duration_secs).length;
+  if (stated === 0) return { hits: 0, total: 0 };
+  const { pairs, files } = durationPairs(release);
+  if (files === 0) return { hits: 0, total: 0 };
+  const hits = [...pairs.values()].filter((p) => deltaBand(p.delta) === "match").length;
+  return { hits, total: Math.min(files, stated) };
+}
+
+const FIT_ICONS = { hit: "check", miss: "close" };
+
+function fitText(chip) {
+  switch (chip.kind) {
+    case "catno":
+      return t("online.fit.catno");
+    case "year":
+      return t("online.fit.year");
+    case "files":
+      return t("online.fit.files", { n: chip.n, of: chip.of });
+    case "titles":
+      return t("online.fit.titles", { n: chip.n, of: chip.of });
+    case "lengths":
+      return t("online.fit.lengths", { n: chip.n, of: chip.of });
+    case "isrc":
+      return t("online.fit.isrc", { n: chip.n });
+    case "waits":
+      return t("online.fit.waits", { n: chip.n });
+    default:
+      return "";
+  }
+}
+
+function fitTitle(chip, ctx, releaseCatnos) {
+  switch (chip.kind) {
+    case "catno":
+      return chip.state === "hit"
+        ? t("online.fit.catnoHit", { catno: ctx.catno })
+        : t("online.fit.catnoMiss", { catno: ctx.catno, release: releaseCatnos.join(", ") });
+    case "year":
+      return chip.state === "hit"
+        ? t("online.fit.yearHit", { year: chip.year })
+        : t("online.fit.yearMiss", { year: chip.year, want: chip.want });
+    case "files":
+      return t("online.fit.filesTitle", {
+        files: tn("unit.file", chip.n),
+        tracks: tn("unit.releaseTrack", chip.of),
+      });
+    case "titles":
+      return t("online.fit.titlesTitle");
+    case "lengths":
+      return t("online.fit.lengthsTitle");
+    case "isrc":
+      return t("online.fit.isrcTitle");
+    case "waits":
+      return t("online.fit.waitsTitle");
+    default:
+      return "";
+  }
+}
+
+function paintFit(c, ctx = fitContext()) {
+  const line = cardEl(c.id)?.querySelector(".release-fit");
+  if (!line) return;
+  const release = releaseCache.get(c.id);
+  const releaseCatnos = [c.catalog_number, ...(release?.labels || []).map((label) => label.catalog_number)].filter(
+    Boolean,
+  );
+  const facts = {
+    folderCatno: ctx.catno,
+    releaseCatnos,
+    wantYear: ctx.year,
+    releaseYear: release?.year ?? c.year,
+  };
+  if (release && ctx.paths.length > 0) {
+    facts.files = ctx.paths.length;
+    facts.tracks = release.tracks.length;
+    if (ctx.paths.length <= FIT_MAX_FILES) {
+      const lengths = lengthFit(release);
+      facts.lengthHits = lengths.hits;
+      facts.lengthTotal = lengths.total;
+      if (fitPairingsFor === selectionSignature()) Object.assign(facts, fitPairings.get(c.id) || {});
+    }
+  }
+  const chips = fitChips(facts);
+  const shown = [...new Set(releaseCatnos)];
+  line.innerHTML = chips
+    .map((chip) => {
+      const icon = chip.kind === "waits" ? ico("alert") : FIT_ICONS[chip.state] ? ico(FIT_ICONS[chip.state]) : "";
+      return `<span class="fit-chip ${chip.state}" title="${escapeHtml(fitTitle(chip, ctx, shown))}">${icon}${escapeHtml(fitText(chip))}</span>`;
+    })
+    .join("");
+  line.hidden = chips.length === 0;
+}
+
+function paintAllFits() {
+  if (releaseCandidates.length === 0) return;
+  const ctx = fitContext();
+  for (const c of releaseCandidates) paintFit(c, ctx);
+}
+
+// Run the engine for the loaded cards soon: a burst of selection changes or
+// background loads becomes one run.
+function scheduleFitPairing() {
+  clearTimeout(fitTimer);
+  fitTimer = setTimeout(runFitPairing, 250);
+}
+
+// One card at a time, so the engine never queues ahead of what the user does.
+// Each pass takes the next loaded card without counts for the current
+// selection; a selection that changed during a call drops that call's answer.
+async function runFitPairing() {
+  if (fitRunning) {
+    fitAgain = true;
+    return;
+  }
+  fitRunning = true;
+  try {
+    for (;;) {
+      fitAgain = false;
+      const paths = selectedPaths();
+      if (paths.length === 0 || paths.length > FIT_MAX_FILES) break;
+      const signature = selectionSignature();
+      if (fitPairingsFor !== signature) {
+        fitPairings.clear();
+        fitPairingsFor = signature;
+      }
+      const next = releaseCandidates.find((c) => {
+        const release = releaseCache.get(c.id);
+        return release && release.tracks.length > 0 && release.tracks.length <= FIT_MAX_TRACKS && !fitPairings.has(c.id);
+      });
+      if (!next) break;
+      let counts;
+      try {
+        const pairing = await invoke("pair_release", { paths, tracks: releaseTrackRefs(releaseCache.get(next.id)) });
+        counts = pairingCounts(pairing.pairs);
+      } catch {
+        counts = {}; // the card goes without the engine's chips
+      }
+      if (fitPairingsFor !== signature || selectionSignature() !== signature) continue;
+      fitPairings.set(next.id, counts);
+      paintFit(next);
+    }
+  } finally {
+    fitRunning = false;
+  }
+  if (fitAgain) runFitPairing();
 }
 
 // ---- the drawn window of a tracklist ----

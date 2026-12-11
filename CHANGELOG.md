@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- A release card in ONLINE shows why it fits the selected files, as chips
+  under its details: whether the catalog number and the year in the folder
+  name agree with the release, how many files are selected against the
+  release's tracks, and once the release is loaded how many files the pairing
+  finds by title or ISRC, how many lengths match, and how many pairs Auto-match
+  would ask about. Each chip has a check or a cross, so colour is not the only
+  signal, and a chip only shows when there is something to compare. The cards
+  load each release in the background already, so the chips need no extra
+  provider requests ([#990](https://github.com/tagrex/tagrex/issues/990)).
 - DEDUPLICATOR's results can be selected, with a selection of their own that
   never changes TAGGER's: click, Cmd+click, Shift+click, the arrow keys and
   Select all, and Esc lets go. A double-click or Space plays a copy to compare
