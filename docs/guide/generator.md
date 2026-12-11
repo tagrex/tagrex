@@ -77,6 +77,8 @@ no extension rather than giving it one.
   `й`/`ы` both come back as `й`.
 - **Key notation** — converts a musical key between musical, Camelot and Open Key
   notation. Best pointed at the Key field; unrecognized values are left alone.
+  **Camelot 08A** writes the number with two digits (`01A` to `12B`), so the
+  codes sort in wheel order as plain text.
 
 ### Field rules
 

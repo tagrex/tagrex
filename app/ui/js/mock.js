@@ -295,7 +295,8 @@ function mockKeyNotation(value, style) {
   if (style === "musical") return NAMES[pitch] + (minor ? "m" : "");
   const table = minor ? MINOR : MAJOR;
   if (style === "openkey") return (((table[pitch] + 4) % 12) + 1) + (minor ? "m" : "d");
-  return table[pitch] + (minor ? "A" : "B"); // camelot
+  const number = style === "camelot0" ? String(table[pitch]).padStart(2, "0") : table[pitch];
+  return number + (minor ? "A" : "B"); // camelot, camelot0
 }
 
 // ---- browser-only mock (no effect inside Tauri) ----

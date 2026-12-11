@@ -598,6 +598,8 @@ function createRuleChain({ ids }) {
         seg.className = "seg";
         for (const [value, text] of [
           ["camelot", "Camelot"],
+          // Two digits (#994), so the codes sort in wheel order as text.
+          ["camelot0", "Camelot 08A"],
           ["openkey", "Open Key"],
           ["musical", t("chain.keyMusical")],
         ]) {

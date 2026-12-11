@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The key notation rule has a fourth choice, **Camelot 08A**, which writes
+  the wheel number with two digits (`01A` to `12B`), so the Key column and
+  file names that carry the key sort in wheel order as plain text. The other
+  notations read it back ([#994](https://github.com/tagrex/tagrex/issues/994)).
 - A filter value that starts with `=` matches the whole field:
   `genre:=Trance` finds "Trance" but not "Hard Trance", and the chip reads
   "Genre = Trance". A value chosen from the filter's suggestions is written

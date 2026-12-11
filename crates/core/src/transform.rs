@@ -748,6 +748,9 @@ pub enum KeyStyle {
     /// Camelot wheel code, e.g. `8A` (A minor), `8B` (C major) — what harmonic
     /// mixing uses.
     Camelot,
+    /// Camelot with a two-digit number, e.g. `08A`, so the codes sort in wheel
+    /// order as plain text (#994).
+    CamelotPadded,
     /// Open Key code, e.g. `1m` / `1d`.
     OpenKey,
     /// Compact musical name, e.g. `Am`, `C`, `F#`.
@@ -791,6 +794,7 @@ impl TransformStep for KeyNotation {
     fn name(&self) -> &str {
         match self.style {
             KeyStyle::Camelot => "key → Camelot",
+            KeyStyle::CamelotPadded => "key → Camelot 08A",
             KeyStyle::OpenKey => "key → Open Key",
             KeyStyle::Musical => "key → musical",
         }
@@ -899,14 +903,19 @@ fn parse_musical(input: &str) -> Option<Key> {
 
 fn format_key(key: Key, style: KeyStyle) -> String {
     match style {
-        KeyStyle::Camelot => {
+        KeyStyle::Camelot | KeyStyle::CamelotPadded => {
             let table = if key.minor {
                 MINOR_CAMELOT
             } else {
                 MAJOR_CAMELOT
             };
+            let width = if style == KeyStyle::CamelotPadded {
+                2
+            } else {
+                1
+            };
             format!(
-                "{}{}",
+                "{:0width$}{}",
                 table[key.pitch as usize],
                 if key.minor { 'A' } else { 'B' }
             )
@@ -1324,6 +1333,21 @@ mod tests {
         let open = KeyNotation::new(KeyStyle::OpenKey);
         assert_eq!(open.apply("Am"), "1m");
         assert_eq!(open.apply("C"), "1d");
+    }
+
+    #[test]
+    fn key_to_padded_camelot_sorts_as_text() {
+        // #994: two digits, so 01A..12B sort in wheel order as plain text.
+        let padded = KeyNotation::new(KeyStyle::CamelotPadded);
+        assert_eq!(padded.apply("Am"), "08A");
+        assert_eq!(padded.apply("Db"), "03B");
+        assert_eq!(padded.apply("E"), "12B");
+        assert_eq!(padded.apply("1m"), "08A");
+        // It reads its own output, and plain Camelot reads it back too.
+        assert_eq!(padded.apply("08A"), "08A");
+        assert_eq!(padded.apply("8A"), "08A");
+        assert_eq!(KeyNotation::new(KeyStyle::Camelot).apply("08A"), "8A");
+        assert_eq!(KeyNotation::new(KeyStyle::Musical).apply("03B"), "Db");
     }
 
     #[test]

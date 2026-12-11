@@ -2148,7 +2148,8 @@ pub struct TransformRuleDto {
     #[serde(default)]
     pub case_sensitive: bool,
     /// For `case`: `lower`, `upper`, `title` or `sentence`. For `key`: the
-    /// target notation `camelot`, `openkey` or `musical`.
+    /// target notation `camelot`, `camelot0` (two digits, #994), `openkey` or
+    /// `musical`.
     #[serde(default)]
     pub style: String,
     /// Whether this step runs (#57). A disabled step stays in the chain / saved
@@ -8851,6 +8852,7 @@ fn build_chain(rules: &[TransformRuleDto]) -> Result<TransformChain, AppError> {
             "key" => {
                 let style = match rule.style.as_str() {
                     "camelot" => KeyStyle::Camelot,
+                    "camelot0" => KeyStyle::CamelotPadded,
                     "openkey" => KeyStyle::OpenKey,
                     "musical" => KeyStyle::Musical,
                     other => return Err(AppError::UnknownTransform(other.to_string())),
