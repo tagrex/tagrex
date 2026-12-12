@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Settings › Online import › Card chips** chooses which fit chips a release
+  card shows: files, catalog number, year, titles, lengths, ISRC and pairs to
+  check, all on by default. A hidden chip is only hidden: the import still asks
+  about every pair it cannot settle. The chips now sit on one line after the
+  catalog number badge, so every card keeps the cover's height; the ones that
+  do not fit fold into a "+N" chip that names them on hover. The selected file
+  count shows in the badge itself ("1/4 tracks")
+  ([#1011](https://github.com/tagrex/tagrex/issues/1011)).
 - An online import writes four more release fields when the source states
   them: the **original date** (when the music first came out, so a reissue
   keeps its own year), the **release type** (`album`, `single`, `ep`, then

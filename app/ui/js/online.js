@@ -15,7 +15,7 @@ import { refreshFieldEditor } from "./editor.js";
 import { updateSettingsDot } from "./settings.js";
 import { askDiscogsToken } from "./tokenprompt.js";
 import { MEDIA_GLYPH_SETS } from "./mediaglyphs.js";
-import { mediaGlyphSet } from "./prefs.js";
+import { fitChipsHidden, mediaGlyphSet } from "./prefs.js";
 import { mediaKind } from "./vinyl.js";
 import { catnoQuery, compactCatno, hitsCarryCatno, parseFolderName, splitCatnoQuery } from "./foldername.js";
 import { fitChips, pairingCounts, sharedYear } from "./releasefit.js";
@@ -666,9 +666,10 @@ async function openReleasePage(id) {
 
 function cardMarkup(c) {
   // Four lines, top to bottom (#98): (1) the catalogue-no. + track-count match
-  // key (one segmented badge, #124), (2) album artist, (3) album title, (4) the
-  // rest (country · year · format). The cover fills the header's full height, so
-  // it spans all four lines.
+  // key (one segmented badge, #124) and the fit chips after it (#990), (2) album
+  // artist, (3) album title, (4) the rest (country · year · format). The cover
+  // fills the header's full height, so it spans all four lines, and the chips
+  // never add a fifth: every card in the list keeps the cover's height.
   const artist = c.artist ? `<span class="release-artist" title="${escapeHtml(c.artist)}">${escapeHtml(c.artist)}</span>` : "";
   const meta = candidateMeta(c);
   const metaLine = meta ? `<span class="release-meta">${escapeHtml(meta)}</span>` : "";
@@ -678,11 +679,10 @@ function cardMarkup(c) {
         <button class="release-head" type="button">
           <span class="release-cover">${mediaBadgeMarkup(c)}</span>
           <span class="release-info">
-            <span class="release-line1">${releaseBadge(c)}</span>
+            <span class="release-line1">${releaseBadge(c)}<span class="release-fit" hidden></span></span>
             ${artist}
             <span class="release-title" title="${escapeHtml(c.title)}">${escapeHtml(c.title)}</span>
             ${metaLine}
-            <span class="release-fit" hidden></span>
           </span>
           <span class="release-caret" aria-hidden="true">${ico("chevron-right")}</span>
         </button>
@@ -1299,16 +1299,81 @@ function paintFit(c, ctx = fitContext()) {
       if (fitPairingsFor === selectionSignature()) Object.assign(facts, fitPairings.get(c.id) || {});
     }
   }
-  const chips = fitChips(facts);
+  const hidden = new Set(fitChipsHidden());
+  const chips = fitChips(facts).filter((chip) => !hidden.has(chip.kind));
   const shown = [...new Set(releaseCatnos)];
-  line.innerHTML = chips
+  // The file count joins the track count in the badge: the two numbers say one
+  // thing, and a chip of its own repeated the badge right beside it.
+  const files = chips.find((chip) => chip.kind === "files");
+  paintCountFit(c.id, files, ctx, shown);
+  // The pairs that wait come first: of all the chips they are the one that
+  // asks for something, so they are the last to fold into the overflow.
+  const rest = chips.filter((chip) => chip.kind !== "files");
+  rest.sort((a, b) => (b.kind === "waits") - (a.kind === "waits"));
+  line.innerHTML = rest
     .map((chip) => {
       const icon = chip.kind === "waits" ? ico("alert") : FIT_ICONS[chip.state] ? ico(FIT_ICONS[chip.state]) : "";
       return `<span class="fit-chip ${chip.state}" title="${escapeHtml(fitTitle(chip, ctx, shown))}">${icon}${escapeHtml(fitText(chip))}</span>`;
     })
     .join("");
-  line.hidden = chips.length === 0;
+  line.hidden = rest.length === 0;
+  foldFitLine(line);
 }
+
+// The badge's count segment, with the selected file count in front of the
+// track count when the files chip is on ("1/4 tracks"), coloured like a chip.
+function paintCountFit(id, chip, ctx, releaseCatnos) {
+  const pill = countPillOf(id);
+  if (!pill) return;
+  pill.classList.remove("hit", "miss", "part");
+  if (!chip) {
+    pill.textContent = countLabel(id);
+    pill.removeAttribute("title");
+    return;
+  }
+  pill.classList.add(chip.state);
+  const icon = FIT_ICONS[chip.state] ? ico(FIT_ICONS[chip.state]) : "";
+  pill.innerHTML = `${icon}${escapeHtml(`${chip.n}/${countLabel(id)}`)}`;
+  pill.title = fitTitle(chip, ctx, releaseCatnos);
+}
+
+// Keep the chips on the badge's line: the ones that do not fit fold, from the
+// end, into a "+N" chip that names them on hover. A chip is never cut in half.
+function foldFitLine(line) {
+  line.querySelector(".fit-more")?.remove();
+  const chips = [...line.querySelectorAll(".fit-chip")];
+  for (const chip of chips) chip.hidden = false;
+  // Not laid out (the panel is closed): the resize observer folds it later.
+  if (line.hidden || line.clientWidth === 0 || line.scrollWidth <= line.clientWidth) return;
+  const more = document.createElement("span");
+  more.className = "fit-chip fit-more";
+  line.appendChild(more);
+  let folded = 0;
+  while (folded < chips.length) {
+    chips[chips.length - 1 - folded].hidden = true;
+    folded++;
+    more.textContent = `+${folded}`;
+    if (line.scrollWidth <= line.clientWidth) break;
+  }
+  more.title = chips
+    .filter((chip) => chip.hidden)
+    .map((chip) => chip.textContent)
+    .join(", ");
+}
+
+// The cards change width with the panel: fold their chips again. Only a new
+// width matters; the list grows taller with every card.
+let fitFoldWidth = 0;
+const fitFoldObserver = new ResizeObserver(() => {
+  const width = releaseList().clientWidth;
+  if (width === fitFoldWidth) return;
+  fitFoldWidth = width;
+  for (const line of releaseList().querySelectorAll(".release-fit")) foldFitLine(line);
+});
+fitFoldObserver.observe(releaseList());
+
+// Settings switched chips on or off.
+document.addEventListener("tagrex:fit-chips", () => paintAllFits());
 
 function paintAllFits() {
   if (releaseCandidates.length === 0) return;

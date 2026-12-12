@@ -4835,18 +4835,27 @@ button.release-import {
   text-overflow: ellipsis;
 }
 
-/* Line 5 (#990): why the release fits the selected files, as chips. Shown only
-   when there is something to compare, so a card without a selection keeps its
-   four lines. The chips wrap rather than clip: a hidden chip would be hidden
-   evidence. */
+/* Why the release fits the selected files, as chips (#990), on line 1 after
+   the badge, so the header keeps the cover's height on every card. One line:
+   the chips that do not fit fold into a "+N" chip (online.js foldFitLine) that
+   names them on hover, rather than wrapping into a fifth line or clipping a
+   chip in half. Settings choose which chips show. */
 .release-fit {
   display: flex;
-  flex-wrap: wrap;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
   gap: 3px;
-  margin-top: 2px;
+  min-width: 0;
+  overflow: hidden;
 }
-.release-fit[hidden] {
+.release-fit[hidden],
+.fit-chip[hidden] {
   display: none;
+}
+/* The import button sits in the card's top-right corner once it is expanded;
+   the chips stop short of it, like the artist line below. */
+.release-card.tracklist-loaded[aria-expanded="true"] .release-line1 {
+  padding-right: 28px;
 }
 /* One piece of evidence. The icon says agree / disagree, so colour is never
    the only signal (#782); a chip that agrees in part has no icon and stays
@@ -4876,6 +4885,28 @@ button.release-import {
 .fit-chip.miss {
   color: var(--del);
   border-color: color-mix(in srgb, var(--del) 45%, transparent);
+}
+.fit-chip.fit-more {
+  flex: none;
+  cursor: default;
+}
+/* The files chip lives in the badge's count segment ("1/4 tracks"): the same
+   colours and icons as a chip, the badge's own frame. */
+.rb-count.hit,
+.rb-count.miss,
+.rb-count.part {
+  gap: 2px;
+}
+.rb-count.hit {
+  color: var(--add);
+}
+.rb-count.miss {
+  color: var(--del);
+}
+.rb-count .ico {
+  width: 11px;
+  height: 11px;
+  flex: none;
 }
 
 /* Release match-key badge (#124): the catalogue number and the track count as

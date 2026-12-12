@@ -48,6 +48,9 @@ import {
   badgeFont,
   checkboxColEnabled,
   zebraRowsEnabled,
+  FIT_CHIP_KINDS,
+  fitChipsHidden,
+  setFitChipsHidden,
   tableFontPx,
   langMode,
   mediaGlyphSet,
@@ -135,6 +138,7 @@ function setLanguageChoice(mode) {
   setLanguage(mode, () => {
     hooks.retranslate();
     relabelImportFields();
+    relabelFitChips();
     renderShortcuts();
     setMediaGlyphChoice();
     retranslateAssistants();
@@ -363,6 +367,42 @@ function setAllImportFields(on) {
     .forEach((box) => (box.checked = on));
 }
 
+// ---- which fit chips a release card shows (#990) ----
+// A local display choice like the zebra rows: kept in localStorage, applied on
+// Save. A ticked box shows the chip.
+function renderFitChips(hidden) {
+  const host = el("set-fit-chips");
+  const off = new Set(hidden);
+  host.innerHTML = "";
+  for (const kind of FIT_CHIP_KINDS) {
+    const row = document.createElement("label");
+    row.className = "import-field";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = !off.has(kind);
+    box.dataset.kind = kind;
+    const name = document.createElement("span");
+    name.className = "import-field-name";
+    name.dataset.kind = kind;
+    name.textContent = t(`settings.fitChip.${kind}`);
+    row.append(box, name);
+    host.appendChild(row);
+  }
+}
+
+function relabelFitChips() {
+  el("set-fit-chips")
+    .querySelectorAll(".import-field-name")
+    .forEach((name) => (name.textContent = t(`settings.fitChip.${name.dataset.kind}`)));
+}
+
+// The kinds the form switches off.
+function fitChipsHiddenFromForm() {
+  return [...el("set-fit-chips").querySelectorAll("input[type=checkbox]")]
+    .filter((box) => !box.checked)
+    .map((box) => box.dataset.kind);
+}
+
 // ---- Beatport sign-in (#162) ----
 // The account is not part of SettingsDto: the backend owns the tokens and this
 // only reflects them, so signing in and out take effect at once rather than on
@@ -484,6 +524,7 @@ async function openSettings() {
   setLanguageChoice(langMode());
   el("set-checkbox-col").checked = checkboxColEnabled();
   el("set-zebra-rows").checked = zebraRowsEnabled();
+  renderFitChips(fitChipsHidden());
   el("set-resume-session").checked = resumeEnabled();
   await renderAudioOutputs();
   setModeTabsChoice(modeTabsStyle());
@@ -659,6 +700,7 @@ async function saveSettings() {
     // here too.)
     applyCheckboxCol(el("set-checkbox-col").checked);
     applyZebraRows(el("set-zebra-rows").checked);
+    setFitChipsHidden(fitChipsHiddenFromForm());
     setResumeEnabled(el("set-resume-session").checked);
     const output = el("set-audio-output");
     if (output.value !== audioOutput()) setAudioOutput(output.value, output.selectedOptions[0]?.textContent || "");
@@ -825,9 +867,11 @@ initGroupResets([
       importSkipFromForm().length === 0 &&
       importTagsChoice === "always" &&
       importCoverChoice === "if-missing" &&
-      importTrackChoice === "records",
+      importTrackChoice === "records" &&
+      fitChipsHiddenFromForm().length === 0,
     reset: () => {
       setAllImportFields(true);
+      renderFitChips([]);
       setImportTagsChoice("always");
       setImportCoverChoice("if-missing");
       setImportTrackChoice("records");

@@ -85,6 +85,28 @@ function applyZebraRows(on) {
   }
 }
 
+// Which fit chips a release card shows (#990). Stored as the kinds switched
+// OFF, so a chip added later shows by default. A display choice: the import
+// and its wait gate are the same whatever is hidden here.
+const FIT_CHIPS_HIDDEN_STORAGE_KEY = "tagrex.fitChipsHidden";
+const FIT_CHIP_KINDS = ["files", "catno", "year", "titles", "lengths", "isrc", "waits"];
+function fitChipsHidden() {
+  try {
+    const list = JSON.parse(localStorage.getItem(FIT_CHIPS_HIDDEN_STORAGE_KEY) || "[]");
+    return Array.isArray(list) ? list.filter((k) => FIT_CHIP_KINDS.includes(k)) : [];
+  } catch (e) {
+    return [];
+  }
+}
+function setFitChipsHidden(list) {
+  try {
+    localStorage.setItem(FIT_CHIPS_HIDDEN_STORAGE_KEY, JSON.stringify(list.filter((k) => FIT_CHIP_KINDS.includes(k))));
+  } catch (e) {
+    /* localStorage unavailable — preference just won't persist */
+  }
+  document.dispatchEvent(new Event("tagrex:fit-chips"));
+}
+
 // How the mode switcher in the top bar looks: "pill" (one segmented control,
 // the default) or "classic" (flat tabs with an accent underline). The two have
 // different widths, so a change announces itself and app.js re-runs the
@@ -506,6 +528,9 @@ export {
   applyCheckboxCol,
   zebraRowsEnabled,
   applyZebraRows,
+  FIT_CHIP_KINDS,
+  fitChipsHidden,
+  setFitChipsHidden,
   MODE_TABS_STYLE_DEFAULT,
   modeTabsStyle,
   applyModeTabsStyle,
