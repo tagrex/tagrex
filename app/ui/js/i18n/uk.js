@@ -580,6 +580,7 @@ export const uk = {
   "token.get": "Отримати токен на Discogs",
   "token.ok": "Зберегти й шукати",
   "toast.online.catnoNone": "За кат. номером {catno} нічого немає, шукаю за назвою",
+  "toast.online.catnoCompact": "За кат. номером {catno} нічого немає, знайдено як {compact}",
   "toast.online.needBeatport": "Увійдіть у Beatport у налаштуваннях",
   "toast.online.noCover": "У цього релізу немає обкладинки для вбудовування",
   "toast.online.noImages": "У цього релізу немає зображень для збереження",

@@ -579,6 +579,7 @@ export const it = {
   "token.get": "Ottieni un token su Discogs",
   "token.ok": "Salva e cerca",
   "toast.online.catnoNone": "Niente con il n. di catalogo {catno}, cerco per nome",
+  "toast.online.catnoCompact": "Niente con il n. di catalogo {catno}, trovato come {compact}",
   "toast.online.needBeatport": "Accedi a Beatport nelle Impostazioni",
   "toast.online.noCover": "Questa release non ha copertina da incorporare",
   "toast.online.noImages": "Questa release non ha immagini da salvare",

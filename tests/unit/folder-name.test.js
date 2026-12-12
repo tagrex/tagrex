@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 // foldername.js has no imports, so it loads as it is.
-const { parseFolderName, splitCatnoQuery, catnoQuery } = await import(
+const { parseFolderName, splitCatnoQuery, catnoQuery, catnoKey, compactCatno, hitsCarryCatno } = await import(
   '../../app/ui/js/foldername.js'
 );
 
@@ -72,4 +72,25 @@ test('catno: searches the catalog number, anything else is text (#978)', () => {
   assert.deepEqual(splitCatnoQuery(' Carmina Disco '), { text: 'Carmina Disco' });
   assert.deepEqual(splitCatnoQuery('Title catno:AA'), { text: 'Title catno:AA' });
   assert.equal(catnoQuery('AA 8815'), 'catno:AA 8815');
+});
+
+test('one catalog number however it is spaced or punctuated (#1000)', () => {
+  assert.equal(catnoKey('WARP CD 55'), 'warpcd55');
+  assert.equal(catnoKey('warp-cd55'), 'warpcd55');
+  assert.equal(catnoKey('74321 24117 2'), catnoKey('74321 241172'));
+  assert.equal(catnoKey(null), '');
+});
+
+test('the second search drops the spaces only (#1000)', () => {
+  assert.equal(compactCatno('WARP CD 55'), 'WARPCD55');
+  assert.equal(compactCatno('OLE 299-2'), 'OLE299-2');
+  assert.equal(compactCatno('WARPCD55'), 'WARPCD55');
+});
+
+test('hits carry the catalog number only when one of them has it (#1000)', () => {
+  const wrong = [{ catalog_number: 'WARP CD 155' }, { catalog_number: 'WARP CD52' }, { catalog_number: null }];
+  assert.equal(hitsCarryCatno(wrong, 'WARP CD 55'), false);
+  assert.equal(hitsCarryCatno([...wrong, { catalog_number: 'warpcd55' }], 'WARP CD 55'), true);
+  assert.equal(hitsCarryCatno([], 'WARP CD 55'), false);
+  assert.equal(hitsCarryCatno(wrong, ''), false);
 });

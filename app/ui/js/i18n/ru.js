@@ -579,6 +579,7 @@ export const ru = {
   "token.get": "Получить токен на Discogs",
   "token.ok": "Сохранить и искать",
   "toast.online.catnoNone": "По кат. номеру {catno} ничего нет, ищу по названию",
+  "toast.online.catnoCompact": "По кат. номеру {catno} ничего нет, нашлось как {compact}",
   "toast.online.needBeatport": "Войдите в Beatport в настройках",
   "toast.online.noCover": "У этого релиза нет обложки для встраивания",
   "toast.online.noImages": "У этого релиза нет изображений для сохранения",

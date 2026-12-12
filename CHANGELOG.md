@@ -201,6 +201,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A catalog number search no longer shows other releases of the label when
+  the source spaces the number differently. Discogs reads `WARP CD 55` as
+  three words and returns `WARP CD 155` and `WARP CD52`. When no result
+  carries the number, TagRex searches again without the spaces, and the box
+  shows the query that found the release. Find online also goes on to the
+  name when the results do not carry the number, not only when there are no
+  results ([#1000](https://github.com/tagrex/tagrex/issues/1000)).
 - DEDUPLICATOR no longer acts on the TAGGER selection hidden behind its
   results. The footer shows only the library's file count, the selection bar
   and its row menu (Move to Trash, Clear tags and the rest) are hidden, Delete

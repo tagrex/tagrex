@@ -17,7 +17,7 @@ import { askDiscogsToken } from "./tokenprompt.js";
 import { MEDIA_GLYPH_SETS } from "./mediaglyphs.js";
 import { mediaGlyphSet } from "./prefs.js";
 import { mediaKind } from "./vinyl.js";
-import { catnoQuery, parseFolderName, splitCatnoQuery } from "./foldername.js";
+import { catnoQuery, compactCatno, hitsCarryCatno, parseFolderName, splitCatnoQuery } from "./foldername.js";
 import { fitChips, pairingCounts, sharedYear } from "./releasefit.js";
 import {
   edits,
@@ -210,12 +210,28 @@ async function runSearch(reset) {
   updateLoadMoreUi();
   let ok = false;
   try {
-    const hits = await invoke("provider_search", {
-      source: releaseSource,
-      token,
-      query: { ...searchQuery, format: el("search-format").value || null, page, per_page: searchPerPage },
-    });
+    const searchFor = (query) =>
+      invoke("provider_search", {
+        source: releaseSource,
+        token,
+        query: { ...query, format: el("search-format").value || null, page, per_page: searchPerPage },
+      });
+    let hits = await searchFor(searchQuery);
     if (gen !== searchGen) return; // a newer search / Stop superseded this
+    // A catalog number no hit carries is searched once more without its
+    // spaces (#1000): a source that splits the field into words misses
+    // `WARP CD 55` but finds `WARPCD55`. The box then shows what found it,
+    // so further pages ask for the same.
+    const compact = searchQuery.catalog_number ? compactCatno(searchQuery.catalog_number) : "";
+    if (reset && compact && compact !== searchQuery.catalog_number && !hitsCarryCatno(hits, compact)) {
+      const retry = await searchFor({ ...searchQuery, catalog_number: compact });
+      if (gen !== searchGen) return;
+      if (hitsCarryCatno(retry, compact)) {
+        hits = retry;
+        el("discogs-query").value = catnoQuery(compact);
+        toast(t("toast.online.catnoCompact", { catno: searchQuery.catalog_number, compact }));
+      }
+    }
     searchPage = page;
     ok = true;
     // A full page back suggests there's more to fetch.
@@ -590,7 +606,8 @@ function toggleQueryPresets() {
 // order, or the empty box to type into when it offers none.
 // A catalog number that finds nothing falls back to the next query (#978):
 // the number may be written another way at the source, and the name still
-// finds the release.
+// finds the release. Results that do not carry the number count as nothing
+// (#1000): a source that matches words returns other releases of the label.
 async function findOnline() {
   closeQueryPresets();
   const [offer, next] = queryOffers();
@@ -600,8 +617,9 @@ async function findOnline() {
   }
   el("discogs-query").value = offer.text;
   const ok = await discogsSearch();
-  if (!ok || !next || releaseCandidates.length > 0 || !splitCatnoQuery(offer.text).catno) return;
-  toast(t("toast.online.catnoNone", { catno: splitCatnoQuery(offer.text).catno }));
+  const { catno } = splitCatnoQuery(offer.text);
+  if (!ok || !next || !catno || hitsCarryCatno(releaseCandidates, catno)) return;
+  toast(t("toast.online.catnoNone", { catno }));
   el("discogs-query").value = next.text;
   await discogsSearch();
 }

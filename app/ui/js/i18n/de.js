@@ -575,6 +575,7 @@ export const de = {
   "token.get": "Token bei Discogs holen",
   "token.ok": "Speichern und suchen",
   "toast.online.catnoNone": "Nichts unter Katalognummer {catno}, suche nach Namen",
+  "toast.online.catnoCompact": "Nichts unter Katalognummer {catno}, gefunden als {compact}",
   "toast.online.needBeatport": "Melde dich in den Einstellungen bei Beatport an",
   "toast.online.noCover": "Dieses Release hat kein Cover zum Einbetten",
   "toast.online.noImages": "Dieses Release hat keine Bilder zum Speichern",

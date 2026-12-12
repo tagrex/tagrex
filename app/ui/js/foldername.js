@@ -112,4 +112,25 @@ function catnoQuery(catno) {
   return `catno:${catno}`;
 }
 
-export { parseFolderName, splitCatnoQuery, catnoQuery };
+// The same catalog number however it is spaced or punctuated (#1000):
+// `WARP CD 55`, `WARPCD55` and `warp-cd55` are one number.
+function catnoKey(catno) {
+  return String(catno ?? "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+// The catalog number with its spaces taken out, for a second search (#1000).
+// A source that splits the field into words finds `WARP CD55` from
+// `WARPCD55` but not from `WARP CD 55`.
+function compactCatno(catno) {
+  return String(catno ?? "").replace(/\s+/g, "");
+}
+
+// Whether any search hit carries the catalog number (#1000).
+function hitsCarryCatno(hits, catno) {
+  const key = catnoKey(catno);
+  return !!key && (hits || []).some((hit) => catnoKey(hit?.catalog_number) === key);
+}
+
+export { parseFolderName, splitCatnoQuery, catnoQuery, catnoKey, compactCatno, hitsCarryCatno };

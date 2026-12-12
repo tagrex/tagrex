@@ -1857,6 +1857,17 @@ function mockInvoke(cmd, args) {
           { id: "https://x.bandcamp.com/track/desert-rain", artist: "The X Factor", title: "Desert Rain", year: null, score: 0, thumb_url: null, cover_url: null, country: null, label: null, format: "Single", catalog_number: null },
         ]);
       }
+      // Discogs splits a catalog number into words (#1000): `WARP CD 55`
+      // returns other Warp releases, `WARPCD55` finds the one.
+      if (args.source === "discogs" && args.query.catalog_number) {
+        const key = args.query.catalog_number.toLowerCase().replace(/[^a-z0-9]+/g, "");
+        const warp = (n, catno, title) => ({ id: `warp-${n}`, artist: "Warp Artist", title, year: 1998, score: 1, thumb_url: null, cover_url: null, country: "UK", label: "Warp Records", format: "CD, Album", catalog_number: catno });
+        if (args.query.catalog_number === "WARP CD 55") {
+          return Promise.resolve([warp(155, "WARP CD 155", "Our Earthly Pleasures"), warp(52, "WARP CD52", "Work And Non Work")]);
+        }
+        if (key === "warpcd55") return Promise.resolve([warp(55, "warpcd55", "Music Has The Right To Children")]);
+        return Promise.resolve([]);
+      }
       {
         // Fake a paginated Discogs response so "Load more" / Stop (#95/#96) can
         // be exercised in the browser mock: 23 hits total, sliced by page.
