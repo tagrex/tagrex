@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- An online import writes four more release fields when the source states
+  them: the **original date** (when the music first came out, so a reissue
+  keeps its own year), the **release type** (`album`, `single`, `ep`, then
+  `compilation` or `dj-mix`), the **compilation** flag for a various-artists
+  release, and the **disc subtitle** of each disc in a set. MusicBrainz gives
+  them from the release group and the medium titles, Discogs from the master
+  release, the format descriptions and the tracklist headings. Each field is
+  read and written under its standard name in every format (`TDOR`, `TCMP`,
+  `TSST` in ID3v2), shows as one column, and can be switched off in
+  **Settings › Online import**
+  ([#1003](https://github.com/tagrex/tagrex/issues/1003)).
 - **Fill only empty fields** keeps the values a file already has. FROM NAME,
   FROM TEXT and GENERATOR have the switch beside their preview button, each
   remembered on its own, and the online import takes it from

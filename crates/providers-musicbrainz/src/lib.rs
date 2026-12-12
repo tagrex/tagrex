@@ -35,7 +35,10 @@ const SEARCH_LIMIT: &str = "25";
 /// `inc` parameters needed to map a full release: its tracks (recordings),
 /// per-track and release artists, label/catalogue numbers, genre tags, and the
 /// per-recording ISRCs used as an exact match key (#54).
-const RELEASE_INC: &str = "recordings+artist-credits+labels+genres+isrcs";
+const RELEASE_INC: &str = "recordings+artist-credits+labels+genres+isrcs+release-groups";
+/// The special-purpose artist MusicBrainz credits a various-artists release to
+/// (#1003).
+const VARIOUS_ARTISTS_MBID: &str = "89ad4ac3-39f7-470e-963a-56509c546377";
 const USER_AGENT: &str = concat!(
     "TagRex/",
     env!("CARGO_PKG_VERSION"),
@@ -480,6 +483,58 @@ fn parse_release(body: &str) -> Result<Release, ProviderError> {
         } else {
             Vec::new()
         },
+        // The release group states when the music first came out and what
+        // kind of release it is (#1003); `inc=release-groups` brings it along.
+        original_date: root
+            .get("release-group")
+            .and_then(|group| group.get("first-release-date"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|date| date.len() >= 4)
+            .map(str::to_string),
+        release_types: release_group_types(root.get("release-group")),
+        compilation: credits_various_artists(root.get("artist-credit")),
+        master_id: None,
+    })
+}
+
+/// The release group's primary type and then its secondary ones (#1003), in
+/// the lower case most taggers write them in: `album`, `compilation`.
+fn release_group_types(group: Option<&Value>) -> Vec<String> {
+    let Some(group) = group else {
+        return Vec::new();
+    };
+    let primary = group
+        .get("primary-type")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let secondary = group
+        .get("secondary-types")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_string);
+    primary
+        .into_iter()
+        .chain(secondary)
+        .map(|kind| kind.trim().to_lowercase())
+        .filter(|kind| !kind.is_empty())
+        .collect()
+}
+
+/// Whether the release is credited to Various Artists (#1003), which is what
+/// makes it a compilation to a player.
+fn credits_various_artists(credit: Option<&Value>) -> bool {
+    credit.and_then(Value::as_array).is_some_and(|credits| {
+        credits.iter().any(|credit| {
+            credit
+                .get("artist")
+                .and_then(|artist| artist.get("id"))
+                .and_then(Value::as_str)
+                == Some(VARIOUS_ARTISTS_MBID)
+        })
     })
 }
 
@@ -1032,6 +1087,49 @@ mod tests {
             .map(|t| t.section.as_deref())
             .collect();
         assert_eq!(sections, vec![None, Some("Bonus Disc")]);
+        // Only the titled disc has a subtitle to write (#1003).
+        assert_eq!(
+            release.disc_subtitles(),
+            vec![None, Some("Bonus Disc".to_string())]
+        );
+    }
+
+    /// #1003: the release group says when the music first came out and what
+    /// kind of release it is, and the Various Artists credit makes it a
+    /// compilation.
+    #[test]
+    fn the_release_group_gives_the_original_date_and_the_type() {
+        let body = r#"{
+            "id": "aeb1c1c0-0000-0000-0000-000000000005",
+            "title": "Reissued",
+            "date": "2006-09",
+            "artist-credit": [{
+                "name": "Various Artists",
+                "artist": { "id": "89ad4ac3-39f7-470e-963a-56509c546377" }
+            }],
+            "release-group": {
+                "first-release-date": "1992-11-01",
+                "primary-type": "Album",
+                "secondary-types": ["Compilation", "DJ-mix"]
+            },
+            "media": []
+        }"#;
+        let release = parse_release(body).unwrap();
+        assert_eq!(release.year, Some(2006));
+        assert_eq!(release.original_date.as_deref(), Some("1992-11-01"));
+        assert_eq!(
+            release.release_types,
+            vec!["album", "compilation", "dj-mix"]
+        );
+        assert!(release.compilation);
+
+        let plain = parse_release(
+            r#"{ "id": "x", "title": "Plain", "artist-credit": [{ "name": "One" }] }"#,
+        )
+        .unwrap();
+        assert_eq!(plain.original_date, None);
+        assert!(plain.release_types.is_empty());
+        assert!(!plain.compilation);
     }
 
     #[test]

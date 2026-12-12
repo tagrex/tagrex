@@ -2098,6 +2098,26 @@ async fn provider_fetch_release(
         .await
 }
 
+/// The original year of a Discogs release, from its master release (#1003).
+#[tauri::command]
+async fn provider_master_year(
+    providers: State<'_, ProviderState>,
+    token: String,
+    master_id: String,
+) -> Result<Option<u16>, ErrorDto> {
+    let providers = providers.source("discogs")?;
+    let hub = providers.clone();
+    providers
+        .jobs
+        .run(move || {
+            with_providers(&hub, |hub| {
+                hub.provider_master_year(&token, &master_id)
+                    .map_err(ErrorDto::from)
+            })
+        })
+        .await
+}
+
 #[tauri::command]
 async fn provider_fetch_image(
     providers: State<'_, ProviderState>,
@@ -3293,6 +3313,7 @@ fn main() {
             take_settings_notice,
             provider_search,
             provider_fetch_release,
+            provider_master_year,
             provider_fetch_image,
             save_release_images,
             preview_import,

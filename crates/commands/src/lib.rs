@@ -80,7 +80,8 @@ pub struct TrackDto {
     /// that genuinely has no tags at all — which is itself worth seeing.
     #[serde(default)]
     pub tag_blocks: Vec<TagBlockDto>,
-    /// Native compilation-flag storage key, when supported by the read tag block.
+    /// The compilation flag's storage key, when the read tag block can hold the
+    /// flag: `custom:COMPILATION` in every format since #1003.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compilation_field: Option<String>,
     /// Whether any tag block carries a picture (#447), from the same probe. Only
@@ -1955,7 +1956,7 @@ pub struct ReleaseTrackDto {
     pub key: Option<String>,
     /// The labelled sub-section this track belongs to, when the release states
     /// one (#328) — a Discogs tracklist heading or a MusicBrainz medium title.
-    /// Display-only; it groups the Online tracklist and is never written.
+    /// It groups the Online tracklist.
     #[serde(default)]
     pub section: Option<String>,
     /// Who the release credits with the track's music, words and remix (#966).
@@ -1965,6 +1966,10 @@ pub struct ReleaseTrackDto {
     pub lyricists: Vec<String>,
     #[serde(default)]
     pub remixers: Vec<String>,
+    /// The title of the track's disc, when its section names one disc of a
+    /// set (#1003): what an import writes as the disc subtitle.
+    #[serde(default)]
+    pub disc_subtitle: Option<String>,
 }
 
 /// A fully fetched release.
@@ -2002,6 +2007,21 @@ pub struct ReleaseDto {
     /// resolution + count display and the save-to-disk actions.
     #[serde(default)]
     pub images: Vec<ReleaseImageDto>,
+    /// When the music first came out (#1003), `YYYY` or `YYYY-MM-DD`, when the
+    /// source states it with the release. Discogs states it on the master
+    /// release instead: see `master_id`.
+    #[serde(default)]
+    pub original_date: Option<String>,
+    /// The kind of release, `album` / `single` / `ep` then `compilation`,
+    /// `dj-mix` and the like (#1003). Empty when the source does not say.
+    #[serde(default)]
+    pub release_types: Vec<String>,
+    /// Whether it is a various-artists compilation (#1003).
+    #[serde(default)]
+    pub compilation: bool,
+    /// The Discogs master release, whose year is the original year (#1003).
+    #[serde(default)]
+    pub master_id: Option<String>,
 }
 
 /// One release image: a fetch handle plus its dimensions (`0` = unknown) (#102).
@@ -2053,6 +2073,10 @@ pub struct ImportTrackDto {
     pub lyricists: Vec<String>,
     #[serde(default)]
     pub remixers: Vec<String>,
+    /// The title of the track's disc (#1003) → written to `DISCSUBTITLE`.
+    /// Empty writes nothing.
+    #[serde(default)]
+    pub disc_subtitle: Option<String>,
 }
 
 /// One file's auto-align result (#53/#54): the release-track index it lined up
@@ -2141,6 +2165,17 @@ pub struct ImportSelectionDto {
     /// caller that does not send it: the selected tracks stand in.
     #[serde(default)]
     pub release_positions: Vec<String>,
+    /// When the music first came out (#1003) → written to `ORIGINALDATE`.
+    #[serde(default)]
+    pub original_date: Option<String>,
+    /// The kind of release (#1003) → written to `RELEASETYPE`, the types
+    /// joined the way several artists are.
+    #[serde(default)]
+    pub release_types: Vec<String>,
+    /// A various-artists compilation (#1003) → `COMPILATION` set to `1`. A
+    /// release that is none writes nothing, so a flag the file has stays.
+    #[serde(default)]
+    pub compilation: bool,
 }
 
 /// One rule in a transformation chain, as the UI describes it.
@@ -2622,6 +2657,18 @@ impl ProviderHub {
             })
         })?;
         Ok(ReleaseDto::from(&release))
+    }
+
+    /// The year a Discogs master release states (#1003): the original year of
+    /// every release that is a version of it. Asked once, at import time.
+    pub fn provider_master_year(
+        &self,
+        token: &str,
+        master_id: &str,
+    ) -> Result<Option<u16>, AppError> {
+        self.with_retry("discogs", || {
+            Ok(self.discogs_provider(token)?.fetch_master_year(master_id)?)
+        })
     }
 
     /// Download a provider image (e.g. a release's cover) and return it as a
@@ -7313,6 +7360,20 @@ impl App {
                 (TagField::Url, non_empty(selection.url.clone())),
                 // Physical medium (Vinyl / CD / Cassette / File) → media frame.
                 (TagField::MediaType, non_empty(selection.media_type.clone())),
+                // When the music first came out, what kind of release it is and
+                // whether it is a compilation (#1003). Silent when unstated.
+                (
+                    TagField::Custom(tagrex_core::model::ORIGINAL_DATE.to_string()),
+                    non_empty(selection.original_date.clone()),
+                ),
+                (
+                    TagField::Custom(tagrex_core::model::RELEASE_TYPE.to_string()),
+                    joined_credits(&selection.release_types),
+                ),
+                (
+                    TagField::Custom(tagrex_core::model::COMPILATION.to_string()),
+                    selection.compilation.then(|| "1".to_string()),
+                ),
             ];
             if let Some(track) = selection.tracks.get(index) {
                 let artist = non_empty(Some(track.artist.clone()))
@@ -7337,6 +7398,11 @@ impl App {
                 desired.push((
                     TagField::Custom(tagrex_core::model::REMIXER.to_string()),
                     joined_credits(&track.remixers),
+                ));
+                // The title of the track's disc (#1003).
+                desired.push((
+                    TagField::Custom(tagrex_core::model::DISC_SUBTITLE.to_string()),
+                    non_empty(track.disc_subtitle.clone()),
                 ));
 
                 // A vinyl side (#105, #795): a position ("A1", the reverse "1A",
@@ -8610,6 +8676,10 @@ pub fn import_fields() -> Vec<ImportFieldDto> {
         one("url", "Release webpage"),
         one("media", "Media type"),
         one("custom:RELEASECOUNTRY", "Release country"),
+        one("custom:ORIGINALDATE", "Original release date"),
+        one("custom:RELEASETYPE", "Release type"),
+        one("custom:COMPILATION", "Compilation"),
+        one("custom:DISCSUBTITLE", "Disc subtitle"),
         one("custom:POSITION", "Track position (vinyl side, …)"),
         ImportFieldDto {
             keys: vec![
@@ -9231,7 +9301,8 @@ impl From<&tagrex_core::provider::Release> for ReleaseDto {
             tracks: release
                 .tracks
                 .iter()
-                .map(|track| ReleaseTrackDto {
+                .zip(release.disc_subtitles())
+                .map(|(track, subtitle)| ReleaseTrackDto {
                     position: track.position.clone(),
                     disc: track.disc,
                     artist: track.artist.clone(),
@@ -9244,6 +9315,7 @@ impl From<&tagrex_core::provider::Release> for ReleaseDto {
                     composers: track.composers.clone(),
                     lyricists: track.lyricists.clone(),
                     remixers: track.remixers.clone(),
+                    disc_subtitle: subtitle,
                 })
                 .collect(),
             labels: release
@@ -9268,6 +9340,10 @@ impl From<&tagrex_core::provider::Release> for ReleaseDto {
                     height: image.height,
                 })
                 .collect(),
+            original_date: release.original_date.clone(),
+            release_types: release.release_types.clone(),
+            compilation: release.compilation,
+            master_id: release.master_id.clone(),
         }
     }
 }
@@ -12909,6 +12985,7 @@ mod tests {
             composers: Vec::new(),
             lyricists: Vec::new(),
             remixers: Vec::new(),
+            disc_subtitle: None,
         };
         let selection = ImportSelectionDto {
             album: Some("The Release".into()),
@@ -12957,6 +13034,7 @@ mod tests {
                     composers: Vec::new(),
                     lyricists: Vec::new(),
                     remixers: Vec::new(),
+                    disc_subtitle: None,
                 },
                 ImportTrackDto {
                     disc: None,
@@ -12970,6 +13048,7 @@ mod tests {
                     composers: Vec::new(),
                     lyricists: Vec::new(),
                     remixers: Vec::new(),
+                    disc_subtitle: None,
                 },
             ],
             release_id: Some("249504".into()),
@@ -12982,10 +13061,30 @@ mod tests {
             url: Some("https://www.discogs.com/release/249504".into()),
             media_type: Some("Vinyl".into()),
             release_positions: Vec::new(),
+            original_date: Some("1992-11-01".into()),
+            release_types: vec!["album".into(), "compilation".into()],
+            compilation: true,
         };
 
         let plan = app.preview_import(&[a, b], &selection).unwrap();
         assert_eq!(plan.changes.len(), 2);
+        // The release fields (#1003), album-level on every file.
+        for change in &plan.changes {
+            let named = |key: &str| {
+                change
+                    .tag_changes
+                    .iter()
+                    .find(|fc| fc.field == key)
+                    .and_then(|fc| fc.new.clone())
+            };
+            assert_eq!(named("custom:ORIGINALDATE").as_deref(), Some("1992-11-01"));
+            assert_eq!(
+                named("custom:RELEASETYPE").as_deref(),
+                Some("album; compilation")
+            );
+            assert_eq!(named("custom:COMPILATION").as_deref(), Some("1"));
+            assert_eq!(named("custom:DISCSUBTITLE"), None);
+        }
 
         let fields = |c: &FileChangeDto| {
             c.tag_changes
@@ -13092,6 +13191,7 @@ mod tests {
             composers: Vec::new(),
             lyricists: Vec::new(),
             remixers: Vec::new(),
+            disc_subtitle: None,
         };
         let selection = ImportSelectionDto {
             album: Some("Album".into()),
@@ -13168,6 +13268,7 @@ mod tests {
                 composers: names(composers),
                 lyricists: names(lyricists),
                 remixers: names(remixers),
+                disc_subtitle: None,
             }
         };
         let selection = ImportSelectionDto {
@@ -13286,6 +13387,7 @@ mod tests {
                 composers: Vec::new(),
                 lyricists: Vec::new(),
                 remixers: Vec::new(),
+                disc_subtitle: None,
             }],
             ..ImportSelectionDto::default()
         };
@@ -13434,6 +13536,7 @@ mod tests {
             composers: Vec::new(),
             lyricists: Vec::new(),
             remixers: Vec::new(),
+            disc_subtitle: None,
         };
         // A2 is left out of the import, but it is still on the record.
         let selection = ImportSelectionDto {
@@ -13499,6 +13602,7 @@ mod tests {
             composers: Vec::new(),
             lyricists: Vec::new(),
             remixers: Vec::new(),
+            disc_subtitle: None,
         };
         let selection = ImportSelectionDto {
             album: Some("Album".into()),
@@ -13563,6 +13667,7 @@ mod tests {
             composers: Vec::new(),
             lyricists: Vec::new(),
             remixers: Vec::new(),
+            disc_subtitle: None,
         };
         let selection = ImportSelectionDto {
             album: Some("Album".into()),
@@ -13605,6 +13710,7 @@ mod tests {
             composers: Vec::new(),
             lyricists: Vec::new(),
             remixers: Vec::new(),
+            disc_subtitle: None,
         };
         let selection = ImportSelectionDto {
             album: Some("Two Discs".into()),
@@ -13654,6 +13760,7 @@ mod tests {
                 composers: Vec::new(),
                 lyricists: Vec::new(),
                 remixers: Vec::new(),
+                disc_subtitle: None,
             }],
             ..ImportSelectionDto::default()
         };
@@ -13695,6 +13802,7 @@ mod tests {
                 composers: Vec::new(),
                 lyricists: Vec::new(),
                 remixers: Vec::new(),
+                disc_subtitle: None,
             }],
             ..ImportSelectionDto::default()
         };
@@ -13734,6 +13842,7 @@ mod tests {
                 composers: Vec::new(),
                 lyricists: Vec::new(),
                 remixers: Vec::new(),
+                disc_subtitle: None,
             }],
             ..ImportSelectionDto::default()
         };
@@ -13768,6 +13877,7 @@ mod tests {
                 composers: Vec::new(),
                 lyricists: Vec::new(),
                 remixers: Vec::new(),
+                disc_subtitle: None,
             }],
             ..ImportSelectionDto::default()
         };
@@ -13802,6 +13912,7 @@ mod tests {
             composers: Vec::new(),
             lyricists: Vec::new(),
             remixers: Vec::new(),
+            disc_subtitle: None,
         };
         let selection = ImportSelectionDto {
             album: Some("Album".into()),
@@ -14079,8 +14190,12 @@ mod tests {
                 composers: vec!["Composer One".into()],
                 lyricists: vec!["Lyricist One".into()],
                 remixers: vec!["Remixer One".into()],
+                disc_subtitle: Some("The Remixes".into()),
             }],
             release_positions: Vec::new(),
+            original_date: Some("1992-11-01".into()),
+            release_types: vec!["album".into()],
+            compilation: true,
         }
     }
 
@@ -14212,6 +14327,7 @@ mod tests {
                 composers: Vec::new(),
                 lyricists: Vec::new(),
                 remixers: Vec::new(),
+                disc_subtitle: None,
             }],
             ..ImportSelectionDto::default()
         };
@@ -16943,6 +17059,7 @@ mod tests {
             composers: Vec::new(),
             lyricists: Vec::new(),
             remixers: Vec::new(),
+            disc_subtitle: None,
         };
         let tracks = vec![
             track("1", "Seven Days And One Week"),
@@ -17000,6 +17117,7 @@ mod tests {
                 composers: Vec::new(),
                 lyricists: Vec::new(),
                 remixers: Vec::new(),
+                disc_subtitle: None,
             },
             ImportTrackDto {
                 disc: None,
@@ -17013,6 +17131,7 @@ mod tests {
                 composers: Vec::new(),
                 lyricists: Vec::new(),
                 remixers: Vec::new(),
+                disc_subtitle: None,
             },
         ];
 
@@ -17053,6 +17172,7 @@ mod tests {
             composers: Vec::new(),
             lyricists: Vec::new(),
             remixers: Vec::new(),
+            disc_subtitle: None,
         };
         let tracks = vec![
             listed("1-01", "Five Moments (Torticolis Mix)"),
@@ -17088,6 +17208,7 @@ mod tests {
             composers: Vec::new(),
             lyricists: Vec::new(),
             remixers: Vec::new(),
+            disc_subtitle: None,
         };
         let paths = [
             file("Agzamoff - BadbWoy (eQlips Groove Dubz Mix).flac"),
@@ -17173,6 +17294,7 @@ mod tests {
                 composers: Vec::new(),
                 lyricists: Vec::new(),
                 remixers: Vec::new(),
+                disc_subtitle: None,
             },
             ImportTrackDto {
                 disc: None,
@@ -17186,6 +17308,7 @@ mod tests {
                 composers: Vec::new(),
                 lyricists: Vec::new(),
                 remixers: Vec::new(),
+                disc_subtitle: None,
             },
         ];
 

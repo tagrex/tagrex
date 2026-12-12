@@ -382,6 +382,11 @@ fn parse_release(html: &str, url: &str) -> Result<Release, ProviderError> {
                 }]
             })
             .unwrap_or_default(),
+        // The release fields MusicBrainz and Discogs state (#1003).
+        original_date: None,
+        release_types: Vec::new(),
+        compilation: false,
+        master_id: None,
     })
 }
 

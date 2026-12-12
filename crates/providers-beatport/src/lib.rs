@@ -423,6 +423,11 @@ fn parse_release(release_body: &str, tracks_body: &str) -> Result<Release, Provi
             .map(|slug| format!("{SITE_BASE}/release/{slug}/{}", id_of(&release))),
         cover_image_url: images.first().map(|image| image.url.clone()),
         images,
+        // The release fields MusicBrainz and Discogs state (#1003).
+        original_date: None,
+        release_types: Vec::new(),
+        compilation: false,
+        master_id: None,
     })
 }
 

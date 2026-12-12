@@ -20,12 +20,14 @@ fn read(format: AudioFormat, blocks: Vec<TagBlock>) -> TrackRead {
     }
 }
 
+// Since #1003 the flag is one portable field, `COMPILATION`, whatever the
+// format calls it (`TCMP`, `cpil`); the write puts it under the native name.
 #[test]
 fn untagged_files_report_the_native_primary_compilation_key() {
     for (format, key) in [
-        (AudioFormat::Mp3, "custom:TCMP"),
+        (AudioFormat::Mp3, "custom:COMPILATION"),
         (AudioFormat::Flac, "custom:COMPILATION"),
-        (AudioFormat::M4a, "custom:cpil"),
+        (AudioFormat::M4a, "custom:COMPILATION"),
     ] {
         assert_eq!(
             read(format, vec![])
@@ -54,7 +56,7 @@ fn a_capable_read_block_wins_otherwise_the_primary_write_block_is_used() {
             .compilation_field()
             .unwrap()
             .to_storage_key(),
-        "custom:TCMP"
+        "custom:COMPILATION"
     );
     let blocks = vec![TagBlock {
         kind: TagBlockKind::VorbisComments,
@@ -84,7 +86,7 @@ fn wav_and_aiff_text_blocks_fall_back_to_the_native_id3v2_write_key() {
         );
         assert_eq!(
             snapshot.compilation_field().unwrap().to_storage_key(),
-            "custom:TCMP"
+            "custom:COMPILATION"
         );
     }
 }

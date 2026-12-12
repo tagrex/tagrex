@@ -108,8 +108,8 @@ async function stageImportProposal({ id, assistant, summary, source, release, pa
   const labels = release.labels || [];
   const chosen = labels.find((label) => catalog_number && label.catalog_number === catalog_number) || labels[0];
   const tracks = pairs.map((pair) => importTrack(release, release.tracks[pair.track]));
-  const selection = importSelection(release, source, tracks, chosen);
   try {
+    const selection = await importSelection(release, source, tracks, chosen);
     await stageImport(
       pairs.map((pair) => pair.path),
       selection,

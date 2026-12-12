@@ -2259,6 +2259,11 @@ fn item_key_for_custom_name(tag_type: TagType, name: &str) -> Option<ItemKey> {
     if let Some(key) = portable_credit_key(name).filter(|key| key.map_key(tag_type).is_some()) {
         return Some(key);
     }
+    // And the release fields (#1003): `TDOR`, `TXXX:MusicBrainz Album Type`,
+    // `TCMP` and `TSST` in ID3v2, under one portable name each.
+    if let Some(key) = portable_release_key(name).filter(|key| key.map_key(tag_type).is_some()) {
+        return Some(key);
+    }
     if tag_type == TagType::Mp4Ilst {
         if let Some(key) = ItemKey::from_key(tag_type, &format!("----:{FREEFORM_MEAN}:{name}")) {
             return Some(key);
@@ -4448,6 +4453,27 @@ fn save_id3v2(
             TextEncoding::UTF8,
             name.to_string(),
             value.to_string(),
+        )));
+    }
+    // An original date no ID3v2 timestamp can hold (#1003), another tagger's
+    // free text under `TXXX:ORIGINALDATE`, goes back as that text frame. As
+    // `TDOR` the backend drops it, and the value would be lost on any write.
+    let free_text_date = tags.iter().find_map(|(field, value)| match field {
+        TagField::Custom(name)
+            if name.eq_ignore_ascii_case(ORIGINAL_DATE)
+                && !value.is_empty()
+                && !is_id3v2_timestamp(value) =>
+        {
+            Some((name.clone(), value.clone()))
+        }
+        _ => None,
+    });
+    if let Some((name, value)) = free_text_date {
+        updated.retain(|frame| frame.id().as_str() != "TDOR");
+        updated.insert(Frame::UserText(ExtendedTextFrame::new(
+            TextEncoding::UTF8,
+            name,
+            value,
         )));
     }
 
@@ -6808,6 +6834,34 @@ fn portable_credit_key(name: &str) -> Option<ItemKey> {
     }
 }
 
+/// The release fields an import writes besides the year (#1003): the date the
+/// music first came out, the kind of release, whether it is a compilation and
+/// the title of its disc. Portable names, like the credits above.
+pub const ORIGINAL_DATE: &str = "ORIGINALDATE";
+pub const RELEASE_TYPE: &str = "RELEASETYPE";
+pub const COMPILATION: &str = "COMPILATION";
+pub const DISC_SUBTITLE: &str = "DISCSUBTITLE";
+
+/// The generic key a portable release field name stands for (#1003).
+fn portable_release_key(name: &str) -> Option<ItemKey> {
+    [
+        (ORIGINAL_DATE, ItemKey::OriginalReleaseDate),
+        (RELEASE_TYPE, ItemKey::MusicBrainzReleaseType),
+        (COMPILATION, ItemKey::FlagCompilation),
+        (DISC_SUBTITLE, ItemKey::SetSubtitle),
+    ]
+    .into_iter()
+    .find(|(portable, _)| name.eq_ignore_ascii_case(portable))
+    .map(|(_, key)| key)
+}
+
+/// Whether a custom field holds a date: an ID3v2 timestamp frame by its own
+/// id, or the portable original date, which is the `TDOR` timestamp there
+/// (#1003).
+fn is_date_field_name(name: &str) -> bool {
+    is_timestamp_frame_id(name) || name.eq_ignore_ascii_case(ORIGINAL_DATE)
+}
+
 /// User-text (`TXXX`) names other taggers use for fields that have a standard
 /// frame of their own (#171). Folding them in means a file stops stating two
 /// labels or two media types, and — because a `TXXX` that is not in the model is
@@ -6836,6 +6890,12 @@ fn legacy_alias_field(name: &str) -> Option<TagField> {
         LYRICIST => Some(TagField::Custom(LYRICIST.to_string())),
         REMIXER | "MIXARTIST" => Some(TagField::Custom(REMIXER.to_string())),
         "ORIGINALMEDIATYPE" | "MEDIA" | "MEDIATYPE" => Some(TagField::MediaType),
+        // The release fields (#1003) as a `TXXX` or a freeform atom of the same
+        // name, beside the standard frame that is the current value.
+        ORIGINAL_DATE => Some(TagField::Custom(ORIGINAL_DATE.to_string())),
+        RELEASE_TYPE | "MUSICBRAINZ_ALBUMTYPE" => Some(TagField::Custom(RELEASE_TYPE.to_string())),
+        COMPILATION => Some(TagField::Custom(COMPILATION.to_string())),
+        DISC_SUBTITLE | "SETSUBTITLE" => Some(TagField::Custom(DISC_SUBTITLE.to_string())),
         "DATE" => Some(TagField::Year),
         "COMMENT" => Some(TagField::Comment),
         _ => None,
@@ -6972,6 +7032,12 @@ fn item_key_to_tag_field(key: ItemKey, tag_type: TagType) -> TagField {
         // One field each, not `TEXT` on an MP3 and `Lyricist` on an APE (#965).
         ItemKey::Lyricist => TagField::Custom(LYRICIST.to_string()),
         ItemKey::Remixer => TagField::Custom(REMIXER.to_string()),
+        // The release fields the same way (#1003): `TDOR` on an MP3 and
+        // `ORIGINALYEAR` on an APE are one original date.
+        ItemKey::OriginalReleaseDate => TagField::Custom(ORIGINAL_DATE.to_string()),
+        ItemKey::MusicBrainzReleaseType => TagField::Custom(RELEASE_TYPE.to_string()),
+        ItemKey::FlagCompilation => TagField::Custom(COMPILATION.to_string()),
+        ItemKey::SetSubtitle => TagField::Custom(DISC_SUBTITLE.to_string()),
         other => TagField::Custom(
             custom_name_for_item_key(other, tag_type)
                 .map(str::to_string)
@@ -7037,6 +7103,7 @@ fn is_decimal(value: &str) -> bool {
 ///   [`is_writable_value_at`] for the file-aware rule.
 /// - **track-total / disc-total** are a plain non-negative integer.
 /// - **bpm** must be numeric (integer or decimal).
+/// - **compilation** is the flag `1` or `0` (#1003).
 ///
 /// Every free-text field (artist, title, album, genre, comment, ISRC, key,
 /// catalog number, custom …) accepts anything.
@@ -7051,6 +7118,11 @@ pub fn is_writable_value(field: &TagField, value: &str) -> bool {
         }
         TagField::TrackTotal | TagField::DiscTotal => is_ascii_digits(value),
         TagField::Bpm => is_decimal(value),
+        // A flag (#1003): MP4 keeps it as a boolean atom and drops anything
+        // but these, so every format takes the same two values.
+        TagField::Custom(name) if name.eq_ignore_ascii_case(COMPILATION) => {
+            matches!(value, "0" | "1")
+        }
         _ => true,
     }
 }
@@ -7069,7 +7141,7 @@ pub fn is_writable_value_at(path: &Path, field: &TagField, value: &str) -> bool 
     // whatever they are given.
     let is_date = match field {
         TagField::Year => true,
-        TagField::Custom(name) => is_timestamp_frame_id(name),
+        TagField::Custom(name) => is_date_field_name(name),
         _ => false,
     };
     let unholdable_date = is_date
@@ -7458,6 +7530,73 @@ mod tests {
             legacy_alias_field("MixArtist"),
             Some(TagField::Custom("REMIXER".to_string()))
         );
+    }
+
+    /// #1003: the release fields the same way, and the original date is a date
+    /// wherever an ID3v2 timestamp holds it.
+    #[test]
+    fn the_release_fields_are_one_field_under_each_formats_name() {
+        for (name, key, spellings) in [
+            (
+                ORIGINAL_DATE,
+                ItemKey::OriginalReleaseDate,
+                [
+                    (TagType::Id3v2, "TDOR"),
+                    (TagType::Mp4Ilst, "----:com.apple.iTunes:ORIGINALDATE"),
+                    (TagType::VorbisComments, "ORIGINALDATE"),
+                    (TagType::Ape, "ORIGINALYEAR"),
+                ],
+            ),
+            (
+                RELEASE_TYPE,
+                ItemKey::MusicBrainzReleaseType,
+                [
+                    (TagType::Id3v2, "MusicBrainz Album Type"),
+                    (
+                        TagType::Mp4Ilst,
+                        "----:com.apple.iTunes:MusicBrainz Album Type",
+                    ),
+                    (TagType::VorbisComments, "RELEASETYPE"),
+                    (TagType::Ape, "MUSICBRAINZ_ALBUMTYPE"),
+                ],
+            ),
+            (
+                COMPILATION,
+                ItemKey::FlagCompilation,
+                [
+                    (TagType::Id3v2, "TCMP"),
+                    (TagType::Mp4Ilst, "cpil"),
+                    (TagType::VorbisComments, "COMPILATION"),
+                    (TagType::Ape, "Compilation"),
+                ],
+            ),
+            (
+                DISC_SUBTITLE,
+                ItemKey::SetSubtitle,
+                [
+                    (TagType::Id3v2, "TSST"),
+                    (TagType::Mp4Ilst, "----:com.apple.iTunes:DISCSUBTITLE"),
+                    (TagType::VorbisComments, "DISCSUBTITLE"),
+                    (TagType::Ape, "DiscSubtitle"),
+                ],
+            ),
+        ] {
+            let field = TagField::Custom(name.to_string());
+            for (tag_type, standard) in spellings {
+                assert_eq!(item_key_for(&field, tag_type), Some(key), "{tag_type:?}");
+                assert_eq!(key.map_key(tag_type), Some(standard));
+                assert_eq!(item_key_to_tag_field(key, tag_type), field);
+            }
+        }
+        let date = TagField::Custom(ORIGINAL_DATE.to_string());
+        let at = |path: &str, value: &str| is_writable_value_at(Path::new(path), &date, value);
+        assert!(at("a.mp3", "1992-11-01"));
+        assert!(!at("a.mp3", "May 1992"));
+        assert!(at("a.flac", "May 1992"));
+        let flag = TagField::Custom(COMPILATION.to_string());
+        for (value, ok) in [("1", true), ("0", true), ("", true), ("yes", false)] {
+            assert_eq!(is_writable_value(&flag, value), ok, "{value:?}");
+        }
     }
 
     #[test]

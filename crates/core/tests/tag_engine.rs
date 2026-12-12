@@ -438,6 +438,131 @@ fn a_remixer_in_a_user_text_frame_folds_into_the_standard_one() {
     assert_eq!(tpe4, vec!["Current Name".to_string()]);
 }
 
+/// #1003: the original date, the release type, the compilation flag and the
+/// disc subtitle are one field each, written under every format's standard
+/// name and read back under the portable one. An MP3 showed the date as `TDOR`
+/// and the disc subtitle as `TSST`.
+#[test]
+fn the_release_fields_are_one_field_each_on_every_format() {
+    use lofty::file::TaggedFileExt;
+    use lofty::prelude::ItemKey;
+
+    let fields = [
+        ("ORIGINALDATE", ItemKey::OriginalReleaseDate, "1992-11-01"),
+        ("RELEASETYPE", ItemKey::MusicBrainzReleaseType, "album"),
+        ("COMPILATION", ItemKey::FlagCompilation, "1"),
+        ("DISCSUBTITLE", ItemKey::SetSubtitle, "The Remixes"),
+    ];
+    let fixtures: [(&str, Vec<u8>); 4] = [
+        ("mp3", minimal_mp3()),
+        ("flac", MINIMAL_FLAC.to_vec()),
+        ("m4a", MINIMAL_M4A.to_vec()),
+        ("wv", MINIMAL_WAVPACK.to_vec()),
+    ];
+    for (extension, bytes) in fixtures {
+        let path = std::env::temp_dir().join(format!(
+            "tagrex-tag-engine-release-fields-{}.{extension}",
+            std::process::id()
+        ));
+        std::fs::write(&path, &bytes).expect("write fixture");
+        let mut file = TagEngine::read(&path).expect("read tags");
+        file.tags.insert(TagField::Title, "Title".to_string());
+        for (name, _, value) in fields {
+            file.tags
+                .insert(TagField::Custom(name.to_string()), value.to_string());
+        }
+        TagEngine::write(&file).expect("write tags");
+
+        let back = TagEngine::read(&path).expect("read back").tags;
+        let raw = lofty::read_from_path(&path).expect("raw read");
+        std::fs::remove_file(&path).ok();
+        let tag = raw.primary_tag().expect("a primary tag");
+        for (name, key, value) in fields {
+            assert_eq!(
+                tag.get_string(key),
+                Some(value),
+                "{extension}: the standard {name} item"
+            );
+            assert_eq!(
+                back.get(&TagField::Custom(name.to_string()))
+                    .map(String::as_str),
+                Some(value),
+                "{extension}: {back:?}"
+            );
+        }
+        for spelling in ["TDOR", "TSST", "TCMP", "ORIGINALYEAR", "DiscSubtitle"] {
+            assert_eq!(
+                back.get(&TagField::Custom(spelling.to_string())),
+                None,
+                "{extension}: {spelling} shows as a field of its own"
+            );
+        }
+    }
+}
+
+/// #1003: another tagger's `TXXX:ORIGINALDATE` holding text no ID3v2
+/// timestamp can hold must not stop the file from being written, nor be turned
+/// into a `TDOR` frame the next read refuses.
+#[test]
+fn an_original_date_in_a_user_text_frame_that_is_no_date_keeps_the_file_writable() {
+    use lofty::config::WriteOptions;
+    use lofty::id3::v2::{ExtendedTextFrame, Frame, FrameId, Id3v2Tag, TextInformationFrame};
+    use lofty::prelude::TagExt;
+    use lofty::TextEncoding;
+    use std::borrow::Cow;
+
+    let path = std::env::temp_dir().join(format!(
+        "tagrex-tag-engine-original-date-text-{}.mp3",
+        std::process::id()
+    ));
+    std::fs::write(&path, minimal_mp3()).expect("write fixture");
+    let mut seeded = Id3v2Tag::new();
+    seeded.insert(Frame::UserText(ExtendedTextFrame::new(
+        TextEncoding::UTF8,
+        "ORIGINALDATE".to_string(),
+        "May 1999".to_string(),
+    )));
+    seeded.insert(Frame::Text(TextInformationFrame::new(
+        FrameId::Valid(Cow::Borrowed("TIT2")),
+        TextEncoding::UTF8,
+        "Title".to_string(),
+    )));
+    seeded.save_to_path(&path, WriteOptions::default()).unwrap();
+
+    let mut read = TagEngine::read(&path).expect("read tags");
+    read.tags.insert(TagField::Title, "New".to_string());
+    let written = TagEngine::write(&read);
+    let back = TagEngine::read(&path);
+    let on_disk: Vec<String> = {
+        use lofty::config::ParseOptions;
+        use lofty::file::AudioFile;
+        use lofty::mpeg::MpegFile;
+        let mut file = std::fs::File::open(&path).unwrap();
+        let mpeg = MpegFile::read_from(&mut file, ParseOptions::new()).unwrap();
+        mpeg.id3v2()
+            .map(|tag| {
+                tag.iter()
+                    .filter_map(|frame| match frame {
+                        Frame::UserText(user) => Some(format!("TXXX:{}", user.description)),
+                        other if other.id_str() == "TDOR" => Some("TDOR".to_string()),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    std::fs::remove_file(&path).ok();
+    assert_eq!(on_disk, vec!["TXXX:ORIGINALDATE".to_string()]);
+    written.expect("write tags");
+    let back = back.expect("read back").tags;
+    assert_eq!(back.get(&TagField::Title).map(String::as_str), Some("New"));
+    assert_eq!(
+        back.get(&TagField::Custom("ORIGINALDATE".to_string()))
+            .map(String::as_str),
+        Some("May 1999")
+    );
+}
+
 /// #612: the release country is one field under each format's own name for it.
 /// On ID3v2 the standard frame showed as a field named after its description,
 /// and the field the import and the mask fill went out as a `TXXX:RELEASECOUNTRY`

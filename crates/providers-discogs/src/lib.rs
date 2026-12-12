@@ -110,6 +110,17 @@ impl DiscogsProvider {
     /// and the app instantiates `DiscogsProvider` directly rather than through
     /// the trait object, so keeping it inherent avoids forcing it on every
     /// future provider.
+    /// The year a master release states (#1003): when the music it gathers
+    /// first came out, which a reissue's own year is not. Fetched on its own,
+    /// at import time, so the background loading of the release cards does not
+    /// send twice the requests. `None` when the master states no year.
+    pub fn fetch_master_year(&self, master_id: &str) -> Result<Option<u16>, ProviderError> {
+        let body = self.get(&format!("{API_BASE}/masters/{master_id}"), &[])?;
+        let root: Value =
+            serde_json::from_str(&body).map_err(|err| ProviderError::Other(err.to_string()))?;
+        Ok(root.get("year").and_then(value_to_year))
+    }
+
     pub fn fetch_image(&self, url: &str) -> Result<FetchedImage, ProviderError> {
         let mut request = self.agent.get(url).header("User-Agent", USER_AGENT);
         if is_discogs_https(url) {
@@ -491,7 +502,67 @@ fn parse_release(body: &str) -> Result<Release, ProviderError> {
             .map(str::to_string),
         cover_image_url: primary_image_url(root.get("images")),
         images: parse_images(root.get("images")),
+        // The original year is the master's (#1003), fetched at import time.
+        original_date: None,
+        release_types: release_types(root.get("formats")),
+        compilation: is_various_artists(root.get("artists")),
+        master_id: root
+            .get("master_id")
+            .and_then(value_to_id)
+            .map(|id| id.0)
+            .filter(|id| id != "0"),
     })
+}
+
+/// The kind of release the format descriptions state (#1003), in the words
+/// most taggers write: `album`, `ep` or `single` first, then `compilation`
+/// and `dj-mix` (a `Mixed` release) as they apply. Every format entry counts, so a
+/// `2×LP` with a `CD` beside it is still one album.
+fn release_types(formats: Option<&Value>) -> Vec<String> {
+    let descriptions: Vec<String> = formats
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .flat_map(|format| string_array(format.get("descriptions")))
+        .map(|description| description.trim().to_lowercase())
+        .collect();
+    let has = |words: &[&str]| {
+        words
+            .iter()
+            .any(|word| descriptions.iter().any(|d| d == word))
+    };
+    let primary = if has(&["album", "lp", "mini-album"]) {
+        Some("album")
+    } else if has(&["ep"]) {
+        Some("ep")
+    } else if has(&["single", "maxi-single"]) {
+        Some("single")
+    } else {
+        None
+    };
+    let secondary = [("compilation", "compilation"), ("mixed", "dj-mix")]
+        .into_iter()
+        .filter(|(description, _)| has(&[description]))
+        .map(|(_, kind)| kind);
+    primary
+        .into_iter()
+        .chain(secondary)
+        .map(str::to_string)
+        .collect()
+}
+
+/// Whether the release is credited to Various (#1003), the artist Discogs
+/// files compilations under, which is what makes one a compilation to a player.
+fn is_various_artists(artists: Option<&Value>) -> bool {
+    let Some(artists) = artists.and_then(Value::as_array) else {
+        return false;
+    };
+    artists.len() == 1
+        && artists[0]
+            .get("name")
+            .and_then(Value::as_str)
+            .is_some_and(|name| name.trim().eq_ignore_ascii_case("various"))
 }
 
 /// One tracklist entry as a release track, at `position`, credited to
@@ -1295,6 +1366,43 @@ mod tests {
         assert_eq!(release.disc_total, Some(2));
         let discs: Vec<Option<u32>> = release.tracks.iter().map(|t| t.disc).collect();
         assert_eq!(discs, vec![Some(1), Some(1), Some(2)]);
+    }
+
+    /// #1003: the format descriptions say what kind of release it is, the
+    /// Various credit makes it a compilation, and the master id is kept for the
+    /// original year.
+    #[test]
+    fn reads_the_release_type_the_compilation_and_the_master() {
+        let body = r#"{
+            "id": 7,
+            "title": "Mixed Up",
+            "master_id": 1234,
+            "artists": [{"name": "Various"}],
+            "formats": [
+                {"name": "CD", "qty": "2", "descriptions": ["Album", "Compilation", "Mixed"]}
+            ],
+            "tracklist": []
+        }"#;
+        let release = parse_release(body).unwrap();
+        assert_eq!(
+            release.release_types,
+            vec!["album", "compilation", "dj-mix"]
+        );
+        assert!(release.compilation);
+        assert_eq!(release.master_id.as_deref(), Some("1234"));
+
+        let body = r#"{
+            "id": 8,
+            "title": "One Track",
+            "master_id": 0,
+            "artists": [{"name": "Someone"}],
+            "formats": [{"name": "Vinyl", "qty": "1", "descriptions": ["12\"", "Single"]}],
+            "tracklist": []
+        }"#;
+        let release = parse_release(body).unwrap();
+        assert_eq!(release.release_types, vec!["single"]);
+        assert!(!release.compilation);
+        assert_eq!(release.master_id, None);
     }
 
     /// A `heading` entry opens a labelled sub-section that applies to every track

@@ -198,6 +198,24 @@ holds a single disc — plain 1, so an ordinary album reads 1/1 rather than blan
 A release stating two or more discs leaves a track whose position names no disc
 alone, because there 1 would be a guess.
 
+An import also writes four release fields when the source states them:
+
+| Field | What it holds | MusicBrainz | Discogs |
+|---|---|---|---|
+| Original date | The date the music first came out. A reissue keeps its own year in **Year**. | First release date of the release group | Year of the master release |
+| Release type | `album`, `single` or `ep`, then `compilation` or `dj-mix` when they apply | Types of the release group | Format descriptions |
+| Compilation | `1` for a release by various artists | Artist credit is Various Artists | Artist is Various |
+| Disc subtitle | The title of one disc in a set | Medium title | Tracklist heading |
+
+A disc subtitle is written only for a set of two or more discs. A heading that
+only numbers the disc (`CD 1`) is not a subtitle. A heading such as
+`CD1: The Mix` gives the subtitle `The Mix`. Discogs states the original year on
+the master release, so the import gets it with one more request.
+
+Each field uses its standard name in each format, for example `TDOR`, `TCMP` and
+`TSST` in an MP3, and `ORIGINALDATE`, `RELEASETYPE`, `COMPILATION` and
+`DISCSUBTITLE` in a FLAC.
+
 For a disagreement you have every time rather than once, **Settings › Online
 import** lists every tag an import can write, each with a checkbox. Switch off
 the ones you curate yourself — genre is the usual one — and an import leaves

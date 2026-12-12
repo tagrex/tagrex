@@ -1813,6 +1813,8 @@ function importTrack(release, t) {
     composers: t.composers || [],
     lyricists: t.lyricists || [],
     remixers: t.remixers || [],
+    // The title of the track's disc on a set that names its discs (#1003).
+    disc_subtitle: t.disc_subtitle || null,
   };
 }
 
@@ -2536,8 +2538,8 @@ async function importRelease(card) {
   const labels = release.labels || [];
   const picker = card.querySelector(".label-picker");
   const chosen = labels[picker ? Number(picker.value) : 0];
-  const selection = importSelection(release, releaseSource, enabledTracksOf(card), chosen);
   try {
+    const selection = await importSelection(release, releaseSource, enabledTracksOf(card), chosen);
     const { merged, covered, kept } = await stageImport(paths, selection, {
       id: card.dataset.id,
       url: release.cover_image_url,
@@ -2561,7 +2563,7 @@ async function importRelease(card) {
 // What an import of `release` writes (#27), for `tracks` in file order and the
 // chosen label pair. Shared with an assistant's import (#839), so both fill
 // the same fields the same way.
-function importSelection(release, source, tracks, chosen) {
+async function importSelection(release, source, tracks, chosen) {
   // Prefer Discogs "styles" over the coarse "genres" for the genre tag (#26),
   // joined with "/" to match the user's library convention.
   const genreValues = release.styles.length ? release.styles : release.genres;
@@ -2590,7 +2592,35 @@ function importSelection(release, source, tracks, chosen) {
     // The whole tracklist's positions, ticked or not: a vinyl release is
     // numbered by record from all of it (#795).
     release_positions: (release.tracks || []).map((track) => track.position || ""),
+    // When the music first came out, what kind of release it is and whether
+    // it is a compilation (#1003).
+    original_date: release.original_date || (await masterYear(release, source)),
+    release_types: release.release_types || [],
+    compilation: !!release.compilation,
   };
+}
+
+// The original year of a Discogs release (#1003): its master release's year,
+// asked once per master and only at import time, so the background loading of
+// the cards sends no extra requests. Not asked when the import setting leaves
+// the original date out. A failed lookup imports without it.
+const masterYears = new Map();
+async function masterYear(release, source) {
+  const master = release.master_id;
+  if (source !== "discogs" || !master) return null;
+  if ((savedSettings?.import_skip_fields || []).includes("custom:ORIGINALDATE")) return null;
+  if (!masterYears.has(master)) {
+    try {
+      const year = await invoke("provider_master_year", {
+        token: await providerToken("discogs"),
+        masterId: master,
+      });
+      masterYears.set(master, year ? String(year) : null);
+    } catch {
+      return null;
+    }
+  }
+  return masterYears.get(master);
 }
 
 // Stage an import (#27): the plan, through the ONLINE chain, merged into the

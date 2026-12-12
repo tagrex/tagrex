@@ -47,6 +47,11 @@ const KNOWN_CUSTOM_LABELS = {
   CONDUCTOR: "Conductor",
   LYRICIST: "Lyricist",
   REMIXER: "Remixer",
+  // The release fields an import writes (#1003).
+  ORIGINALDATE: "Original date",
+  RELEASETYPE: "Release type",
+  COMPILATION: "Compilation",
+  DISCSUBTITLE: "Disc subtitle",
   GROUPING: "Grouping",
   SUBTITLE: "Subtitle",
   COPYRIGHT: "Copyright",

@@ -177,8 +177,9 @@ pub struct ReleaseTrack {
     /// The labelled sub-section this track belongs to, when the release states
     /// one (#328): a Discogs tracklist `heading` (a disc name, or one sub-release
     /// of a box/hard-drive compilation) or a MusicBrainz medium title. Carried
-    /// for display only — it groups the Online tracklist and is never written to
-    /// a tag. `None` for a flat, unsectioned tracklist.
+    /// for display (it groups the Online tracklist) and, where it names one
+    /// disc of a set, as the disc subtitle an import writes (#1003, see
+    /// [`Release::disc_subtitles`]). `None` for a flat, unsectioned tracklist.
     pub section: Option<String>,
     /// The people the release credits with this track's music, its words and
     /// its remix (#966), one name per entry, each listed once. An import joins
@@ -231,6 +232,99 @@ pub struct Release {
     /// images to disk. `cover_image_url` is the first entry's URL; this exposes
     /// the rest, plus each image's dimensions when the provider states them.
     pub images: Vec<ReleaseImage>,
+    /// When the music first came out (#1003), as `YYYY` or `YYYY-MM-DD`: the
+    /// MusicBrainz release group's first release date. `None` when the source
+    /// does not state it, and for Discogs, whose master release has to be
+    /// fetched for it (see [`master_id`](Self::master_id)).
+    pub original_date: Option<String>,
+    /// What kind of release this is (#1003), in the lower-case words most
+    /// taggers write: `album`, `single`, `ep`, then any of `compilation`,
+    /// `remix`, `dj-mix`, `live` and so on. Empty when the source does not say.
+    pub release_types: Vec<String>,
+    /// Whether the release is a various-artists compilation (#1003).
+    pub compilation: bool,
+    /// The Discogs master release this one is a version of (#1003), the place
+    /// its original year is stated. `None` for every other source.
+    pub master_id: Option<String>,
+}
+
+impl Release {
+    /// The disc subtitle each track takes (#1003), in tracklist order: the
+    /// title of its disc, on a set of more than one disc, when every track of
+    /// that disc carries the same section and the section is more than the
+    /// disc's number (`CD 1`, `Disc 2`). A section two discs share names no one
+    /// disc: a Discogs heading runs on until the next one, so a disc with no
+    /// heading of its own carries the one before it.
+    pub fn disc_subtitles(&self) -> Vec<Option<String>> {
+        let several_discs = self
+            .tracks
+            .iter()
+            .filter_map(|track| track.disc)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            > 1;
+        let of_disc = |disc: u32| -> Option<String> {
+            let mut sections = self
+                .tracks
+                .iter()
+                .filter(|track| track.disc == Some(disc))
+                .map(|track| track.section.as_deref().map(str::trim));
+            let first = sections.next()??;
+            if sections.any(|section| section != Some(first)) || is_disc_number_name(first) {
+                return None;
+            }
+            Some(without_disc_number(first).to_string())
+        };
+        let discs: std::collections::BTreeSet<u32> =
+            self.tracks.iter().filter_map(|track| track.disc).collect();
+        let titles: std::collections::BTreeMap<u32, String> = discs
+            .iter()
+            .filter_map(|disc| of_disc(*disc).map(|title| (*disc, title)))
+            .collect();
+        let shared = |title: &String| titles.values().filter(|other| *other == title).count() > 1;
+        self.tracks
+            .iter()
+            .map(|track| {
+                several_discs
+                    .then_some(track.disc)
+                    .flatten()
+                    .and_then(|disc| titles.get(&disc))
+                    .filter(|title| !shared(title))
+                    .cloned()
+            })
+            .collect()
+    }
+}
+
+/// Whether a section name only numbers its disc (#1003): `CD 1`, `CD2`,
+/// `Disc 3`, `Disk 1`, `DVD 1`, or a bare number. Such a name says nothing a
+/// disc number does not, so it is no subtitle.
+fn is_disc_number_name(name: &str) -> bool {
+    let lower = name.trim().to_lowercase();
+    let rest = ["cd", "disc", "disk", "dvd", "side", "part"]
+        .iter()
+        .find_map(|word| lower.strip_prefix(word))
+        .unwrap_or(&lower);
+    let rest = rest
+        .trim_start_matches([' ', '-', '.', '#'])
+        .trim_end_matches([':', '.']);
+    !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit())
+}
+
+/// A section name without the disc number it opens with (#1003): a Discogs
+/// heading `CD1 — The Mix` or `Disc 2: Live` is the disc's title after it.
+fn without_disc_number(name: &str) -> &str {
+    let separators = [':', '-', '\u{2013}', '\u{2014}', '|', '/'];
+    for (at, c) in name.char_indices() {
+        if !separators.contains(&c) {
+            continue;
+        }
+        let rest = name[at + c.len_utf8()..].trim();
+        if is_disc_number_name(&name[..at]) && !rest.is_empty() {
+            return rest;
+        }
+    }
+    name
 }
 
 /// One image of a release: a download handle plus its pixel dimensions when the
@@ -398,5 +492,102 @@ mod tests {
         assert_eq!(retry_after_at(value, date), Some(0));
         let late = date + Duration::from_secs(5);
         assert_eq!(retry_after_at(value, late), Some(0));
+    }
+
+    /// #1003: a disc's own title becomes its subtitle; a disc number, a section
+    /// two discs share and a single-disc release give none.
+    #[test]
+    fn a_disc_subtitle_is_a_title_only_one_disc_has() {
+        let track = |disc: Option<u32>, section: Option<&str>| ReleaseTrack {
+            position: String::new(),
+            disc,
+            artist: None,
+            title: String::new(),
+            duration_secs: None,
+            isrc: None,
+            bpm: None,
+            key: None,
+            section: section.map(str::to_string),
+            composers: Vec::new(),
+            lyricists: Vec::new(),
+            remixers: Vec::new(),
+        };
+        let release = |tracks: Vec<ReleaseTrack>| Release {
+            id: ReleaseId(String::new()),
+            artist: String::new(),
+            title: String::new(),
+            year: None,
+            genres: Vec::new(),
+            styles: Vec::new(),
+            tracks,
+            labels: Vec::new(),
+            country: None,
+            format: None,
+            disc_total: None,
+            url: None,
+            cover_image_url: None,
+            images: Vec::new(),
+            original_date: None,
+            release_types: Vec::new(),
+            compilation: false,
+            master_id: None,
+        };
+        let titled = release(vec![
+            track(Some(1), Some("The Mix")),
+            track(Some(1), Some("The Mix")),
+            track(Some(2), Some("The Tracks")),
+        ]);
+        let some = |title: &str| Some(title.to_string());
+        assert_eq!(
+            titled.disc_subtitles(),
+            vec![some("The Mix"), some("The Mix"), some("The Tracks")]
+        );
+        // A heading that ran on into the next disc names neither.
+        let ran_on = release(vec![
+            track(Some(1), Some("The Mix")),
+            track(Some(2), Some("The Mix")),
+        ]);
+        assert_eq!(ran_on.disc_subtitles(), vec![None, None]);
+        // Two sections on one disc are no disc title.
+        let split = release(vec![
+            track(Some(1), Some("Part One")),
+            track(Some(1), Some("Bonus")),
+            track(Some(2), Some("Disc Two Title")),
+        ]);
+        assert_eq!(
+            split.disc_subtitles(),
+            vec![None, None, some("Disc Two Title")]
+        );
+        let numbered = release(vec![
+            track(Some(1), Some("CD 1")),
+            track(Some(2), Some("CD2")),
+        ]);
+        assert_eq!(numbered.disc_subtitles(), vec![None, None]);
+        let one_disc = release(vec![track(Some(1), Some("Side A")), track(None, None)]);
+        assert_eq!(one_disc.disc_subtitles(), vec![None, None]);
+        for name in ["CD 1", "cd2", "Disc 3", "Disk-1", "DVD 1", "2", "Part 1:"] {
+            assert!(is_disc_number_name(name), "{name}");
+        }
+        for name in ["The Mix", "CD 1: The Mix", "Bonus Disc", "Disc One"] {
+            assert!(!is_disc_number_name(name), "{name}");
+        }
+        for (heading, title) in [
+            ("CD1 \u{2014} Temple Of House", "Temple Of House"),
+            ("CD 2: Live", "Live"),
+            ("Disc 3 - The Remixes", "The Remixes"),
+            ("The Mix", "The Mix"),
+            ("Hi-NRG Classics", "Hi-NRG Classics"),
+            ("CD 1:", "CD 1:"),
+        ] {
+            assert_eq!(without_disc_number(heading), title, "{heading}");
+        }
+        let prefixed = release(vec![
+            track(Some(1), Some("CD1 \u{2014} Temple Of House")),
+            track(Some(2), Some("CD2 \u{2014} The Vinyl Sessions")),
+        ]);
+        assert_eq!(
+            prefixed.disc_subtitles(),
+            vec![some("Temple Of House"), some("The Vinyl Sessions")]
+        );
     }
 }

@@ -1699,6 +1699,10 @@ function mockInvoke(cmd, args) {
         { keys: ["custom:REMIXER"], label: "Remixer", code: "importField.remixer" },
         { keys: ["url"], label: "Release webpage", code: "importField.url" },
         { keys: ["custom:RELEASECOUNTRY"], label: "Release country", code: "importField.releasecountry" },
+        { keys: ["custom:ORIGINALDATE"], label: "Original release date", code: "importField.originaldate" },
+        { keys: ["custom:RELEASETYPE"], label: "Release type", code: "importField.releasetype" },
+        { keys: ["custom:COMPILATION"], label: "Compilation", code: "importField.compilation" },
+        { keys: ["custom:DISCSUBTITLE"], label: "Disc subtitle", code: "importField.discsubtitle" },
         {
           keys: [
             "custom:DISCOGS_RELEASE_ID",
@@ -1917,6 +1921,10 @@ function mockInvoke(cmd, args) {
           images: [
             { url: `https://coverartarchive.org/release/${args.releaseId}/front`, width: 0, height: 0 },
           ],
+          // The release group's data (#1003).
+          original_date: "1996-03-11",
+          release_types: ["album", "compilation"],
+          compilation: true,
         });
       }
       return Promise.resolve({
@@ -1933,10 +1941,15 @@ function mockInvoke(cmd, args) {
         // tracklist sub-sections (#328); the section labels come off Discogs
         // `heading` rows the provider now preserves.
         tracks: [
-          { position: "1-1", disc: 1, section: "CD1 — Temple Of House", artist: "The X Factor", title: "Desert Rain", duration_secs: 278 },
-          { position: "1-2", disc: 1, section: "CD1 — Temple Of House", artist: "Wish Mountain", title: "Radio", duration_secs: 142 },
-          { position: "2-1", disc: 2, section: "CD2 — The Vinyl Sessions", artist: "West Coast Connection", title: "Voodoo Rhythm", duration_secs: 321 },
+          { position: "1-1", disc: 1, section: "CD1 — Temple Of House", disc_subtitle: "Temple Of House", artist: "The X Factor", title: "Desert Rain", duration_secs: 278 },
+          { position: "1-2", disc: 1, section: "CD1 — Temple Of House", disc_subtitle: "Temple Of House", artist: "Wish Mountain", title: "Radio", duration_secs: 142 },
+          { position: "2-1", disc: 2, section: "CD2 — The Vinyl Sessions", disc_subtitle: "The Vinyl Sessions", artist: "West Coast Connection", title: "Voodoo Rhythm", duration_secs: 321 },
         ],
+        // The format descriptions and the master release (#1003); the original
+        // year comes from provider_master_year at import time.
+        release_types: ["album", "compilation"],
+        compilation: true,
+        master_id: "35791",
         disc_total: 2,
         // Two catalogue numbers from the same label (#90) — exercises the picker.
         labels: [
@@ -1951,6 +1964,9 @@ function mockInvoke(cmd, args) {
           { url: "https://img.discogs.com/mock/cd.jpg", width: 500, height: 500 },
         ],
       });
+    case "provider_master_year":
+      // The master release's year (#1003).
+      return Promise.resolve(args.masterId === "35791" ? 1995 : null);
     case "provider_fetch_image":
       // A tiny solid-color PNG so the release-view cover has something to show.
       return Promise.resolve({
@@ -1997,6 +2013,17 @@ function mockInvoke(cmd, args) {
         }
         if (args.selection.media_type) {
           tag_changes.push({ field: "media", old: t ? t.tags.media || null : null, new: args.selection.media_type });
+        }
+        // The release fields (#1003), as the backend writes them.
+        const releaseFields = [
+          ["custom:ORIGINALDATE", args.selection.original_date],
+          ["custom:RELEASETYPE", (args.selection.release_types || []).join("; ")],
+          ["custom:COMPILATION", args.selection.compilation ? "1" : null],
+          ["custom:DISCSUBTITLE", rt?.disc_subtitle],
+        ];
+        for (const [field, value] of releaseFields) {
+          const old = t ? t.tags[field] || null : null;
+          if (value && value !== old) tag_changes.push({ field, old, new: value });
         }
         if (rt) {
           tag_changes.push({ field: "title", old: t ? t.tags.title || null : null, new: rt.title });
