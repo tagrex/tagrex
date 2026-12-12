@@ -855,7 +855,9 @@ button.io > .ico,
   font-size: var(--text-xs);
   line-height: 1.4;
   text-align: left;
-  white-space: normal;
+  /* pre-line keeps a title's own line breaks: the "+N" fit chip lists the
+     chips it folds one per line (#1013). Titles without one read as before. */
+  white-space: pre-line;
   overflow-wrap: break-word;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
   pointer-events: none;

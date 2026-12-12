@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The "+N" fit chip on a release card lists the chips it folds one per line,
+  each with its mark (✓, ✕, or ! for pairs to check) and its own explanation,
+  so a folded chip still says whether it agrees. A chip line squeezed to no
+  width by a long badge now folds too
+  ([#1013](https://github.com/tagrex/tagrex/issues/1013)).
 - The **Card chips** row in Settings › Online import has a switch that turns
   all fit chips off: the release cards then show no chips at all, and the
   pairing behind them does not run. The per-chip choice stays as it is for

@@ -1320,7 +1320,7 @@ function paintFit(c, ctx = fitContext()) {
   line.innerHTML = rest
     .map((chip) => {
       const icon = chip.kind === "waits" ? ico("alert") : FIT_ICONS[chip.state] ? ico(FIT_ICONS[chip.state]) : "";
-      return `<span class="fit-chip ${chip.state}" title="${escapeHtml(fitTitle(chip, ctx, shown))}">${icon}${escapeHtml(fitText(chip))}</span>`;
+      return `<span class="fit-chip ${chip.state}" data-kind="${chip.kind}" title="${escapeHtml(fitTitle(chip, ctx, shown))}">${icon}${escapeHtml(fitText(chip))}</span>`;
     })
     .join("");
   line.hidden = rest.length === 0;
@@ -1351,7 +1351,8 @@ function foldFitLine(line) {
   const chips = [...line.querySelectorAll(".fit-chip")];
   for (const chip of chips) chip.hidden = false;
   // Not laid out (the panel is closed): the resize observer folds it later.
-  if (line.hidden || line.clientWidth === 0 || line.scrollWidth <= line.clientWidth) return;
+  // A line squeezed to no width by a long badge is laid out, and folds.
+  if (line.hidden || line.getClientRects().length === 0 || line.scrollWidth <= line.clientWidth) return;
   const more = document.createElement("span");
   more.className = "fit-chip fit-more";
   line.appendChild(more);
@@ -1364,8 +1365,19 @@ function foldFitLine(line) {
   }
   more.title = chips
     .filter((chip) => chip.hidden)
-    .map((chip) => chip.textContent)
-    .join(", ");
+    .map(foldedChipLine)
+    .join("\n");
+}
+
+// One folded chip as a line of the "+N" tooltip. The colour is gone once a
+// chip folds, so the line carries the chip's mark and its own explanation:
+// "Year" alone would not say whether the year agrees.
+const FOLD_MARKS = { hit: "\u2713 ", miss: "\u2715 " };
+function foldedChipLine(chip) {
+  const state = ["hit", "miss"].find((s) => chip.classList.contains(s));
+  const mark = chip.dataset.kind === "waits" ? "! " : FOLD_MARKS[state] || "";
+  const why = chip.title ? `: ${chip.title}` : "";
+  return `${mark}${chip.textContent}${why}`;
 }
 
 // The cards change width with the panel: fold their chips again. Only a new
