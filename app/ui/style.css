@@ -4886,6 +4886,11 @@ button.release-import {
   color: var(--del);
   border-color: color-mix(in srgb, var(--del) 45%, transparent);
 }
+/* Settings: the per-chip boxes while the switch over them is off. */
+.import-fields.disabled .import-field {
+  opacity: 0.45;
+  cursor: default;
+}
 .fit-chip.fit-more {
   flex: none;
   cursor: default;

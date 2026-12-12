@@ -49,6 +49,8 @@ import {
   checkboxColEnabled,
   zebraRowsEnabled,
   FIT_CHIP_KINDS,
+  fitChipsEnabled,
+  setFitChipsEnabled,
   fitChipsHidden,
   setFitChipsHidden,
   tableFontPx,
@@ -396,6 +398,16 @@ function relabelFitChips() {
     .forEach((name) => (name.textContent = t(`settings.fitChip.${name.dataset.kind}`)));
 }
 
+// The per-chip boxes only mean something while the switch over them is on:
+// off, they stay as they are but cannot be changed.
+function syncFitChipBoxes() {
+  const on = el("set-fit-chips-on").checked;
+  el("set-fit-chips").classList.toggle("disabled", !on);
+  el("set-fit-chips")
+    .querySelectorAll("input[type=checkbox]")
+    .forEach((box) => (box.disabled = !on));
+}
+
 // The kinds the form switches off.
 function fitChipsHiddenFromForm() {
   return [...el("set-fit-chips").querySelectorAll("input[type=checkbox]")]
@@ -524,7 +536,9 @@ async function openSettings() {
   setLanguageChoice(langMode());
   el("set-checkbox-col").checked = checkboxColEnabled();
   el("set-zebra-rows").checked = zebraRowsEnabled();
+  el("set-fit-chips-on").checked = fitChipsEnabled();
   renderFitChips(fitChipsHidden());
+  syncFitChipBoxes();
   el("set-resume-session").checked = resumeEnabled();
   await renderAudioOutputs();
   setModeTabsChoice(modeTabsStyle());
@@ -700,6 +714,7 @@ async function saveSettings() {
     // here too.)
     applyCheckboxCol(el("set-checkbox-col").checked);
     applyZebraRows(el("set-zebra-rows").checked);
+    setFitChipsEnabled(el("set-fit-chips-on").checked);
     setFitChipsHidden(fitChipsHiddenFromForm());
     setResumeEnabled(el("set-resume-session").checked);
     const output = el("set-audio-output");
@@ -733,6 +748,7 @@ async function cancelSettings() {
 }
 
 // ---- wire up ----
+el("set-fit-chips-on").addEventListener("change", syncFitChipBoxes);
 el("set-import-all").addEventListener("click", () => setAllImportFields(true));
 el("set-import-none").addEventListener("click", () => setAllImportFields(false));
 el("settings-open").addEventListener("click", openSettings);
@@ -868,10 +884,13 @@ initGroupResets([
       importTagsChoice === "always" &&
       importCoverChoice === "if-missing" &&
       importTrackChoice === "records" &&
+      el("set-fit-chips-on").checked &&
       fitChipsHiddenFromForm().length === 0,
     reset: () => {
       setAllImportFields(true);
+      el("set-fit-chips-on").checked = true;
       renderFitChips([]);
+      syncFitChipBoxes();
       setImportTagsChoice("always");
       setImportCoverChoice("if-missing");
       setImportTrackChoice("records");

@@ -998,7 +998,7 @@ export const es = {
   "settings.bpmRange.asMeasured": "Tal como se mide",
   "settings.bpmRangeHint": "Detectar BPM escribe el tempo medido reducido a la mitad o duplicado hasta caer en este rango. Algunas bibliotecas escriben una pista de 174 BPM como 87: con 70-140 el valor detectado coincide con ellas.",
   "settings.fitChips": "Chips de la tarjeta",
-  "settings.fitChipsHint": "Lo que la tarjeta de un lanzamiento dice sobre cómo encaja con los archivos seleccionados. Un chip desactivado aquí solo se oculta: la importación sigue preguntando por cada par que no puede resolver.",
+  "settings.fitChipsHint": "Lo que la tarjeta de un lanzamiento dice sobre cómo encaja con los archivos seleccionados. Desactivado, las tarjetas no muestran ningún chip. Un chip desactivado solo se oculta: la importación sigue preguntando por cada par que no puede resolver.",
   "settings.fitChip.files": "Archivos",
   "settings.fitChip.catno": "Número de catálogo",
   "settings.fitChip.year": "Año",

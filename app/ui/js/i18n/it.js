@@ -1000,7 +1000,7 @@ export const it = {
   "settings.bpmRange.asMeasured": "Come misurato",
   "settings.bpmRangeHint": "Rileva BPM scrive il tempo misurato dimezzato o raddoppiato fino a rientrare in questo intervallo. Alcune librerie scrivono una traccia a 174 BPM come 87: con 70-140 il valore rilevato coincide con loro.",
   "settings.fitChips": "Chip della scheda",
-  "settings.fitChipsHint": "Cosa dice la scheda di una release su quanto corrisponde ai file selezionati. Un chip disattivato qui è solo nascosto: l'importazione chiede comunque di ogni coppia che non riesce a decidere.",
+  "settings.fitChipsHint": "Cosa dice la scheda di una release su quanto corrisponde ai file selezionati. Disattivato, le schede non mostrano alcun chip. Un chip disattivato è solo nascosto: l'importazione chiede comunque di ogni coppia che non riesce a decidere.",
   "settings.fitChip.files": "File",
   "settings.fitChip.catno": "Numero di catalogo",
   "settings.fitChip.year": "Anno",

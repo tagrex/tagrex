@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The **Card chips** row in Settings › Online import has a switch that turns
+  all fit chips off: the release cards then show no chips at all, and the
+  pairing behind them does not run. The per-chip choice stays as it is for
+  when the switch is on again
+  ([#1012](https://github.com/tagrex/tagrex/issues/1012)).
 - **Settings › Online import › Card chips** chooses which fit chips a release
   card shows: files, catalog number, year, titles, lengths, ISRC and pairs to
   check, all on by default. A hidden chip is only hidden: the import still asks

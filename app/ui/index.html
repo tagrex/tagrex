@@ -1600,10 +1600,11 @@
 
             <!-- Which fit chips a release card shows (#990). -->
             <div class="settings-row">
-              <label data-i18n="settings.fitChips">Card chips</label>
+              <label for="set-fit-chips-on" data-i18n="settings.fitChips">Card chips</label>
+              <input id="set-fit-chips-on" type="checkbox" checked />
             </div>
             <div id="set-fit-chips" class="import-fields"></div>
-            <p class="settings-hint" data-i18n="settings.fitChipsHint">What a release card says about how it fits the selected files. A chip switched off here is only hidden: the import still asks about every pair it cannot settle.</p>
+            <p class="settings-hint" data-i18n="settings.fitChipsHint">What a release card says about how it fits the selected files. Switched off, the cards show no chips at all. A chip that is off is only hidden: the import still asks about every pair it cannot settle.</p>
 
             <!-- Whether the tags replace what a file has or only fill its gaps (#1002). -->
             <div class="settings-row">

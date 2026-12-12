@@ -1000,7 +1000,7 @@ export const fr = {
   "settings.bpmRange.asMeasured": "Tel que mesuré",
   "settings.bpmRangeHint": "Détecter le BPM écrit le tempo mesuré divisé ou multiplié par deux pour tomber dans cette plage. Certaines bibliothèques écrivent une piste à 174 BPM comme 87 : avec 70-140, la valeur détectée leur correspond.",
   "settings.fitChips": "Puces de la carte",
-  "settings.fitChipsHint": "Ce que la carte d'une parution dit de son accord avec les fichiers sélectionnés. Une puce désactivée ici est seulement masquée : l'import demande toujours pour chaque paire qu'il ne peut pas trancher.",
+  "settings.fitChipsHint": "Ce que la carte d'une parution dit de son accord avec les fichiers sélectionnés. Désactivé, les cartes n'affichent aucune puce. Une puce désactivée est seulement masquée : l'import demande toujours pour chaque paire qu'il ne peut pas trancher.",
   "settings.fitChip.files": "Fichiers",
   "settings.fitChip.catno": "Numéro de catalogue",
   "settings.fitChip.year": "Année",

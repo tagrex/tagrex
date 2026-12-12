@@ -89,6 +89,24 @@ function applyZebraRows(on) {
 // OFF, so a chip added later shows by default. A display choice: the import
 // and its wait gate are the same whatever is hidden here.
 const FIT_CHIPS_HIDDEN_STORAGE_KEY = "tagrex.fitChipsHidden";
+// The switch over all of them: off, a card shows no chips and the pairing that
+// feeds them does not run. The per-chip choice is kept for when it is on again.
+const FIT_CHIPS_STORAGE_KEY = "tagrex.fitChips";
+function fitChipsEnabled() {
+  try {
+    return localStorage.getItem(FIT_CHIPS_STORAGE_KEY) !== "0";
+  } catch (e) {
+    return true;
+  }
+}
+// Announced by setFitChipsHidden, which Save calls right after this.
+function setFitChipsEnabled(on) {
+  try {
+    localStorage.setItem(FIT_CHIPS_STORAGE_KEY, on ? "1" : "0");
+  } catch (e) {
+    /* localStorage unavailable — preference just won't persist */
+  }
+}
 const FIT_CHIP_KINDS = ["files", "catno", "year", "titles", "lengths", "isrc", "waits"];
 function fitChipsHidden() {
   try {
@@ -529,6 +547,8 @@ export {
   zebraRowsEnabled,
   applyZebraRows,
   FIT_CHIP_KINDS,
+  fitChipsEnabled,
+  setFitChipsEnabled,
   fitChipsHidden,
   setFitChipsHidden,
   MODE_TABS_STYLE_DEFAULT,

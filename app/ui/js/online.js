@@ -15,7 +15,7 @@ import { refreshFieldEditor } from "./editor.js";
 import { updateSettingsDot } from "./settings.js";
 import { askDiscogsToken } from "./tokenprompt.js";
 import { MEDIA_GLYPH_SETS } from "./mediaglyphs.js";
-import { fitChipsHidden, mediaGlyphSet } from "./prefs.js";
+import { fitChipsEnabled, fitChipsHidden, mediaGlyphSet } from "./prefs.js";
 import { mediaKind } from "./vinyl.js";
 import { catnoQuery, compactCatno, hitsCarryCatno, parseFolderName, splitCatnoQuery } from "./foldername.js";
 import { fitChips, pairingCounts, sharedYear } from "./releasefit.js";
@@ -1279,6 +1279,13 @@ function fitTitle(chip, ctx, releaseCatnos) {
 function paintFit(c, ctx = fitContext()) {
   const line = cardEl(c.id)?.querySelector(".release-fit");
   if (!line) return;
+  // Chips switched off in Settings: the card shows only what the release says.
+  if (!fitChipsEnabled()) {
+    line.innerHTML = "";
+    line.hidden = true;
+    paintCountFit(c.id, null);
+    return;
+  }
   const release = releaseCache.get(c.id);
   const releaseCatnos = [c.catalog_number, ...(release?.labels || []).map((label) => label.catalog_number)].filter(
     Boolean,
@@ -1373,7 +1380,10 @@ const fitFoldObserver = new ResizeObserver(() => {
 fitFoldObserver.observe(releaseList());
 
 // Settings switched chips on or off.
-document.addEventListener("tagrex:fit-chips", () => paintAllFits());
+document.addEventListener("tagrex:fit-chips", () => {
+  paintAllFits();
+  scheduleFitPairing();
+});
 
 function paintAllFits() {
   if (releaseCandidates.length === 0) return;
@@ -1385,6 +1395,7 @@ function paintAllFits() {
 // background loads becomes one run.
 function scheduleFitPairing() {
   clearTimeout(fitTimer);
+  if (!fitChipsEnabled()) return; // nothing would show what it finds
   fitTimer = setTimeout(runFitPairing, 250);
 }
 

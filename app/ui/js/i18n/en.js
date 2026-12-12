@@ -1002,7 +1002,7 @@ export const en = {
   "settings.bpmRange.asMeasured": "As measured",
   "settings.bpmRangeHint": "Detect BPM writes a measured tempo halved or doubled into this range. Some libraries write a 174 BPM track as 87: with 70-140 the detected value matches them.",
   "settings.fitChips": "Card chips",
-  "settings.fitChipsHint": "What a release card says about how it fits the selected files. A chip switched off here is only hidden: the import still asks about every pair it cannot settle.",
+  "settings.fitChipsHint": "What a release card says about how it fits the selected files. Switched off, the cards show no chips at all. A chip that is off is only hidden: the import still asks about every pair it cannot settle.",
   "settings.fitChip.files": "Files",
   "settings.fitChip.catno": "Catalog number",
   "settings.fitChip.year": "Year",

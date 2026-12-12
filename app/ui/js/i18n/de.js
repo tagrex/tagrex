@@ -996,7 +996,7 @@ export const de = {
   "settings.bpmRange.asMeasured": "Wie gemessen",
   "settings.bpmRangeHint": "BPM ermitteln schreibt ein gemessenes Tempo halbiert oder verdoppelt in diesen Bereich. Manche Bibliotheken schreiben einen Track mit 174 BPM als 87: mit 70-140 stimmt der ermittelte Wert mit ihnen überein.",
   "settings.fitChips": "Chips auf der Karte",
-  "settings.fitChipsHint": "Was eine Release-Karte darüber sagt, wie gut sie zu den ausgewählten Dateien passt. Ein hier ausgeschalteter Chip ist nur ausgeblendet: Der Import fragt trotzdem nach jedem Paar, das er nicht klären kann.",
+  "settings.fitChipsHint": "Was eine Release-Karte darüber sagt, wie gut sie zu den ausgewählten Dateien passt. Ausgeschaltet zeigen die Karten gar keine Chips. Ein ausgeschalteter Chip ist nur ausgeblendet: Der Import fragt trotzdem nach jedem Paar, das er nicht klären kann.",
   "settings.fitChip.files": "Dateien",
   "settings.fitChip.catno": "Katalognummer",
   "settings.fitChip.year": "Jahr",
