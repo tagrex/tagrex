@@ -42,12 +42,14 @@ function place(tip, target) {
   tip.hidden = false;
   const { offsetWidth: w, offsetHeight: h } = tip;
   // Inside a `data-tip-beside` block (a release card's header, #1014) the tip
-  // sits to the LEFT of the whole block, level with the anchor, so it covers
-  // neither the card it explains nor the card below. With no room there it
-  // falls back to the usual place.
+  // sits to the LEFT of the whole block, its top edge on the block's top edge
+  // (#1015), so it covers neither the card it explains nor the card below and
+  // reads as attached to that card: centred on the anchor, it rose above the
+  // card by a different amount for every tip. A taller tip runs down over the
+  // table. With no room on the left it falls back to the usual place.
   const beside = target.closest("[data-tip-beside]")?.getBoundingClientRect();
   if (beside && beside.left - gap - w >= 6) {
-    const top = rect.top + rect.height / 2 - h / 2;
+    const top = beside.top;
     tip.style.left = `${beside.left - gap - w}px`;
     tip.style.top = `${Math.min(Math.max(6, top), Math.max(6, window.innerHeight - h - 6))}px`;
     return;

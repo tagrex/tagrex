@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- A release card header tooltip starts level with the top of the card instead
+  of centring on the chip, so it no longer rises above the card by a different
+  amount each time ([#1015](https://github.com/tagrex/tagrex/issues/1015)).
 - A tooltip in a release card's header (a fit chip, "+N", the track count)
   opens to the left of the card, level with what it explains, so it covers
   neither that card nor the next one. A window with no room there shows it
