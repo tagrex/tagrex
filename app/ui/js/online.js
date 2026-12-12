@@ -675,7 +675,7 @@ function cardMarkup(c) {
   const metaLine = meta ? `<span class="release-meta">${escapeHtml(meta)}</span>` : "";
   return `
     <article class="release-card" data-id="${escapeHtml(c.id)}" aria-expanded="false">
-      <div class="release-header-row">
+      <div class="release-header-row" data-tip-beside>
         <button class="release-head" type="button">
           <span class="release-cover">${mediaBadgeMarkup(c)}</span>
           <span class="release-info">

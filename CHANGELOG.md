@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- A tooltip in a release card's header (a fit chip, "+N", the track count)
+  opens to the left of the card, level with what it explains, so it covers
+  neither that card nor the next one. A window with no room there shows it
+  below, as before ([#1014](https://github.com/tagrex/tagrex/issues/1014)).
 - The "+N" fit chip on a release card lists the chips it folds one per line,
   each with its mark (✓, ✕, or ! for pairs to check) and its own explanation,
   so a folded chip still says whether it agrees. A chip line squeezed to no
