@@ -7,15 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-13
+
+An online import now pairs files with release tracks by evidence and stops to
+ask about any pair it cannot settle instead of guessing. Release cards say how well they fit the selected files, a catalog
+number in the folder name or a release id or link finds the release directly,
+and an import brings in credits, the original date and the release type.
+DEDUPLICATOR can now mark spare copies and move them to the Trash, and repeat
+scans of a large library are many times faster. The table filter finds empty fields,
+number ranges and whole values, and suggests what the files hold.
+
 ### Added
 
-- A release card header tooltip starts level with the top of the card instead
-  of centring on the chip, so it no longer rises above the card by a different
-  amount each time ([#1015](https://github.com/tagrex/tagrex/issues/1015)).
-- A tooltip in a release card's header (a fit chip, "+N", the track count)
-  opens to the left of the card, level with what it explains, so it covers
-  neither that card nor the next one. A window with no room there shows it
-  below, as before ([#1014](https://github.com/tagrex/tagrex/issues/1014)).
 - The "+N" fit chip on a release card lists the chips it folds one per line,
   each with its mark (✓, ✕, or ! for pairs to check) and its own explanation,
   so a folded chip still says whether it agrees. A chip line squeezed to no
@@ -205,6 +208,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- A release card header tooltip starts level with the top of the card instead
+  of centring on the chip, so it no longer rises above the card by a different
+  amount each time ([#1015](https://github.com/tagrex/tagrex/issues/1015)).
+- A tooltip in a release card's header (a fit chip, "+N", the track count)
+  opens to the left of the card, level with what it explains, so it covers
+  neither that card nor the next one. A window with no room there shows it
+  below, as before ([#1014](https://github.com/tagrex/tagrex/issues/1014)).
 - The user guide, the README and the website describe what this release
   adds: the release card chips, the pairs that wait for a decision, the
   catalog number and release id searches, the import credits, the new table

@@ -183,8 +183,8 @@ with a count; choosing one narrows the table to the files it flags.
   the release itself), release cards with cover browser and tracklist and chips
   that say how well each release fits the selected files, and auto-numbering on
   import. Files are paired with tracks by evidence (ISRC, disc, length, title)
-  and a pair the evidence does not settle waits for your decision, so an import
-  never tags a file from the wrong track. An import also writes the composer,
+  and a pair the evidence does not settle waits for your decision instead of
+  being guessed. An import also writes the composer,
   lyricist and remixer credits, the original date, the release type and the
   disc subtitle, and can be told to fill only the fields that are empty. A **FROM NAME** sub-tab runs a mask the other way
   round — the file's own name read back into tags, with `%skip%` for the junk
