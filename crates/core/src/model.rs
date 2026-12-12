@@ -1147,6 +1147,7 @@ fn custom_item_options() -> ParseOptions {
 /// them (#762), see [`refuse_unsupported_ogg`].
 fn probe_file(path: &Path) -> Result<lofty::file::TaggedFile, TagIoError> {
     refuse_unsupported_ogg(path)?;
+    refuse_rf64(path)?;
     let first = match probe_source(path)?
         .guess_file_type()?
         .options(parse_options())
@@ -1241,6 +1242,20 @@ fn refuse_unsupported_ogg(path: &Path) -> Result<(), TagIoError> {
         "Ogg (unknown codec)"
     };
     Err(TagIoError::UnsupportedFormat(codec.to_string()))
+}
+
+/// Refuse an RF64 WAV, the 64-bit WAV a file over 4 GB must be (#1009), by
+/// name. The backend has no reader for it and fell through to its MPEG frame
+/// search, so the file was listed as a damaged MP3 ("failed to parse Mpeg
+/// file") rather than as a format TagRex does not read.
+fn refuse_rf64(path: &Path) -> Result<(), TagIoError> {
+    use std::io::Read;
+    let mut head = [0u8; 12];
+    let mut file = std::fs::File::open(path)?;
+    if file.read_exact(&mut head).is_ok() && &head[..4] == b"RF64" && &head[8..12] == b"WAVE" {
+        return Err(TagIoError::UnsupportedFormat("RF64 WAV".to_string()));
+    }
+    Ok(())
 }
 
 /// The file at `path`, in memory, with the frames of its leading ID3v2 tag that
@@ -1714,8 +1729,9 @@ fn buffered(path: &Path) -> Result<TagSource, TagIoError> {
     let misread = tail_is_ape_tag_misread_as_id3v1(&mut file)?;
     let len = file.metadata()?.len();
     let no_fact = read && !leading && wav_fact_chunk_to_add(&mut file, len)?.is_some();
+    let comment_blocks = read && &head[..4] == b"fLaC" && flac_comment_blocks(&mut file, len)? > 1;
     file.seek(SeekFrom::Start(0))?;
-    if leading || chunk.is_some() || misread || no_fact {
+    if leading || chunk.is_some() || misread || no_fact || comment_blocks {
         let mut raw = Vec::new();
         file.read_to_end(&mut raw)?;
         let fixed = match chunk {
@@ -1729,6 +1745,11 @@ fn buffered(path: &Path) -> Result<TagSource, TagIoError> {
         } else {
             fixed
         };
+        let fixed = if comment_blocks {
+            with_flac_comment_blocks_merged(fixed)
+        } else {
+            fixed
+        };
         return Ok(TagSource::memory(if misread {
             with_ape_tag_padded(fixed)
         } else {
@@ -1736,6 +1757,134 @@ fn buffered(path: &Path) -> Result<TagSource, TagIoError> {
         }));
     }
     TagSource::file(file)
+}
+
+/// The FLAC metadata block type of a `VORBIS_COMMENT` block.
+const FLAC_VORBIS_COMMENT: u8 = 4;
+
+/// How many `VORBIS_COMMENT` blocks the FLAC at `source` holds (#1008), its
+/// `fLaC` marker at the start. Walked by seeking, so only the block headers
+/// are read.
+fn flac_comment_blocks<R: std::io::Read + std::io::Seek>(
+    source: &mut R,
+    len: u64,
+) -> Result<usize, TagIoError> {
+    use std::io::SeekFrom;
+    let mut pos = 4u64;
+    let mut count = 0;
+    let mut header = [0u8; 4];
+    while pos + 4 <= len {
+        source.seek(SeekFrom::Start(pos))?;
+        source.read_exact(&mut header)?;
+        if header[0] & 0x7F == FLAC_VORBIS_COMMENT {
+            count += 1;
+        }
+        pos += 4 + u64::from(u32::from_be_bytes([0, header[1], header[2], header[3]]));
+        if header[0] & 0x80 != 0 {
+            break;
+        }
+    }
+    Ok(count)
+}
+
+/// `raw`, a FLAC with more than one `VORBIS_COMMENT` block, with those blocks
+/// as one (#1008): the vendor of the first, then the comments of every block
+/// in file order, a comment two blocks repeat word for word given once. The
+/// one block takes the first one's place.
+///
+/// The format allows one such block, and the tag library reads only the last
+/// one, so the others were out of sight, and a save dropped them: an artist in
+/// the first block of two was gone after the first edit. Read this way, every
+/// comment is in view; a field two blocks both state reads as a field with two
+/// values in one block does, and a save that leaves it alone keeps both. The
+/// next save writes the one block the file should have had. `raw` comes back
+/// as it was when a block cannot be parsed, or the one block would be too long.
+fn with_flac_comment_blocks_merged(raw: Vec<u8>) -> Vec<u8> {
+    let mut blocks: Vec<(u8, &[u8])> = Vec::new();
+    let mut pos = 4usize;
+    loop {
+        let Some(header) = raw.get(pos..pos + 4) else {
+            return raw;
+        };
+        let size = u32::from_be_bytes([0, header[1], header[2], header[3]]) as usize;
+        let Some(body) = raw.get(pos + 4..pos + 4 + size) else {
+            return raw;
+        };
+        blocks.push((header[0], body));
+        pos += 4 + size;
+        if header[0] & 0x80 != 0 {
+            break;
+        }
+    }
+    let parse = |body: &[u8]| -> Option<(Vec<u8>, Vec<Vec<u8>>)> {
+        let field = |at: usize| -> Option<(Vec<u8>, usize)> {
+            let size = u32::from_le_bytes(body.get(at..at + 4)?.try_into().ok()?) as usize;
+            Some((body.get(at + 4..at + 4 + size)?.to_vec(), at + 4 + size))
+        };
+        let (vendor, mut at) = field(0)?;
+        let count = u32::from_le_bytes(body.get(at..at + 4)?.try_into().ok()?);
+        at += 4;
+        let mut comments = Vec::new();
+        for _ in 0..count {
+            let (comment, next) = field(at)?;
+            comments.push(comment);
+            at = next;
+        }
+        Some((vendor, comments))
+    };
+    let mut vendor = None;
+    let mut comments: Vec<Vec<u8>> = Vec::new();
+    for (header, body) in &blocks {
+        if header & 0x7F != FLAC_VORBIS_COMMENT {
+            continue;
+        }
+        let Some((own_vendor, own_comments)) = parse(body) else {
+            return raw;
+        };
+        vendor.get_or_insert(own_vendor);
+        for comment in own_comments {
+            let key = |c: &[u8]| {
+                let split = c.iter().position(|&b| b == b'=').unwrap_or(c.len());
+                (c[..split].to_ascii_uppercase(), c[split..].to_vec())
+            };
+            if !comments.iter().any(|seen| key(seen) == key(&comment)) {
+                comments.push(comment);
+            }
+        }
+    }
+    let vendor = vendor.unwrap_or_default();
+    let mut merged = Vec::new();
+    merged.extend_from_slice(&(vendor.len() as u32).to_le_bytes());
+    merged.extend_from_slice(&vendor);
+    merged.extend_from_slice(&(comments.len() as u32).to_le_bytes());
+    for comment in &comments {
+        merged.extend_from_slice(&(comment.len() as u32).to_le_bytes());
+        merged.extend_from_slice(comment);
+    }
+    if merged.len() >= 1 << 24 {
+        return raw;
+    }
+    let mut kept: Vec<(u8, &[u8])> = Vec::new();
+    let mut placed = false;
+    for (header, body) in &blocks {
+        if header & 0x7F != FLAC_VORBIS_COMMENT {
+            kept.push((header & 0x7F, body));
+        } else if !placed {
+            kept.push((FLAC_VORBIS_COMMENT, &merged));
+            placed = true;
+        }
+    }
+    let mut out = Vec::with_capacity(raw.len());
+    out.extend_from_slice(b"fLaC");
+    let last = kept.len() - 1;
+    for (index, (kind, body)) in kept.iter().enumerate() {
+        let flag = if index == last { 0x80 } else { 0 };
+        out.push(flag | kind);
+        out.extend_from_slice(&(body.len() as u32).to_be_bytes()[1..]);
+        out.extend_from_slice(body);
+    }
+    out.extend_from_slice(&raw[pos..]);
+    out
 }
 
 /// Where a WAV needs a `fact` chunk the tag library insists on, and that chunk
@@ -2986,6 +3135,7 @@ impl TagEngine {
             ogg_safe_write(&file.path, || {
                 put_back_on_error(&file.path, || {
                     ensure_audio_after_tags(&file.path)?;
+                    ensure_mp4_layout_the_writer_keeps(&file.path)?;
                     ensure_nothing_before_id3v2(&file.path)?;
                     ensure_ape_tag_header_where_the_write_expects_it(&file.path)?;
                     ensure_ape_tag_clear_of_wavpack_blocks(&file.path)?;
@@ -3142,6 +3292,7 @@ impl TagEngine {
     ) -> Result<(), TagIoError> {
         guarded(path, || {
             ensure_audio_after_tags(path)?;
+            ensure_mp4_layout_the_writer_keeps(path)?;
             ensure_nothing_before_id3v2(path)?;
             ensure_ape_tag_header_where_the_write_expects_it(path)?;
             ensure_ape_tag_clear_of_wavpack_blocks(path)?;
@@ -3212,6 +3363,7 @@ impl TagEngine {
         guarded(path, || {
             ogg_safe_write(path, || {
                 ensure_audio_after_tags(path)?;
+                ensure_mp4_layout_the_writer_keeps(path)?;
                 ensure_nothing_before_id3v2(path)?;
                 ensure_ape_tag_header_where_the_write_expects_it(path)?;
                 ensure_ape_tag_clear_of_wavpack_blocks(path)?;
@@ -3300,7 +3452,10 @@ impl TagEngine {
             return Ok(false);
         }
         guarded(path, || {
-            ogg_safe_write(path, || write_generic_with(&file, Some((field, items))))
+            ogg_safe_write(path, || {
+                ensure_mp4_layout_the_writer_keeps(path)?;
+                write_generic_with(&file, Some((field, items)))
+            })
         })?;
         Ok(true)
     }
@@ -3308,6 +3463,7 @@ impl TagEngine {
     pub fn set_id3v2_revision(path: &Path, revision: Id3v2Revision) -> Result<bool, TagIoError> {
         guarded(path, || {
             ensure_audio_after_tags(path)?;
+            ensure_mp4_layout_the_writer_keeps(path)?;
             ensure_nothing_before_id3v2(path)?;
             ensure_ape_tag_header_where_the_write_expects_it(path)?;
             ensure_ape_tag_clear_of_wavpack_blocks(path)?;
@@ -3382,6 +3538,7 @@ impl TagEngine {
                 return Ok(false);
             };
             ensure_audio_after_tags(path)?;
+            ensure_mp4_layout_the_writer_keeps(path)?;
             ensure_nothing_before_id3v2(path)?;
             ensure_ape_tag_header_where_the_write_expects_it(path)?;
             ensure_ape_tag_clear_of_wavpack_blocks(path)?;
@@ -3452,6 +3609,7 @@ impl TagEngine {
         guarded(path, || {
             ogg_safe_write(path, || {
                 ensure_audio_after_tags(path)?;
+                ensure_mp4_layout_the_writer_keeps(path)?;
                 ensure_nothing_before_id3v2(path)?;
                 ensure_ape_tag_header_where_the_write_expects_it(path)?;
                 ensure_ape_tag_clear_of_wavpack_blocks(path)?;
@@ -3509,6 +3667,7 @@ impl TagEngine {
         guarded(path, || {
             ogg_safe_write(path, || {
                 ensure_audio_after_tags(path)?;
+                ensure_mp4_layout_the_writer_keeps(path)?;
                 ensure_nothing_before_id3v2(path)?;
                 ensure_ape_tag_header_where_the_write_expects_it(path)?;
                 ensure_ape_tag_clear_of_wavpack_blocks(path)?;
@@ -3595,6 +3754,7 @@ impl TagEngine {
                         if let Some(bpm) = content.tags.get(&TagField::Bpm) {
                             ilst.insert(mp4_tempo_atom(bpm));
                         }
+                        keep_unread_ilst_atoms(path, &mut ilst)?;
                         ilst.save_to_path(path, options)?;
                     }
                     _ => tag.save_to_path(path, options)?,
@@ -3648,6 +3808,7 @@ impl TagEngine {
         guarded(path, || {
             ogg_safe_write(path, || {
                 ensure_audio_after_tags(path)?;
+                ensure_mp4_layout_the_writer_keeps(path)?;
                 ensure_nothing_before_id3v2(path)?;
                 ensure_ape_tag_header_where_the_write_expects_it(path)?;
                 ensure_ape_tag_clear_of_wavpack_blocks(path)?;
@@ -3696,6 +3857,11 @@ impl TagEngine {
                     TagType::VorbisComments | TagType::Ape => {
                         let file = Self::read(path)?;
                         save_with_custom_items(path, file.format.to_lofty(), tag, &file.tags)?;
+                    }
+                    TagType::Mp4Ilst => {
+                        let mut ilst = Ilst::from(tag);
+                        keep_unread_ilst_atoms(path, &mut ilst)?;
+                        ilst.save_to_path(path, write_options())?;
                     }
                     _ => tag.save_to_path(path, write_options())?,
                 }
@@ -5527,6 +5693,229 @@ fn ensure_audio_after_tags(path: &Path) -> Result<(), TagIoError> {
     Ok(())
 }
 
+/// One box of an MP4 file, as [`mp4_boxes`] finds it.
+#[derive(Debug, Clone, Copy)]
+struct Mp4Box {
+    /// Where the box starts, its header included.
+    start: u64,
+    kind: [u8; 4],
+    /// The size of its header: 8, or 16 with a 64-bit size.
+    header: u64,
+    /// Its whole size, its header included.
+    size: u64,
+}
+
+impl Mp4Box {
+    fn end(&self) -> u64 {
+        self.start + self.size
+    }
+
+    /// Where its children start. A `meta` box is a full box (four bytes of
+    /// version and flags before its children) in MP4, but not in the older
+    /// QuickTime layout, where a child's size comes right after the header.
+    fn body<R: std::io::Read + std::io::Seek>(&self, source: &mut R) -> std::io::Result<u64> {
+        use std::io::SeekFrom;
+        let body = self.start + self.header;
+        if &self.kind != b"meta" {
+            return Ok(body);
+        }
+        let mut probe = [0u8; 8];
+        source.seek(SeekFrom::Start(body))?;
+        if source.read_exact(&mut probe).is_ok() && probe[4..8].iter().all(u8::is_ascii_graphic) {
+            return Ok(body);
+        }
+        Ok(body + 4)
+    }
+}
+
+/// The boxes of the MP4 at `source` from `start` to `end`, one level deep,
+/// read by seeking. A box whose size does not fit ends the list.
+fn mp4_boxes<R: std::io::Read + std::io::Seek>(
+    source: &mut R,
+    start: u64,
+    end: u64,
+) -> std::io::Result<Vec<Mp4Box>> {
+    use std::io::SeekFrom;
+    let mut boxes = Vec::new();
+    let mut pos = start;
+    while pos + 8 <= end && boxes.len() < IFF_CHUNK_WALK_LIMIT {
+        let mut head = [0u8; 16];
+        source.seek(SeekFrom::Start(pos))?;
+        source.read_exact(&mut head[..8])?;
+        let kind = [head[4], head[5], head[6], head[7]];
+        let (header, size) = match u32::from_be_bytes([head[0], head[1], head[2], head[3]]) {
+            0 => (8, end - pos),
+            1 => {
+                if pos + 16 > end {
+                    break;
+                }
+                source.read_exact(&mut head[8..16])?;
+                let mut wide = [0u8; 8];
+                wide.copy_from_slice(&head[8..16]);
+                (16, u64::from_be_bytes(wide))
+            }
+            size => (8, u64::from(size)),
+        };
+        if size < header || pos + size > end {
+            break;
+        }
+        boxes.push(Mp4Box {
+            start: pos,
+            kind,
+            header,
+            size,
+        });
+        pos += size;
+    }
+    Ok(boxes)
+}
+
+/// The first child of `parent` of the given kind.
+fn mp4_child<R: std::io::Read + std::io::Seek>(
+    source: &mut R,
+    parent: &Mp4Box,
+    kind: &[u8; 4],
+) -> std::io::Result<Option<Mp4Box>> {
+    let body = parent.body(source)?;
+    Ok(mp4_boxes(source, body, parent.end())?
+        .into_iter()
+        .find(|child| &child.kind == kind))
+}
+
+/// The `moov.udta.meta` box of an MP4 file, the one the tag library writes
+/// its `ilst` into, and the top-level boxes; `None` when the file does not
+/// open with an `ftyp` box.
+fn mp4_tag_meta<R: std::io::Read + std::io::Seek>(
+    source: &mut R,
+    len: u64,
+) -> std::io::Result<Option<(Vec<Mp4Box>, Option<Mp4Box>)>> {
+    let top = mp4_boxes(source, 0, len)?;
+    if top.first().map(|first| &first.kind) != Some(b"ftyp") {
+        return Ok(None);
+    }
+    let Some(moov) = top.iter().find(|b| &b.kind == b"moov").copied() else {
+        return Ok(Some((top, None)));
+    };
+    let Some(udta) = mp4_child(source, &moov, b"udta")? else {
+        return Ok(Some((top, None)));
+    };
+    let meta = mp4_child(source, &udta, b"meta")?;
+    Ok(Some((top, meta)))
+}
+
+/// The atoms of the MP4 file's own `ilst` as they are on disk, each with its
+/// `data` children as raw values, for [`keep_unread_ilst_atoms`]. Freeform
+/// (`----`) atoms are left out: the tag library reads every one of them.
+fn raw_ilst_atoms(path: &Path) -> Result<Vec<Atom<'static>>, TagIoError> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    let len = file.metadata()?.len();
+    let Some((_, Some(meta))) = mp4_tag_meta(&mut file, len)? else {
+        return Ok(Vec::new());
+    };
+    let Some(ilst) = mp4_child(&mut file, &meta, b"ilst")? else {
+        return Ok(Vec::new());
+    };
+    let mut atoms = Vec::new();
+    for atom in mp4_boxes(&mut file, ilst.start + ilst.header, ilst.end())? {
+        if &atom.kind == b"----" {
+            continue;
+        }
+        let mut values = Vec::new();
+        for data in mp4_boxes(&mut file, atom.start + atom.header, atom.end())? {
+            // Type (4: a version byte and a 24-bit type code), locale (4),
+            // then the value.
+            if &data.kind != b"data" || data.size < data.header + 8 {
+                continue;
+            }
+            let mut head = [0u8; 8];
+            file.seek(SeekFrom::Start(data.start + data.header))?;
+            file.read_exact(&mut head)?;
+            let code = u32::from_be_bytes([0, head[1], head[2], head[3]]);
+            let mut value = vec![0u8; (data.size - data.header - 8) as usize];
+            file.read_exact(&mut value)?;
+            values.push(AtomData::Unknown {
+                code: DataType::from(code),
+                data: value,
+            });
+        }
+        if let Some(raw) = Atom::from_collection(AtomIdent::Fourcc(atom.kind), values) {
+            atoms.push(raw);
+        }
+    }
+    Ok(atoms)
+}
+
+/// Put back into `ilst`, the tag about to be written over the MP4 at `path`,
+/// every atom of the file's own `ilst` that the tag library could not read
+/// (#1007), exactly as the file has it.
+///
+/// The library reads a 64-bit integer under the 32-bit signed integer type
+/// code only for `plID`. A store catalog id (`cnID`) above 2^31 stored the same
+/// way fails to parse, is skipped, and a save left it out. The model never
+/// held such an atom, so it was never the model's to drop. An atom the model
+/// states (a broken `trkn` the user has since filled in) is the model's, and
+/// stays as the model has it.
+fn keep_unread_ilst_atoms(path: &Path, ilst: &mut Ilst) -> Result<(), TagIoError> {
+    let raw = raw_ilst_atoms(path)?;
+    if raw.is_empty() {
+        return Ok(());
+    }
+    let read = Mp4File::read_from(&mut buffered(path)?, tag_only_options())?
+        .ilst()
+        .cloned();
+    for atom in raw {
+        let was_read = read
+            .as_ref()
+            .is_some_and(|read| read.get(atom.ident()).is_some());
+        if !was_read && ilst.get(atom.ident()).is_none() {
+            ilst.insert(atom);
+        }
+    }
+    Ok(())
+}
+
+/// Refuse to write an MP4 whose layout the tag library's writer damages, before
+/// anything is touched:
+///
+/// - A fragmented MP4 (#1005), with `moof` boxes after `moov`. A write grows
+///   `moov` and moves every fragment, but the library leaves the absolute
+///   offset in each fragment's `tfhd` as it was, so the audio stops decoding.
+/// - An MP4 whose tag `meta` uses the QuickTime `mdta` handler (#1006), where
+///   a `keys` box names the `ilst` items by number. The library does not read
+///   those items and writes its own atoms over them, so every keyed value is
+///   lost and the `keys` box no longer matches.
+fn ensure_mp4_layout_the_writer_keeps(path: &Path) -> Result<(), TagIoError> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    let len = file.metadata()?.len();
+    let Some((top, meta)) = mp4_tag_meta(&mut file, len)? else {
+        return Ok(());
+    };
+    if top.iter().any(|b| &b.kind == b"moof") {
+        return Err(TagIoError::UnsupportedFormat(format!(
+            "{} is a fragmented MP4; writing tags to it would break its audio",
+            path.display()
+        )));
+    }
+    let Some(meta) = meta else {
+        return Ok(());
+    };
+    let Some(hdlr) = mp4_child(&mut file, &meta, b"hdlr")? else {
+        return Ok(());
+    };
+    // Version and flags (4), pre-defined (4), then the handler type.
+    let mut handler = [0u8; 4];
+    file.seek(SeekFrom::Start(hdlr.start + hdlr.header + 8))?;
+    if file.read_exact(&mut handler).is_ok() && &handler == b"mdta" {
+        return Err(TagIoError::UnsupportedFormat(format!(
+            "{} keeps its tags as QuickTime keys; writing tags to it would lose them",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
 /// Refuse to write an MP3 or an AAC whose ID3v2 tag sits after other data
 /// (#720). The tag library looks for the old tag within the junk window it is
 /// given and replaces everything from the start of the file to that tag's end
@@ -6588,6 +6977,7 @@ fn save_with_custom_items(
                     atom.ident() != &MP4_TEMPO || atom_integer_tempo(atom).is_none()
                 }),
             }
+            keep_unread_ilst_atoms(path, &mut merged)?;
             let original = Mp4File::read_from(&mut buffered(path)?, tag_only_options())?
                 .ilst()
                 .cloned();

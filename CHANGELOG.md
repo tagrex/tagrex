@@ -219,6 +219,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A save to a fragmented MP4 (as streaming tools write it) no longer breaks
+  its audio. The tag library moved the fragments but not the offsets that
+  point at them. Such a file is refused now with an error that says why, and
+  it stays as it was
+  ([#1005](https://github.com/tagrex/tagrex/issues/1005)).
+- A save to an MP4 that keeps its tags as QuickTime keys no longer destroys
+  them. Such a file is refused now with an error that says why, and it stays
+  as it was ([#1006](https://github.com/tagrex/tagrex/issues/1006)).
+- An MP4 atom that holds a 64-bit integer, such as a store catalog id above
+  2^31, is no longer dropped by a save. The tag library cannot read it, so it
+  goes back into the file exactly as it was
+  ([#1007](https://github.com/tagrex/tagrex/issues/1007)).
+- A FLAC file with more than one comment block shows the comments of every
+  block, not only the last. A save kept only the last block, so an artist in
+  the first block was lost. The next save now writes all comments as one block
+  ([#1008](https://github.com/tagrex/tagrex/issues/1008)).
+- An RF64 WAV shows as an unsupported format, not as a damaged MP3
+  ([#1009](https://github.com/tagrex/tagrex/issues/1009)).
 - A folder name such as `Artist - Title (WARP CD 55)` or
   `(CD NTH 8) - Artist - Title` now gives its catalog number to the search.
   A group with the word CD was always read as part of the title. Now a CD

@@ -45,6 +45,20 @@ folder again from its new place.
 Supported formats: MP3, FLAC, Ogg Vorbis, Opus, Speex, M4A/MP4, AAC, AIFF, WAV,
 Musepack, Monkey's Audio, WavPack. Anything else in the folder is ignored.
 
+Some files of these formats have a layout that TagRex does not read or write:
+
+- An RF64 WAV (the 64-bit WAV that a file over 4 GB must use) shows as an
+  unsupported format.
+- A fragmented MP4 (streaming tools write it) opens, but TagRex refuses to write
+  to it. A write would break its audio.
+- An MP4 that keeps its tags as QuickTime keys opens, but TagRex refuses to
+  write to it. A write would lose those tags.
+
+To tag such a file, convert it to a normal file of its format first.
+
+A FLAC file with more than one comment block shows the comments of all blocks.
+The next save writes them as one block.
+
 > **Work on copies the first time.** Not because TagRex is careless with files —
 > every change is previewed and journaled — but because the fastest way to trust
 > a tool is to watch it do something reversible to files you do not care about.
