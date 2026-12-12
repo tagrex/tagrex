@@ -32,6 +32,15 @@ of how many that is (`120 files of 47,221`) until **Read the rest** beside it
 lists the others. An open stopped before any file was read leaves no
 folder open, and a stopped **Re-read** leaves the table as it was.
 
+If you open another folder while one is still being read, TagRex offers **Stop
+and open**. The reading stops, the files read so far stay as a Stop leaves them,
+and then the other folder opens. If you choose the folder that is being read,
+the reading continues.
+
+If changes are staged in the preview, opening another folder asks first and
+names the number of files with staged changes. **Cancel** keeps the preview, the
+table and the path as they were. With nothing staged, a folder opens at once.
+
 TagRex remembers what it read, so the next time the library is opened, even
 after a restart, only the files that have changed since are read again, along
 with any new ones. Changing how tags are read in Settings (the read priority,

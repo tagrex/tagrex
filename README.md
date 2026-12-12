@@ -38,7 +38,7 @@
 
 ---
 
-> **Status: 1.15.x.** Stable for day-to-day use: table editing, rename masks
+> **Status: 1.16.x.** Stable for day-to-day use: table editing, rename masks
 > with a function language, tags read back out of file names and text lists,
 > text transforms, online lookups, BPM detection from the audio, cover art, tag
 > block conversion, duplicate detection, exports, a preview player, a
@@ -105,10 +105,12 @@ stopped part-way, and what was read is kept between launches, so the next open
 reads only the files that changed.
 
 **The table is the subject.** Files load into a spreadsheet-style table with
-configurable tag columns (one of them flags the files without cover art),
-grouping by any modeled field, filtering (substring or
-regex, field-scoped as `artist:aphex`, several such terms at once shown as
-removable chips) and saved filter/sort presets.
+configurable tag columns (one of them flags the files without cover art, and
+Track/Total shows `3/12` in one cell), grouping by any modeled field, filtering
+(substring or regex, field-scoped as `artist:aphex`, a whole value as
+`genre:=Trance`, empty fields as `genre:""`, number ranges as `year:1995-1999`,
+several such terms at once shown as removable chips, with the open files'
+values suggested as you type) and saved filter/sort presets.
 Selection is first-class: click, ⌘/Ctrl, Shift ranges, a drag over the rows,
 keyboard. Tag cells edit
 in place, offering the values the library already holds as you type, and a cell
@@ -120,8 +122,8 @@ table from the cell you start in, staged as a preview like any other edit. A but
 beside the folder path re-reads what is open without losing your sort, filter or
 pending edits, and right-clicking a row opens the file menu: play it, edit its
 tags, look it up online, rename it, show it in the file manager, detect BPM or
-clear tags for the selection, or drop it from the list or move it to the system
-Trash.
+clear tags for the selection, select every file that shares a cell's value, or
+drop it from the list or move it to the system Trash.
 
 <p align="center">
   <img src="docs/img/tagger-dark.png#gh-dark-mode-only" width="900" alt="TagRex Tagger view: a library grouped by folder in a spreadsheet-style table, with the online lookup panel on the right">
@@ -176,10 +178,15 @@ with a count; choosing one narrows the table to the files it flags.
 
 - **TAGGER** — edit tags by hand, or pull them from Discogs (personal token),
   MusicBrainz, Beatport, Bandcamp or Soundeo — the last two for underground and
-  self-released electronic music the databases don't carry. Paged search, release
-  cards with cover browser and tracklist,
-  content-based candidate matching plus exact ISRC matching, auto-align and
-  auto-numbering on import. A **FROM NAME** sub-tab runs a mask the other way
+  self-released electronic music the databases don't carry. Paged search (a
+  release id, a release page link or a `catno:` read from the folder name finds
+  the release itself), release cards with cover browser and tracklist and chips
+  that say how well each release fits the selected files, and auto-numbering on
+  import. Files are paired with tracks by evidence (ISRC, disc, length, title)
+  and a pair the evidence does not settle waits for your decision, so an import
+  never tags a file from the wrong track. An import also writes the composer,
+  lyricist and remixer credits, the original date, the release type and the
+  disc subtitle, and can be told to fill only the fields that are empty. A **FROM NAME** sub-tab runs a mask the other way
   round — the file's own name read back into tags, with `%skip%` for the junk
   that maps to nothing and a live read-out of what the pattern is pulling out.
   **FROM TEXT** does the same with a pasted or opened tracklist, one line per
@@ -216,11 +223,14 @@ rules aimed at what it produces: tag rules for imports, FROM NAME and EDITOR,
 file-name rules for RENAMER. So the underscore RENAMER wants never reaches the
 tags FROM NAME reads. EDITOR's set starts empty, so a value typed by hand comes
 out as typed until you tick a preset there.
-- **DEDUPLICATOR** — read-only scan for likely duplicates by a chosen criterion:
+- **DEDUPLICATOR** — scan for likely duplicates by a chosen criterion:
   matching tags, length, size, identical bytes, identical decoded audio
   whatever the tags and covers, or likely the same recording by an acoustic
   fingerprint taken on this machine (the FLAC and the MP3 of one track, a copy
-  at another bitrate).
+  at another bitrate). Each set shows how its copies differ and each copy can
+  be played. For exact copies the best one is kept and the others are marked;
+  the marked copies go to the system Trash only when you ask. A repeat scan of a
+  large library reuses what the last one read and decoded.
 - **EXPORTER** — M3U playlists, CUE sheets, CSV, HTML, XML, and mask-based
   reports. A playlist can come out as one list, or one per folder or album with
   the file names rendered from a mask.
@@ -264,7 +274,7 @@ gives every selected track the image from its own folder, across a whole
 library, a click on a thumbnail opens the cover at full size, and an image
 that came in on its side turns a quarter turn either way. Images already in the
 files can be optimized in bulk: shrunk to the cover size, converted to one
-format and kept under a file size cap.
+format, made square by cropping or padding, and kept under a file size cap.
 
 **BPM from the audio.** Select files and the metronome on the table toolbar
 measures their tempo with a neural beat tracker that runs inside the app, then
@@ -286,7 +296,7 @@ track's loudness envelope, so an intro, a breakdown and a drop are three
 different shapes to aim at. On macOS the media keys, the Now Playing widget and
 headphone controls drive it too; on Linux the media keys, the desktop's media
 widget and `playerctl` do, over MPRIS; on Windows the media keys and the media
-flyout do.
+flyout do. Settings chooses the audio output device.
 
 **Vinyl-aware** — an import numbers a vinyl release by record: each record is a
 disc and the track number runs on across both of its sides, so a 4xLP reads as

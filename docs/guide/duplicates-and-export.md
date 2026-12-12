@@ -1,13 +1,15 @@
 # DEDUPLICATOR and EXPORTER
 
-Two read-only modes. Neither ever modifies an audio file, which is why neither
-goes through the preview gate.
+Neither mode changes the tags of an audio file, so neither goes through the
+preview gate. EXPORTER only writes a file of its own. DEDUPLICATOR changes
+nothing until you move the copies you marked to the Trash.
 
 ## DEDUPLICATOR
 
-Scans the whole open library for likely duplicates and groups what it finds. It
-reports; it does not delete. Deciding which copy to keep is a judgement call, and
-the results give you what you need to make it.
+Scans the whole open library for likely duplicates and groups what it finds.
+Deciding which copy to keep is a judgement call, and the results give you what
+you need to make it. Nothing is removed until you mark copies and move them to
+the Trash.
 
 Pick a criterion and press **Scan library**:
 
@@ -44,8 +46,55 @@ when their tags disagree. Two mixes of the same song do not sound alike to it. I
 decodes audio, so it is the slowest criterion; it shows its progress and can be
 stopped. Treat its groups as candidates and listen before deciding.
 
-The results take over the main area, grouped, with a summary of what was found.
-Nothing here changes anything — act on it yourself, in the file table.
+Every scan shows its progress on the activity card, which counts the files read
+as opening a folder does. Click **Stop** on the card or the **Scan library**
+button, or press Esc, to stop a scan. A stopped scan shows the sets found in the
+files read so far.
+
+A scan reads the library as opening a folder does: a file that has not changed
+since an earlier read is not read again. **Identical bytes** reads only the files
+that have the same size as another file, and compares their first bytes before
+it reads them in full. **Identical audio** and **Likely the same recording** keep
+what they decoded between launches and decode again only new or changed files.
+A repeat scan of a large library is therefore much faster than the first one.
+
+### The results
+
+The results take over the main area, one group for each set of copies, with a
+summary of what was found. Each copy shows its folder, year, format, bitrate,
+size and whether it has a cover, beside the artist, title, album and length. A
+value that is not the same for every copy of the set is marked. The **Other
+tags** column names the other tag fields that differ, and its tooltip gives the
+value of each copy.
+
+The results have a selection of their own, which never changes the TAGGER
+selection. Click, ⌘-click and Shift-click a copy, or use the arrow keys and
+Select all. Esc clears the selection. Double-click a copy, or press Space, to
+play it and compare copies by ear. The row menu (right-click, or **...** beside
+the count) has **Play**, **Show in Finder** and **Select in TAGGER**. **Select in
+TAGGER** makes the chosen copies the TAGGER selection and opens TAGGER, where you
+can edit them.
+
+### Removing copies
+
+Each copy has a tick that marks it to remove. A mark removes nothing by itself.
+
+For **Identical bytes** and **Identical audio**, TagRex keeps the best copy of
+each set and marks the others. The best copy is the one in the most complete
+album folder. After that come lossless before lossy, a higher bitrate, a longer
+file, more tags filled, a cover, and a shorter path. When no copy is clearly the
+best, the set stays unmarked. The other criteria can group different
+recordings, so their sets are never marked for you.
+
+Change the ticks as you like. The last unmarked copy of a set cannot be marked,
+so every set keeps a copy. The row menu marks and unmarks the selected copies.
+The count and the size of the marked copies show above the results.
+
+**Move marked to Trash…** asks first. It names the number of files, their size
+and the number of sets they come from. It refuses while changes are staged in
+the preview. The moved files leave the results and the file list, and a set
+with one copy left is no longer shown. The files go to the system Trash, so you
+can get them back from there.
 
 ## EXPORTER
 

@@ -116,12 +116,29 @@ already on disk:
 | --- | --- |
 | Manual | Whatever you type |
 | Folder name | The selected files' folder |
+| Catalog no. in folder name | The catalog number in the folder's name, as `catno:` |
 | File name | The selected file's name |
 | Album | The Album tag |
 | Artist + Title | The Artist and Title tags |
 
 **Folder name** is the workhorse for a collection ripped into
 `Artist - Album (Year)` folders.
+
+TagRex reads a release folder name into its parts. The query keeps the artist
+and the title. It drops the year, media and format tags such as `CDM`, `WEB` or
+`[flac]`, and a release group tag after the year. A catalog number in
+parentheses or square brackets, such as `(AA 8815)` or `[ISP 1185]`, is offered
+first in the dropdown as `catno:AA 8815`. A group with the word CD is a catalog
+number when a label prefix in capitals or a number of three or more digits is
+beside it, as in `(WARP CD 55)`. `(CD1)`, `(CD 2)` and `(2CD)` stay in the
+title.
+
+A `catno:` query searches the catalog number field on Discogs and MusicBrainz.
+Beatport takes it as text. You can also type `catno:` yourself. When no result
+carries the number, TagRex searches again without its spaces, because a source
+can space the number differently (`WARP CD 55` and `WARPCD55`). The search box
+then shows the query that found the release. **Find online** tries the catalog
+number first and goes on to the name when the results do not carry the number.
 
 The two path-derived presets replace underscores with spaces, since downloaded
 music is routinely filed with them and no provider will match
@@ -139,16 +156,47 @@ after is already on screen.
 Results show as a **list** or a **grid**; the grid is worth switching to when you
 are recognising a release by its sleeve.
 
+To get one release you already know, type its id or paste the link to its page
+into the search box:
+
+| Source | Id | Link |
+|---|---|---|
+| Discogs | the release number, such as `537768` or `[r537768]` | `discogs.com/release/...` |
+| MusicBrainz | the release MBID | `musicbrainz.org/release/...` |
+| Beatport | the release number | `beatport.com/release/...` |
+
+The result is that release only. A number that is not a release of the source
+is searched as text, so a catalog number made of digits still works.
+
+Bandcamp search also finds singles, that is tracks that belong to no album. Their
+cards show "Single". A track of an album stays out of the results, because the
+album is the release.
+
 ### The release card
+
+Each card shows chips that tell how the release fits the selected files:
+
+| Chip | What it compares |
+|---|---|
+| Files | The number of selected files and the number of tracks on the release |
+| Cat# | The catalog number in the folder name and the release's catalog number |
+| Year | The year in the folder name or the files and the release year |
+| Titles | The selected files that the pairing finds on the release by title or ISRC |
+| Lengths | The selected files that are as long as a track of the release, within 2 seconds |
+| ISRC | The files paired with a track by the same ISRC |
+| To check | The pairs that Auto-match will ask you about |
+
+Each chip has a check mark or a cross, so colour is not the only signal. A chip
+shows only when there is something to compare. The chips that do not fit on the
+line fold into a **+N** chip, and its tooltip lists them. The cards read each
+release in the background, so the chips do not send more requests to the source.
+**Settings › Online import › Card chips** sets which chips show, or turns them
+all off.
 
 Click a card's head to expand it and load its tracklist. From there:
 
-- **Auto-match** reorders the selected files to line up with the tracklist,
-  matching on content, with ISRC treated as an exact match and called out
-  separately in the result ("3 exact by ISRC"). Files that don't match confidently
-  keep their place rather than shifting the matched ones — packing matches
-  densely would turn one unmatched file into an off-by-one that mis-tags
-  everything after it.
+- **Auto-match** pairs the selected files with the tracks of the release and
+  puts them in tracklist order. See [Auto-match and pairs to check](#auto-match-and-pairs-to-check).
 - **Embed cover** stages this release's cover onto the selected files.
 - **The artwork button** saves the release's images to disk: as `folder.jpg` next
   to the tracks, or all images at once when the release has several.
@@ -159,6 +207,34 @@ compilation where you only want half the tracks doesn't require deselecting
 files. On a release split into discs or headed runs, clicking a heading (or
 Enter on it) ticks every track under it, or unticks them all when they are all
 ticked already, so importing one disc of a set is a click per other disc.
+
+### Auto-match and pairs to check
+
+Auto-match works disc by disc. It pairs a file with a track by these rules, in
+this order:
+
+1. The same ISRC.
+2. The disc, from the disc tag or from a `CD1` or `Disc 2` folder.
+3. The same length at the same position.
+4. The same title. Case, punctuation and diacritics do not count, and any script
+   works. A placeholder title such as "Track 7" counts as no title.
+5. A check for two tracks that changed places.
+6. The same length at another position.
+7. The track number.
+
+No pair is made on a guess. When the evidence does not settle a pair, the pair
+waits for you. These pairs wait:
+
+- A pair that only the track number supports.
+- A pair where the length fits one track and the title fits another.
+- A vinyl pair by length at another position. Vinyl lengths are often wrong on
+  the source.
+
+A pair that waits has a mark on its row. A bar above the tracklist counts the
+pairs to check, says why each one waits, and moves from one to the next. Click
+**Keep pair** or **Unpair**. When the length and the title disagree, click
+**Pair by length** or **Pair by title**. **Import** does not run until you
+settle every pair.
 
 ### Label · cat#
 
@@ -215,6 +291,20 @@ the master release, so the import gets it with one more request.
 Each field uses its standard name in each format, for example `TDOR`, `TCMP` and
 `TSST` in an MP3, and `ORIGINALDATE`, `RELEASETYPE`, `COMPILATION` and
 `DISCSUBTITLE` in a FLAC.
+
+An import also fills **Composer**, **Lyricist** and **Remixer** from the credits
+of each track. Several names are joined as several artists are. A track with no
+credit keeps the value the file has, so an import never clears these fields.
+
+| Source | Composer | Lyricist | Remixer |
+|---|---|---|---|
+| Discogs | Composed By, Written-By, Music By, Songwriter | Lyrics By, Words By | Remix |
+| Beatport | | | The remixers of the track |
+
+A Discogs credit for the whole release goes to the tracks it names: a position,
+a list, a range such as `A1 to A3`, or a full side. Lyricist and Remixer have one
+standard name in each format: `TEXT` and `TPE4` in an MP3, `LYRICIST` and
+`REMIXER` in a FLAC.
 
 For a disagreement you have every time rather than once, **Settings › Online
 import** lists every tag an import can write, each with a checkbox. Switch off

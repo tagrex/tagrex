@@ -205,6 +205,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The user guide, the README and the website describe what this release
+  adds: the release card chips, the pairs that wait for a decision, the
+  catalog number and release id searches, the import credits, the new table
+  filters, and DEDUPLICATOR's marks and Move marked to Trash
+  ([#1016](https://github.com/tagrex/tagrex/issues/1016)).
 - DEDUPLICATOR's Identical bytes reads only the files that share their size
   with another file, compares their openings first, and reads in full only
   those whose openings match. On a test library of 1102 files the scan went

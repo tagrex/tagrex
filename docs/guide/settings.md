@@ -124,6 +124,13 @@ file has it; see [Import, then fix](tagger.md#import-then-fix).
 **Cover art**: whether an import also embeds the release's cover: **Never**,
 **If missing** (the default, only files with no artwork at all) or **Always**.
 
+**Card chips**: which chips a release card shows about how it fits the selected
+files: Files, Catalog number, Year, Titles, Lengths, ISRC and Pairs to check. All
+are on by default. A chip that is off is only hidden: the import still asks
+about every pair it cannot settle. The switch on the row turns all chips off,
+and then the pairing behind them does not run. See
+[The release card](tagger.md#the-release-card).
+
 **Vinyl numbering**: how an import numbers a release whose tracks sit on sides
 (`A1`, `B2`). The tag standards define the track number as a number, so a side
 letter has to go somewhere else.
