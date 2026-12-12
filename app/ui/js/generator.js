@@ -17,6 +17,7 @@ import { hooks } from "./hooks.js";
 import { createPresetChecklist, renderAllGroupsMenus } from "./chain.js";
 import { onPresetsChanged, openPresetEditor } from "./presets.js";
 import { currentFieldValue } from "./editor.js";
+import { bindFillEmptySwitch, fillEmptyPlan } from "./fillempty.js";
 import { groupKeyOf } from "./grouping.js";
 import { layoutVinylPositions, sideOfPosition, vinylNumberingOf } from "./vinyl.js";
 import {
@@ -305,8 +306,22 @@ async function runGenerator() {
   if (numbered === null) return;
 
   if (!on.transform) {
+    // Only the empty fields, when the switch says so (#1002). These values go
+    // into the pending edits rather than a plan, so the value the table shows
+    // decides: an edit already typed counts as a value.
+    let kept = 0;
+    if (el("gen-fill-empty").checked) {
+      for (const [path, fields] of [...produced]) {
+        for (const field of [...fields.keys()]) {
+          if (String(currentFieldValue(path, field) ?? "").trim() === "") continue;
+          fields.delete(field);
+          kept += 1;
+        }
+        if (fields.size === 0) produced.delete(path);
+      }
+    }
     if (produced.size === 0) {
-      toast(t(on.number ? "generator.nothingToNumber" : "generator.noSides"));
+      toast(t(kept ? "fillEmpty.nothingEmpty" : on.number ? "generator.nothingToNumber" : "generator.noSides"));
       return;
     }
     // Through the pending-edits buffer, as each block did on its own button.
@@ -316,7 +331,11 @@ async function runGenerator() {
     }
     hooks.renderTracks();
     await hooks.previewEdits();
-    if (split && numbered.count) {
+    if (kept) {
+      toast(
+        t("toast.previewing", { files: tn("unit.file", produced.size) }) + " · " + tn("plan.filledKept", kept)
+      );
+    } else if (split && numbered.count) {
       toast(t("toast.previewing", { files: tn("unit.file", produced.size) }));
     } else if (numbered.count) {
       toast(
@@ -338,7 +357,10 @@ async function runGenerator() {
     [...fields].map(([field, value]) => ({ path, field, value: value ?? null }))
   );
   try {
-    const plan = await invoke("preview_transform_groups", { paths, groups, base });
+    const { plan, kept } = fillEmptyPlan(
+      el("gen-fill-empty").checked,
+      await invoke("preview_transform_groups", { paths, groups, base }),
+    );
     stageRun(
       plan,
       groups.flatMap((g) => g.rules.map((r) => r.scope)),
@@ -347,7 +369,9 @@ async function runGenerator() {
     toast(
       plan.changes.length
         ? t("toast.previewing", { files: tn("unit.file", plan.changes.length) })
-        : nothingChanged(false, "subject.theseGroups"),
+        : kept
+          ? t("fillEmpty.nothingEmpty")
+          : nothingChanged(false, "subject.theseGroups"),
       plan.changes.length === 0
     );
   } catch (e) {
@@ -375,9 +399,12 @@ async function previewTransform() {
     // Reported from the plan just built, not from the staged one (#145): an
     // empty plan makes renderPreview leave the diff state, which clears the
     // staged plan out from under the message below.
-    const plan = wasStaged
-      ? await invoke("preview_transform_over_plan", { plan: previewPlan, groups })
-      : await invoke("preview_transform_groups", { paths, groups });
+    const { plan, kept } = fillEmptyPlan(
+      el("gen-fill-empty").checked,
+      wasStaged
+        ? await invoke("preview_transform_over_plan", { plan: previewPlan, groups })
+        : await invoke("preview_transform_groups", { paths, groups }),
+    );
     stageRun(
       plan,
       groups.flatMap((g) => g.rules.map((r) => r.scope)),
@@ -386,7 +413,9 @@ async function previewTransform() {
     toast(
       plan.changes.length
         ? t("toast.previewing", { files: tn("unit.file", plan.changes.length) })
-        : nothingChanged(wasStaged, "subject.theseGroups"),
+        : kept
+          ? t("fillEmpty.nothingEmpty")
+          : nothingChanged(wasStaged, "subject.theseGroups"),
       plan.changes.length === 0
     );
   } catch (e) {
@@ -560,6 +589,7 @@ onPresetsChanged((renamed) => {
   notifyChainChanged();
 });
 el("gen-run").addEventListener("click", runGenerator);
+bindFillEmptySwitch(el("gen-fill-empty"), "tagrex.fillEmpty.generator");
 for (const toggle of document.querySelectorAll("[data-gen-switch]")) {
   toggle.addEventListener("change", () => {
     setGeneratorBlock(toggle.dataset.genSwitch, toggle.checked);

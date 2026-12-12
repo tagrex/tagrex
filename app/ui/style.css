@@ -1291,6 +1291,13 @@ body.panel-collapsed .col-splitter {
 .panel-actions > .rule-flag {
   min-height: var(--ctl-h);
 }
+/* Fill only empty fields (#1002) leads into the footer's button, as a note
+   does, and wraps in a long language rather than push the button out. */
+.panel-actions > .fill-empty-flag {
+  grid-column: 1 / -2;
+  min-width: 0;
+  white-space: normal;
+}
 .panel-field input {
   min-width: 0;
   padding: 6px 9px;

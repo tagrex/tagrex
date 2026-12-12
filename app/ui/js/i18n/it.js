@@ -1480,4 +1480,14 @@ export const it = {
   "about.releases": "Versioni e novità",
   "about.acknowledgements": "Riconoscimenti",
   "about.license": "Licenza: GPL-3.0",
+  // Fill only empty fields (#1002).
+  "fillEmpty.label": "Riempi solo i campi vuoti",
+  "fillEmpty.title": "Scrivi un campo solo dove il file non ha un valore; un campo con un valore resta com'è",
+  "fillEmpty.nothingEmpty": "Ogni campo che questo scriverebbe ha già un valore",
+  "plan.filledKept": { one: "{n} campo con un valore mantenuto", other: "{n} campi con un valore mantenuti" },
+  "settings.importTags": "Tag",
+  "settings.importTagsAria": "Tag all'importazione",
+  "settings.importTags.always": "Sempre",
+  "settings.importTags.ifEmpty": "Se vuoto",
+  "settings.importTagsHint": "<strong>Se vuoto</strong> scrive un campo solo dove il file non ha un valore. Un campo con un valore resta com'è, file per file e campo per campo.",
 };

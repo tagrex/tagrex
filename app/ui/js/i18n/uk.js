@@ -1480,4 +1480,14 @@ export const uk = {
   "about.releases": "Релізи та що нового",
   "about.acknowledgements": "Подяки",
   "about.license": "Ліцензія: GPL-3.0",
+  // Fill only empty fields (#1002).
+  "fillEmpty.label": "Заповнювати лише порожні поля",
+  "fillEmpty.title": "Записувати поле, лише якщо у файлі воно порожнє; заповнене поле лишається як є",
+  "fillEmpty.nothingEmpty": "Усі поля, які це записало б, уже заповнені",
+  "plan.filledKept": { one: "{n} заповнене поле лишилося як є", few: "{n} заповнені поля лишилися як є", many: "{n} заповнених полів лишилися як є" },
+  "settings.importTags": "Теги",
+  "settings.importTagsAria": "Теги під час імпорту",
+  "settings.importTags.always": "Завжди",
+  "settings.importTags.ifEmpty": "Якщо порожнє",
+  "settings.importTagsHint": "<strong>Якщо порожнє</strong>: поле записується, лише якщо у файлі воно порожнє. Заповнене поле лишається як є, для кожного файлу й кожного поля окремо.",
 };

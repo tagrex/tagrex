@@ -1666,6 +1666,12 @@ pub struct SettingsDto {
     /// `never`, `if-missing` (the default) or `always`. See [`ImportCover`].
     #[serde(default = "default_import_cover")]
     pub import_cover: String,
+    /// Whether an online import writes a field only where the file has no
+    /// value in it (#1002). The frontend drops the other field changes from
+    /// the import's plan before it is staged; stored here so the choice is
+    /// kept with the other import settings and an assistant can read it.
+    #[serde(default)]
+    pub import_fill_empty: bool,
     /// Whether an online import writes a vinyl position (`A1`) as the track
     /// number rather than its number (`1`), which is the default the standard
     /// asks for (#642). An MP4 always gets the number.
@@ -1804,6 +1810,7 @@ impl Default for SettingsDto {
             cover_max_kb: 0,
             cover_square: String::new(),
             import_cover: default_import_cover(),
+            import_fill_empty: false,
             import_vinyl_position: false,
             import_vinyl_numbering: String::new(),
             action_groups: Vec::new(),
@@ -10278,6 +10285,7 @@ mod tests {
             cover_max_kb: 300,
             cover_square: "pad".into(),
             import_cover: "never".into(),
+            import_fill_empty: true,
             import_vinyl_position: false,
             import_vinyl_numbering: "sides".into(),
             action_groups: Vec::new(),

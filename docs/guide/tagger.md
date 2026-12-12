@@ -213,6 +213,11 @@ are one change, so a single undo takes back both, and the toast after an import
 says how many files are getting the cover. To put a release's cover on files
 without importing anything, use **Embed cover** on the release card.
 
+To keep the values your files already have, set **Tags** on the same page to
+**If empty**. Then an import writes a field only where the file has no value
+in it, and the toast says how many fields with a value were kept. See
+[Fill only empty fields](#fill-only-empty-fields).
+
 ## FROM TEXT — a tracklist that exists only as text
 
 Sometimes the tracklist is all there is: a forum post, a CD insert, a release
@@ -259,3 +264,18 @@ adjust it from there.
 The values come out as the line spells them, and the presets ticked behind the
 wand run over them in the same press — *Discogs cleanup* drops an artist's
 `(2)` and the `*` a release page puts after a name variation. The result is an ordinary plan: preview, Apply, undo.
+
+## Fill only empty fields
+
+FROM NAME and FROM TEXT write every field the mask reads. To keep the values
+a file already has, tick **Fill only empty fields** beside **Preview tags**.
+Then a field is written only where the file has no value in it. A field with
+a value stays as it is. A file with nothing left to write is not in the
+preview. The preview line says how many fields with a value were kept.
+
+Each panel keeps its own setting, and it stays as you left it. GENERATOR has
+the same switch beside **Preview changes**. For an online import, set
+**Settings › Online import › Tags** to **If empty**.
+
+The decision is made per file and per field. A field lock protects a field in
+every file; this switch protects every field that has a value.

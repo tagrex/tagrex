@@ -1480,4 +1480,14 @@ export const fr = {
   "about.releases": "Versions et nouveautés",
   "about.acknowledgements": "Remerciements",
   "about.license": "Licence : GPL-3.0",
+  // Fill only empty fields (#1002).
+  "fillEmpty.label": "Remplir seulement les champs vides",
+  "fillEmpty.title": "N'écrire un champ que là où le fichier n'a pas de valeur ; un champ rempli reste tel quel",
+  "fillEmpty.nothingEmpty": "Chaque champ que ceci écrirait a déjà une valeur",
+  "plan.filledKept": { one: "{n} champ rempli conservé", other: "{n} champs remplis conservés" },
+  "settings.importTags": "Tags",
+  "settings.importTagsAria": "Tags à l'import",
+  "settings.importTags.always": "Toujours",
+  "settings.importTags.ifEmpty": "Si vide",
+  "settings.importTagsHint": "<strong>Si vide</strong> n'écrit un champ que là où le fichier n'a pas de valeur. Un champ rempli reste tel quel, fichier par fichier et champ par champ.",
 };

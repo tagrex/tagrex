@@ -1479,4 +1479,14 @@ export const ru = {
   "about.releases": "Релизы и что нового",
   "about.acknowledgements": "Благодарности",
   "about.license": "Лицензия: GPL-3.0",
+  // Fill only empty fields (#1002).
+  "fillEmpty.label": "Заполнять только пустые поля",
+  "fillEmpty.title": "Записывать поле, только если в файле оно пустое; заполненное поле остаётся как есть",
+  "fillEmpty.nothingEmpty": "Все поля, которые это записало бы, уже заполнены",
+  "plan.filledKept": { one: "{n} заполненное поле оставлено как есть", few: "{n} заполненных поля оставлены как есть", many: "{n} заполненных полей оставлены как есть" },
+  "settings.importTags": "Теги",
+  "settings.importTagsAria": "Теги при импорте",
+  "settings.importTags.always": "Всегда",
+  "settings.importTags.ifEmpty": "Если пусто",
+  "settings.importTagsHint": "<strong>Если пусто</strong>: поле записывается, только если в файле оно пустое. Заполненное поле остаётся как есть, решение принимается для каждого файла и каждого поля.",
 };

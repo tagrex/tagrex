@@ -32,6 +32,11 @@ In GENERATOR the checklist sits in the panel, and **Preview changes** runs every
 ticked preset over the selection — or over a staged plan, revising it rather
 than adding a second one.
 
+Tick **Fill only empty fields** beside **Preview changes** to write a field
+only where the file has no value in it. This works for the presets, Number
+tracks and Vinyl sides. With it on, Number tracks numbers only the files that
+have no track number. See [Fill only empty fields](tagger.md#fill-only-empty-fields).
+
 ### Scope — what the rules act on
 
 **Apply to** decides what the chain sees:

@@ -117,6 +117,10 @@ beats fall. Choose **70-140** if your library writes a 174 BPM track as 87;
 checkbox each, all on by default. A field switched off is left exactly as the
 file has it; see [Import, then fix](tagger.md#import-then-fix).
 
+**Tags**: **Always** (the default) writes every field the import produces.
+**If empty** writes a field only where the file has no value in it; see
+[Fill only empty fields](tagger.md#fill-only-empty-fields).
+
 **Cover art**: whether an import also embeds the release's cover: **Never**,
 **If missing** (the default, only files with no artwork at all) or **Always**.
 

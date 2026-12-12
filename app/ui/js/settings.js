@@ -102,6 +102,16 @@ function bpmMaxFromForm() {
   return Number.isNaN(minutes) ? BPM_MAX_MINUTES_DEFAULT : Math.max(0, minutes);
 }
 
+// Whether an import replaces the tags or only fills empty fields (#1002).
+let importTagsChoice = "always";
+
+function setImportTagsChoice(choice) {
+  importTagsChoice = choice === "if-empty" ? "if-empty" : "always";
+  el("set-import-tags")
+    .querySelectorAll(".seg-btn")
+    .forEach((b) => b.classList.toggle("active", b.dataset.importTags === importTagsChoice));
+}
+
 function setImportCoverChoice(choice) {
   importCoverChoice = choice;
   el("set-import-cover")
@@ -437,6 +447,7 @@ async function openSettings() {
     el("set-rate").value = s.rate_limit_per_min || 0;
     el("set-check-updates").checked = s.check_updates !== false;
     setId3Choice(s.id3_v23 ? "v23" : "v24");
+    setImportTagsChoice(s.import_fill_empty ? "if-empty" : "always");
     setImportCoverChoice(s.import_cover || "if-missing");
     // A settings file from before #795 has only the #642 switch.
     setImportTrackChoice(s.import_vinyl_numbering || (s.import_vinyl_position ? "position" : "records"));
@@ -634,6 +645,7 @@ async function saveSettings() {
       sidecar_extensions: parseSidecarExts(el("set-sidecar-exts").value),
       import_skip_fields: importSkipFromForm(),
       import_cover: importCoverChoice,
+      import_fill_empty: importTagsChoice === "if-empty",
       import_vinyl_numbering: importTrackChoice,
       import_vinyl_position: importTrackChoice === "position",
       bpm_floor: parseInt(el("set-bpm-range").value, 10) || 0,
@@ -690,6 +702,10 @@ el("settings-save").addEventListener("click", saveSettings);
 el("set-id3").addEventListener("click", (e) => {
   const btn = e.target.closest("[data-id3]");
   if (btn) setId3Choice(btn.dataset.id3);
+});
+el("set-import-tags").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-import-tags]");
+  if (btn) setImportTagsChoice(btn.dataset.importTags);
 });
 el("set-import-cover").addEventListener("click", (e) => {
   const btn = e.target.closest("[data-import-cover]");
@@ -807,10 +823,12 @@ initGroupResets([
     id: "import",
     isDefault: () =>
       importSkipFromForm().length === 0 &&
+      importTagsChoice === "always" &&
       importCoverChoice === "if-missing" &&
       importTrackChoice === "records",
     reset: () => {
       setAllImportFields(true);
+      setImportTagsChoice("always");
       setImportCoverChoice("if-missing");
       setImportTrackChoice("records");
     },

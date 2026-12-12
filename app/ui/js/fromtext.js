@@ -13,6 +13,7 @@ import { onChainChanged, runChainOverPlan } from "./chains.js";
 import { throughChain } from "./fromname.js";
 import { hooks } from "./hooks.js";
 import { columnLabel } from "./columns.js";
+import { bindFillEmptySwitch, fillEmptyPlan } from "./fillempty.js";
 import { previewPlan, previewSource, selectedPaths, setPreviewPlan, setPreviewSource } from "./state.js";
 
 // The pattern is panel state, like FROM NAME's, and kept apart from it: a
@@ -76,9 +77,13 @@ async function previewTagsFromText() {
     });
     // FROM NAME's chain, as part of the same press (#237): both read values
     // out of a string with a mask, and both want them tidied the same way.
-    const plan = await runChainOverPlan(raw, "fromname");
+    // Only the empty fields, when the switch says so (#1002).
+    const { plan, kept } = fillEmptyPlan(
+      el("from-text-fill-empty").checked,
+      await runChainOverPlan(raw, "fromname"),
+    );
     if (plan.changes.length === 0) {
-      toast(t("fromText.nothingNew"), true);
+      toast(t(kept ? "fillEmpty.nothingEmpty" : "fromText.nothingNew"), true);
       return;
     }
     setPreviewPlan(plan);
@@ -221,6 +226,7 @@ async function suggestMask() {
 
 // ---- wire up ----
 el("from-text-preview").addEventListener("click", previewTagsFromText);
+bindFillEmptySwitch(el("from-text-fill-empty"), "tagrex.fillEmpty.fromText");
 el("from-text-suggest").addEventListener("click", suggestMask);
 el("from-text-load").addEventListener("click", loadTextFile);
 el("from-text-mask").addEventListener("input", () => {

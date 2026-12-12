@@ -1476,4 +1476,14 @@ export const de = {
   "about.releases": "Releases und Neuigkeiten",
   "about.acknowledgements": "Danksagungen",
   "about.license": "Lizenz: GPL-3.0",
+  // Fill only empty fields (#1002).
+  "fillEmpty.label": "Nur leere Felder füllen",
+  "fillEmpty.title": "Ein Feld nur schreiben, wo die Datei keinen Wert darin hat; ein Feld mit Wert bleibt, wie es ist",
+  "fillEmpty.nothingEmpty": "Jedes Feld, das dies schreiben würde, hat schon einen Wert",
+  "plan.filledKept": { one: "{n} Feld mit Wert beibehalten", other: "{n} Felder mit Wert beibehalten" },
+  "settings.importTags": "Tags",
+  "settings.importTagsAria": "Tags beim Import",
+  "settings.importTags.always": "Immer",
+  "settings.importTags.ifEmpty": "Wenn leer",
+  "settings.importTagsHint": "<strong>Wenn leer</strong> schreibt ein Feld nur, wo die Datei keinen Wert darin hat. Ein Feld mit Wert bleibt, wie es ist, je Datei und je Feld entschieden.",
 };

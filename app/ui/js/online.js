@@ -19,9 +19,11 @@ import { mediaGlyphSet } from "./prefs.js";
 import { mediaKind } from "./vinyl.js";
 import { catnoQuery, compactCatno, hitsCarryCatno, parseFolderName, splitCatnoQuery } from "./foldername.js";
 import { fitChips, pairingCounts, sharedYear } from "./releasefit.js";
+import { fillEmptyPlan } from "./fillempty.js";
 import {
   edits,
   previewPlan,
+  savedSettings,
   selectedPaths,
   selection,
   setManualOrder,
@@ -2536,19 +2538,20 @@ async function importRelease(card) {
   const chosen = labels[picker ? Number(picker.value) : 0];
   const selection = importSelection(release, releaseSource, enabledTracksOf(card), chosen);
   try {
-    const { merged, covered } = await stageImport(paths, selection, {
+    const { merged, covered, kept } = await stageImport(paths, selection, {
       id: card.dataset.id,
       url: release.cover_image_url,
       card,
     });
     const coverNote = covered ? ", " + t("import.coverOn", { files: tn("unit.file", covered) }) : "";
+    const keptNote = kept ? " · " + tn("plan.filledKept", kept) : "";
     toast(
-      merged || covered
+      (merged || covered
         ? t("toast.import.merged", {
             changes: tn("unit.fieldChange", merged),
             cover: coverNote,
           })
-        : t("toast.import.nothingNew"),
+        : t(kept ? "fillEmpty.nothingEmpty" : "toast.import.nothingNew")) + (merged || covered ? keptNote : ""),
     );
   } catch (e) {
     toast(String(e), true);
@@ -2600,7 +2603,11 @@ async function stageImport(paths, selection, cover) {
   // the edit buffer (#237). This is where the shipped "Discogs cleanup" group
   // was always meant to be used: trusting a source is not the same as taking
   // its disambiguators verbatim.
-  const plan = await runChainOverPlan(imported, "online");
+  // Only the empty fields, when Settings › Online import says so (#1002).
+  const { plan, kept } = fillEmptyPlan(
+    !!savedSettings?.import_fill_empty,
+    await runChainOverPlan(imported, "online"),
+  );
   // Merge into the pending-edits buffer; a field the user already edited by
   // hand wins (we don't overwrite an existing entry).
   let merged = 0;
@@ -2640,7 +2647,7 @@ async function stageImport(paths, selection, cover) {
   // says nothing — this line is the only place a few hundred KB about to be
   // written gets announced (#207).
   const covered = (previewPlan?.changes || []).filter((c) => c.cover_change).length;
-  return { merged, covered };
+  return { merged, covered, kept };
 }
 
 // ---- wire up ----

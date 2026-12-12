@@ -1482,4 +1482,14 @@ export const en = {
   "about.releases": "Releases and what's new",
   "about.acknowledgements": "Acknowledgements",
   "about.license": "License: GPL-3.0",
+  // Fill only empty fields (#1002).
+  "fillEmpty.label": "Fill only empty fields",
+  "fillEmpty.title": "Write a field only where the file has no value in it; a field with a value stays as it is",
+  "fillEmpty.nothingEmpty": "Every field this would write already has a value",
+  "plan.filledKept": { one: "{n} field with a value kept", other: "{n} fields with a value kept" },
+  "settings.importTags": "Tags",
+  "settings.importTagsAria": "Import tags",
+  "settings.importTags.always": "Always",
+  "settings.importTags.ifEmpty": "If empty",
+  "settings.importTagsHint": "<strong>If empty</strong> writes a field only where the file has no value in it. A field with a value stays as it is, decided per file and per field.",
 };

@@ -706,6 +706,8 @@
               <p class="hint mask-hint" data-i18n="fromName.hint" data-i18n-html>A name that doesn't fit the mask is left alone. <span class="hint-tool">?</span> lists the placeholders and the grammar, read the other way.</p>
             </div></div>
             <div class="panel-actions from-name-actions">
+              <!-- Fill only empty fields (#1002). -->
+              <label class="rule-flag fill-empty-flag" data-i18n-title="fillEmpty.title" title="Write a field only where the file has no value in it; a field with a value stays as it is"><input id="from-name-fill-empty" type="checkbox" /><span data-i18n="fillEmpty.label">Fill only empty fields</span></label>
               <button id="from-name-preview" class="primary with-ico"><svg class="ico"><use href="#i-eye"/></svg><span data-i18n="fromName.preview">Preview tags</span></button>
             </div>
           </div>
@@ -738,6 +740,8 @@
               <p class="hint mask-hint" data-i18n="fromText.hint" data-i18n-html>One line per selected file, in table order; a line that doesn't fit is skipped. <span class="hint-tool">?</span> lists the grammar.</p>
             </div></div>
             <div class="panel-actions from-name-actions">
+              <!-- Fill only empty fields (#1002). -->
+              <label class="rule-flag fill-empty-flag" data-i18n-title="fillEmpty.title" title="Write a field only where the file has no value in it; a field with a value stays as it is"><input id="from-text-fill-empty" type="checkbox" /><span data-i18n="fillEmpty.label">Fill only empty fields</span></label>
               <button id="from-text-preview" class="primary with-ico"><svg class="ico"><use href="#i-eye"/></svg><span data-i18n="fromName.preview">Preview tags</span></button>
             </div>
           </div>
@@ -821,6 +825,8 @@
             <p id="gen-run-note" class="panel-note"></p>
           </div>
           <div class="panel-actions panel-foot">
+            <!-- Fill only empty fields (#1002). -->
+            <label class="rule-flag fill-empty-flag" data-i18n-title="fillEmpty.title" title="Write a field only where the file has no value in it; a field with a value stays as it is"><input id="gen-fill-empty" type="checkbox" /><span data-i18n="fillEmpty.label">Fill only empty fields</span></label>
             <button id="gen-run" class="primary with-ico"><svg class="ico"><use href="#i-eye"/></svg><span data-i18n="generator.previewChanges">Preview changes</span></button>
           </div>
         </section>
@@ -1591,6 +1597,16 @@
               <button id="set-import-all" type="button" class="text-btn" data-i18n="settings.all">All</button>
               <button id="set-import-none" type="button" class="text-btn" data-i18n="settings.none">None</button>
             </div>
+
+            <!-- Whether the tags replace what a file has or only fill its gaps (#1002). -->
+            <div class="settings-row">
+              <label data-i18n="settings.importTags">Tags</label>
+              <div class="seg" id="set-import-tags" role="tablist" data-i18n-aria-label="settings.importTagsAria" aria-label="Import tags">
+                <button class="seg-btn active" type="button" data-import-tags="always" data-i18n="settings.importTags.always">Always</button>
+                <button class="seg-btn" type="button" data-import-tags="if-empty" data-i18n="settings.importTags.ifEmpty">If empty</button>
+              </div>
+            </div>
+            <p class="settings-hint" data-i18n="settings.importTagsHint" data-i18n-html><strong>If empty</strong> writes a field only where the file has no value in it. A field with a value stays as it is, decided per file and per field.</p>
 
             <!-- Whether the release's artwork comes with the tags (#207). -->
             <div class="settings-row">

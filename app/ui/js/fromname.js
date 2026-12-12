@@ -15,6 +15,7 @@ import { invoke } from "./invoke.js";
 import { chainHasRules, onChainChanged, runChainOverPlan } from "./chains.js";
 import { hooks } from "./hooks.js";
 import { columnLabel } from "./columns.js";
+import { bindFillEmptySwitch, fillEmptyPlan } from "./fillempty.js";
 import {
   previewPlan,
   previewSource,
@@ -63,11 +64,15 @@ async function previewTagsFromName() {
     // of a name and tidying what comes out is one intention — an underscore
     // becomes a space, a lower-cased name becomes a title — and making it two
     // presses only meant forgetting the second one.
-    const plan = await runChainOverPlan(raw, "fromname");
+    // Only the empty fields, when the switch says so (#1002).
+    const { plan, kept } = fillEmptyPlan(
+      el("from-name-fill-empty").checked,
+      await runChainOverPlan(raw, "fromname"),
+    );
     // Distinguish "nothing to do" from a silent no-op: with this feature an
     // empty plan usually means the pattern doesn't fit the names.
     if (plan.changes.length === 0) {
-      toast(t("fromname.nothingNew"), true);
+      toast(t(kept ? "fillEmpty.nothingEmpty" : "fromname.nothingNew"), true);
       return;
     }
     setPreviewPlan(plan);
@@ -149,6 +154,7 @@ function scheduleNameProbe() {
 // ---- wire up ----
 // FROM NAME (#139): the probe follows the pattern as it's typed.
 el("from-name-preview").addEventListener("click", previewTagsFromName);
+bindFillEmptySwitch(el("from-name-fill-empty"), "tagrex.fillEmpty.fromName");
 el("from-name-mask").addEventListener("input", () => {
   saveFromNamePrefs();
   scheduleNameProbe();

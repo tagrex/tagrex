@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Fill only empty fields** keeps the values a file already has. FROM NAME,
+  FROM TEXT and GENERATOR have the switch beside their preview button, each
+  remembered on its own, and the online import takes it from
+  **Settings › Online import › Tags: If empty**. With it on, a field is
+  written only where the file has no value in it, and the preview says how
+  many fields with a value were kept
+  ([#1002](https://github.com/tagrex/tagrex/issues/1002)).
 - Settings › General › **Audio output** chooses the device the player plays
   through, from the devices the system lists. A track that plays goes on from
   the same place on the new device. A device that is not connected, or does not

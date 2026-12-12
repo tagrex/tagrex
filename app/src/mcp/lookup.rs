@@ -238,6 +238,12 @@ fn settings_view(
         "id3v2_version": if settings.id3_v23 { "2.3" } else { "2.4" },
         "import": {
             "cover": settings.import_cover,
+            "fill_empty_only": settings.import_fill_empty,
+            "fill_empty_only_means": if settings.import_fill_empty {
+                "a field is written only where the file has no value in it; a field with a value stays as it is"
+            } else {
+                "every field the import produces is written, replacing the value the file has"
+            },
             "vinyl_numbering": vinyl,
             "vinyl_numbering_means": match vinyl {
                 "position" => "the vinyl position (A1) is written as the track number",

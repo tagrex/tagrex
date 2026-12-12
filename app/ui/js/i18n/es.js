@@ -1478,4 +1478,14 @@ export const es = {
   "about.releases": "Versiones y novedades",
   "about.acknowledgements": "Agradecimientos",
   "about.license": "Licencia: GPL-3.0",
+  // Fill only empty fields (#1002).
+  "fillEmpty.label": "Rellenar solo los campos vacíos",
+  "fillEmpty.title": "Escribir un campo solo donde el archivo no tiene valor; un campo con valor se queda como está",
+  "fillEmpty.nothingEmpty": "Todos los campos que esto escribiría ya tienen un valor",
+  "plan.filledKept": { one: "{n} campo con valor conservado", other: "{n} campos con valor conservados" },
+  "settings.importTags": "Etiquetas",
+  "settings.importTagsAria": "Etiquetas al importar",
+  "settings.importTags.always": "Siempre",
+  "settings.importTags.ifEmpty": "Si está vacío",
+  "settings.importTagsHint": "<strong>Si está vacío</strong> escribe un campo solo donde el archivo no tiene valor. Un campo con valor se queda como está, archivo por archivo y campo por campo.",
 };
