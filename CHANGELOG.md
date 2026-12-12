@@ -201,6 +201,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A folder name such as `Artist - Title (WARP CD 55)` or
+  `(CD NTH 8) - Artist - Title` now gives its catalog number to the search.
+  A group with the word CD was always read as part of the title. Now a CD
+  word beside a label prefix in capitals or a number of three digits or more
+  is a catalog number, and `(CD1)`, `(CD 2)` and `(2CD)` stay in the title
+  ([#1001](https://github.com/tagrex/tagrex/issues/1001)).
 - A catalog number search no longer shows other releases of the label when
   the source spaces the number differently. Discogs reads `WARP CD 55` as
   three words and returns `WARP CD 155` and `WARP CD52`. When no result

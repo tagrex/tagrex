@@ -25,16 +25,23 @@ const VARIOUS = /^(?:va|v\.a\.|various(?: artists)?)$/i;
 const TITLE_WORD =
   /^(?:vol|volume|part|pt|disc|disk|cd\d*|\d+cd|chapter|book|edition|remaster(?:ed)?|remix(?:es)?|mix|version|deluxe|live|feat|ft|ep|lp|single|bonus|reissue|anniversary|no)\.?$/i;
 
+// A CD word: a disc marker in a title (CD1, CD 2, 2CD), and a common part of
+// a catalog number too (WARP CD 55, CD NTH 8).
+const CD_WORD = /^(?:cd\d*|\d+cd)$/i;
+
 // A catalog number: one to three words, a digit among them, none of them a
-// title word or a year.
+// title word or a year. A CD word counts as part of a catalog number only
+// beside a label prefix in capitals or a number longer than a disc count
+// (#1001); alone or with a disc count it is a title word, as before.
 function looksLikeCatno(value) {
   const words = value.split(/[\s_]+/).filter(Boolean);
-  return (
-    words.length > 0 &&
-    words.length <= 3 &&
-    /\d/.test(value) &&
-    !words.some((word) => TITLE_WORD.test(word) || YEAR.test(word))
-  );
+  if (words.length === 0 || words.length > 3 || !/\d/.test(value)) return false;
+  if (words.some((word) => YEAR.test(word))) return false;
+  const cdWords = words.filter((word) => CD_WORD.test(word));
+  const rest = words.filter((word) => !CD_WORD.test(word));
+  if (rest.some((word) => TITLE_WORD.test(word))) return false;
+  if (cdWords.length === 0) return true;
+  return cdWords.length === 1 && rest.some((word) => /^[A-Z]{2,}$/.test(word) || /^\d{3,}$/.test(word));
 }
 
 function tidy(text) {

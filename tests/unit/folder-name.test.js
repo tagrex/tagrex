@@ -42,6 +42,9 @@ test('a numbered part of the title is no catalog number (#978)', () => {
     ['Artist - Album (2CD)', 'Artist Album (2CD)'],
     ['Artist - Album (Remastered 2009)', 'Artist Album (Remastered 2009)'],
     ['Artist - Album [Vol. 2]', 'Artist Album [Vol. 2]'],
+    ['Artist - Album (CD 2)', 'Artist Album (CD 2)'],
+    ['Artist - Album (CD 12)', 'Artist Album (CD 12)'],
+    ['Artist - Album (Bonus CD 2)', 'Artist Album (Bonus CD 2)'],
   ]) {
     assert.deepEqual({ text: parseFolderName(name).text, catno: parseFolderName(name).catno }, { text, catno: null }, name);
   }
@@ -93,4 +96,17 @@ test('hits carry the catalog number only when one of them has it (#1000)', () =>
   assert.equal(hitsCarryCatno([...wrong, { catalog_number: 'warpcd55' }], 'WARP CD 55'), true);
   assert.equal(hitsCarryCatno([], 'WARP CD 55'), false);
   assert.equal(hitsCarryCatno(wrong, ''), false);
+});
+
+test('a CD word beside a label prefix or a long number is a catalog number (#1001)', () => {
+  for (const [name, text, catno] of [
+    ['Boards of Canada - Music Has the Right to Children (WARP CD 55) (1998)', 'Boards of Canada Music Has the Right to Children', 'WARP CD 55'],
+    ['(CD NTH 8) - Artist - Title', 'Artist Title', 'CD NTH 8'],
+    ['[WARP CD 55] Artist - Title', 'Artist Title', 'WARP CD 55'],
+    ['Artist - Title (CD 1234)', 'Artist Title', 'CD 1234'],
+    ['Artist_-_Title-(WARP_CD_55)-CD-1998-GRP', 'Artist Title', 'WARP CD 55'],
+  ]) {
+    const parts = parseFolderName(name);
+    assert.deepEqual({ text: parts.text, catno: parts.catno }, { text, catno }, name);
+  }
 });
