@@ -44,7 +44,7 @@ pub fn run(body: impl FnOnce()) {
 /// picks one, so every format's reader gets inputs of its own while the corpus
 /// stays one pool.
 pub const EXTENSIONS: &[&str] = &[
-    "mp3", "flac", "ogg", "opus", "spx", "m4a", "aac", "aiff", "wav", "mpc", "ape", "wv",
+    "mp3", "flac", "ogg", "opus", "spx", "m4a", "aac", "aiff", "wav", "mpc", "ape", "wv", "mka",
 ];
 
 /// Write `data` after its first byte to a scratch file whose extension that

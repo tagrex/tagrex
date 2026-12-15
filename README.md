@@ -311,7 +311,8 @@ makes every side a disc of its own, and a position can be typed into the track
 number by hand.
 
 **Formats** — MP3, FLAC, Ogg Vorbis, Opus, Speex, M4A/MP4, AAC, AIFF, WAV,
-Musepack, Monkey's Audio, WavPack. ID3v2 writes go through the concrete tag type
+Musepack, Monkey's Audio, WavPack, and Matroska audio (MKA, tags and covers
+read only for now). ID3v2 writes go through the concrete tag type
 so DJ cue points, ratings and ReplayGain frames survive a round-trip.
 
 **Comfort** — an interface in English, Deutsch, Español, Français, Italiano,

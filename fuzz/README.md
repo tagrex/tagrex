@@ -13,6 +13,10 @@ Coverage-guided fuzz targets for the code that reads bytes it did not write
 The first byte of every file input picks the extension it is written under
 (see `EXTENSIONS` in `src/lib.rs`), so one corpus serves every format.
 
+MKA files are read by TagRex's own Matroska reader, not by the tag library
+(#1023). `tag_read` and `tag_write` cover it through the `mka` extension and
+the two `seed-mka` seeds.
+
 A panic that the app catches on purpose (the tag library's, inside `guarded`)
 is not a finding: `tagrex_fuzz::run` only fails when a panic reaches it.
 

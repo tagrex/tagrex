@@ -30,7 +30,7 @@ impl Default for ScanOptions {
 /// has to be permissive enough not to hide real audio.
 const SUPPORTED_EXTENSIONS: &[&str] = &[
     "mp3", "flac", "ogg", "oga", "m4a", "m4b", "mp4", "aac", "aif", "aiff", "aifc", "wav", "opus",
-    "spx", "mpc", "mp+", "mpp", "ape", "wv",
+    "spx", "mpc", "mp+", "mpp", "ape", "wv", "mka",
 ];
 
 /// Lazily walk `root`, yielding the paths of supported audio files as

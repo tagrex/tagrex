@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   architecture and update source. AppImage managers can now find TagRex
   releases, and AppImageUpdate downloads only the changed parts
   ([#1017](https://github.com/tagrex/tagrex/issues/1017)).
+- TagRex lists Matroska audio files (`.mka`) and reads their tags, audio
+  properties and covers. It reads both the tag layout of the Matroska
+  specification and the layout that common encoders write. A damaged file reads
+  as far as it is whole. A change to an MKA file stops with a message and leaves
+  the file as it was ([#1023](https://github.com/tagrex/tagrex/issues/1023)).
 
 ### Fixed
 

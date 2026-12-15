@@ -11,6 +11,7 @@ pub mod export;
 pub mod journal;
 pub mod mask;
 pub mod matching;
+mod matroska;
 pub mod model;
 pub mod pairing;
 pub mod plan;

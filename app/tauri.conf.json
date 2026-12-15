@@ -70,7 +70,8 @@
       {
         "ext": [
           "mp3", "flac", "ogg", "oga", "m4a", "m4b", "mp4", "aac", "aif",
-          "aiff", "aifc", "wav", "opus", "spx", "mpc", "mp+", "mpp", "ape", "wv"
+          "aiff", "aifc", "wav", "opus", "spx", "mpc", "mp+", "mpp", "ape", "wv",
+          "mka"
         ],
         "name": "Audio file",
         "description": "Audio file",

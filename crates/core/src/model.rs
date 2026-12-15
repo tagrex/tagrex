@@ -213,6 +213,9 @@ pub enum AudioFormat {
     Musepack,
     MonkeysAudio,
     WavPack,
+    /// Matroska audio (`.mka`), read by this crate itself (#1023): the tag
+    /// backend has no Matroska support.
+    Matroska,
 }
 
 impl AudioFormat {
@@ -251,26 +254,30 @@ impl AudioFormat {
             Self::Musepack => "Musepack",
             Self::MonkeysAudio => "APE",
             Self::WavPack => "WavPack",
+            Self::Matroska => "MKA",
         }
     }
 
     /// The tag type each format is read and written through, matching
-    /// [`lofty::file::FileType::primary_tag_type`].
-    fn primary_tag_type(self) -> TagType {
-        match self {
+    /// [`lofty::file::FileType::primary_tag_type`]. `None` for Matroska, whose
+    /// tags the backend does not handle (#1023).
+    fn primary_tag_type(self) -> Option<TagType> {
+        Some(match self {
             Self::Mp3 | Self::Aac | Self::Aiff | Self::Wav => TagType::Id3v2,
             Self::Flac | Self::OggVorbis | Self::Opus | Self::Speex => TagType::VorbisComments,
             Self::Musepack | Self::MonkeysAudio | Self::WavPack => TagType::Ape,
             Self::M4a => TagType::Mp4Ilst,
-        }
+            Self::Matroska => return None,
+        })
     }
 
     /// The backend container this format is, for the concrete reads a write
     /// needs. The inverse of [`from_lofty`](Self::from_lofty), and the reason
     /// the write path never has to sniff the file again: the format on a
-    /// [`TrackFile`] came from a parse that already succeeded (#204).
-    fn to_lofty(self) -> FileType {
-        match self {
+    /// [`TrackFile`] came from a parse that already succeeded (#204). `None`
+    /// for Matroska, which the backend does not handle (#1023).
+    fn to_lofty(self) -> Option<FileType> {
+        Some(match self {
             Self::Mp3 => FileType::Mpeg,
             Self::Flac => FileType::Flac,
             Self::OggVorbis => FileType::Vorbis,
@@ -283,7 +290,8 @@ impl AudioFormat {
             Self::Musepack => FileType::Mpc,
             Self::MonkeysAudio => FileType::Ape,
             Self::WavPack => FileType::WavPack,
-        }
+            Self::Matroska => return None,
+        })
     }
 
     /// Whether this format keeps its tags in an ID3v2 tag. Those need the
@@ -548,6 +556,8 @@ pub enum TagBlockKind {
     Mp4Ilst,
     RiffInfo,
     AiffText,
+    /// The `Tags` of a Matroska file, with its `Info` `Title` (#1023).
+    Matroska,
 }
 
 impl TagBlockKind {
@@ -561,6 +571,7 @@ impl TagBlockKind {
             Self::Mp4Ilst => "MP4",
             Self::RiffInfo => "RIFF INFO",
             Self::AiffText => "AIFF Text",
+            Self::Matroska => "Matroska",
         }
     }
 
@@ -591,6 +602,7 @@ impl TagBlockKind {
             Self::Mp4Ilst => "mp4",
             Self::RiffInfo => "riff",
             Self::AiffText => "aiff",
+            Self::Matroska => "matroska",
         }
     }
 
@@ -605,12 +617,15 @@ impl TagBlockKind {
             "mp4" => Self::Mp4Ilst,
             "riff" => Self::RiffInfo,
             "aiff" => Self::AiffText,
+            "matroska" => Self::Matroska,
             _ => return None,
         })
     }
 
-    fn to_tag_type(self) -> TagType {
-        match self {
+    /// The backend's tag type for this kind. `None` for Matroska, which the
+    /// backend does not handle (#1023).
+    fn to_tag_type(self) -> Option<TagType> {
+        Some(match self {
             Self::Id3v1 => TagType::Id3v1,
             Self::Id3v2 => TagType::Id3v2,
             Self::VorbisComments => TagType::VorbisComments,
@@ -618,7 +633,8 @@ impl TagBlockKind {
             Self::Mp4Ilst => TagType::Mp4Ilst,
             Self::RiffInfo => TagType::RiffInfo,
             Self::AiffText => TagType::AiffText,
-        }
+            Self::Matroska => return None,
+        })
     }
 
     /// Whether a block of this kind can hold an embedded image. ID3v1 has room
@@ -627,7 +643,7 @@ impl TagBlockKind {
     pub fn holds_pictures(self) -> bool {
         matches!(
             self,
-            Self::Id3v2 | Self::VorbisComments | Self::Mp4Ilst | Self::Ape
+            Self::Id3v2 | Self::VorbisComments | Self::Mp4Ilst | Self::Ape | Self::Matroska
         )
     }
 
@@ -648,10 +664,16 @@ impl TagBlockKind {
     /// those it can only read. Offering a kind a format cannot carry would
     /// produce a conversion that silently writes nothing.
     pub fn writable_for(format: AudioFormat) -> Vec<Self> {
-        let file_type = format.to_lofty();
+        // Matroska holds no other kind, and its own is not converted to (#1023).
+        let Some(file_type) = format.to_lofty() else {
+            return Vec::new();
+        };
         Self::ALL
             .into_iter()
-            .filter(|kind| file_type.tag_support(kind.to_tag_type()).is_writable())
+            .filter(|kind| {
+                kind.to_tag_type()
+                    .is_some_and(|tag_type| file_type.tag_support(tag_type).is_writable())
+            })
             .collect()
     }
 }
@@ -802,10 +824,19 @@ impl TagBlockContent {
     /// written and no file is touched — so the preview can state the cost of a
     /// conversion before it is staged.
     pub fn conversion_loss(&self, kind: TagBlockKind) -> ConversionLoss {
-        let mut survived = tag_to_map(&round_trip_through(kind, tag_for_block(kind, self)));
+        // Nothing converts to the Matroska kind (#1023).
+        let Some(tag_type) = kind.to_tag_type() else {
+            return ConversionLoss {
+                fields: self.tags.keys().cloned().collect(),
+                pictures: self.covers.len(),
+            };
+        };
+        let mut survived = tag_to_map(&round_trip_through(
+            kind,
+            tag_for_block(kind, tag_type, self),
+        ));
         // What the generic tag cannot carry is written by name (#616), onto the
         // block kinds that have names to write it under.
-        let tag_type = kind.to_tag_type();
         if matches!(
             kind,
             TagBlockKind::Id3v2
@@ -840,8 +871,8 @@ impl TagBlockContent {
 }
 
 /// The generic tag one block's worth of content becomes on the way to disk.
-fn tag_for_block(kind: TagBlockKind, content: &TagBlockContent) -> Tag {
-    let tag_type = kind.to_tag_type();
+/// `tag_type` is the backend's type for `kind`.
+fn tag_for_block(kind: TagBlockKind, tag_type: TagType, content: &TagBlockContent) -> Tag {
     let mut tag = Tag::new(tag_type);
     for (field, value) in &content.tags {
         // A field this block type has no key for is dropped rather than guessed
@@ -875,6 +906,8 @@ fn round_trip_through(kind: TagBlockKind, tag: Tag) -> Tag {
         TagBlockKind::Mp4Ilst => Tag::from(Ilst::from(tag)),
         TagBlockKind::RiffInfo => Tag::from(RiffInfoList::from(tag)),
         TagBlockKind::AiffText => Tag::from(AiffTextChunks::from(tag)),
+        // Never converted to (#1023).
+        TagBlockKind::Matroska => tag,
     }
 }
 
@@ -1036,7 +1069,8 @@ impl TrackRead {
     /// The existing native field for the compilation flag. The UI edits this
     /// through the ordinary preview/Apply path, without guessing tag names.
     pub fn compilation_field(&self) -> Option<TagField> {
-        let primary = self.file.format.primary_tag_type();
+        // Matroska has no compilation flag (#1023).
+        let primary = self.file.format.primary_tag_type()?;
         // Writes can add the primary block when the read block cannot hold the
         // flag (for example ID3v1-only MP3, RIFF INFO WAV or text-only AIFF).
         // A capable read block still wins, including Vorbis tags in an MP3.
@@ -1044,7 +1078,7 @@ impl TrackRead {
             .blocks
             .iter()
             .find(|block| block.read_from)
-            .map(|block| block.kind.to_tag_type())
+            .and_then(|block| block.kind.to_tag_type())
             .filter(|kind| ItemKey::FlagCompilation.map_key(*kind).is_some())
             .unwrap_or(primary);
         ItemKey::FlagCompilation.map_key(kind)?;
@@ -1679,6 +1713,81 @@ fn decode_id3v1_values(tags: &mut TagMap) {
 /// bytes of junk; 64 KiB is far enough to cover a padded or badly spliced file
 /// without being a licence to scan the whole thing.
 const STUBBORN_JUNK_BYTES: usize = 64 * 1024;
+
+/// Whether the file at `path` is a Matroska file, which this crate reads
+/// itself (#1023). Reads the first bytes only.
+fn is_matroska(path: &Path) -> Result<bool, TagIoError> {
+    Ok(crate::matroska::is_matroska(path)?)
+}
+
+/// [`TagEngine::read_with_props`] for a Matroska file (#1023): the fields,
+/// the properties, the one tag block and whether it has a cover, from one
+/// walk of the file.
+fn read_matroska(path: &Path) -> Result<TrackRead, TagIoError> {
+    let file = crate::matroska::read(path)?;
+    let mut tags = TagMap::new();
+    for (field, value) in file.fields() {
+        insert_read_value(&mut tags, field, false, value);
+    }
+    let props = matroska_props(&file);
+    let blocks = if file.has_tag_block() {
+        vec![TagBlock {
+            kind: TagBlockKind::Matroska,
+            read_from: true,
+        }]
+    } else {
+        Vec::new()
+    };
+    Ok(TrackRead {
+        file: TrackFile {
+            path: path.to_path_buf(),
+            format: AudioFormat::Matroska,
+            tags,
+        },
+        props,
+        blocks,
+        has_cover: file.has_cover(),
+    })
+}
+
+/// The audio properties a read of a Matroska file found (#1023).
+fn matroska_props(file: &crate::matroska::Matroska) -> AudioProps {
+    let audio = file.audio.as_ref();
+    AudioProps {
+        duration_secs: file.duration_secs.map_or(0, |secs| secs as u64),
+        bitrate_kbps: file.bitrate_kbps(),
+        sample_rate_hz: audio
+            .and_then(|a| a.sample_rate)
+            .filter(|rate| rate.is_finite() && *rate > 0.0 && *rate < f64::from(u32::MAX))
+            .map(|rate| rate.round() as u32),
+        channels: audio
+            .and_then(|a| a.channels)
+            .and_then(|count| u8::try_from(count).ok()),
+    }
+}
+
+/// The error of a write to a Matroska file, which this build cannot do yet
+/// (#1023). Every write entry point answers with it before it touches the file.
+fn matroska_not_writable(path: &Path) -> TagIoError {
+    TagIoError::UnsupportedFormat(format!(
+        "writing MKA files is not supported yet ({})",
+        path.display()
+    ))
+}
+
+/// The backend's tag type for a block kind it handles. The Matroska kind
+/// never gets here: the entry points answer for it first (#1023).
+fn backend_tag_type(kind: TagBlockKind) -> Result<TagType, TagIoError> {
+    kind.to_tag_type()
+        .ok_or_else(|| TagIoError::UnsupportedFormat(format!("{} tags", kind.name())))
+}
+
+/// The backend's container for a format it handles; see [`backend_tag_type`].
+fn backend_file_type(format: AudioFormat) -> Result<FileType, TagIoError> {
+    format
+        .to_lofty()
+        .ok_or_else(|| TagIoError::UnsupportedFormat(format.name().to_string()))
+}
 
 /// The container a path holds, for a caller that has no parse to take it from.
 ///
@@ -2965,6 +3074,9 @@ impl TagEngine {
     /// [`read`](Self::read) is this keeping only the first.
     pub fn read_with_props(path: &Path) -> Result<TrackRead, TagIoError> {
         guarded(path, || {
+            if is_matroska(path)? {
+                return read_matroska(path);
+            }
             let mut tagged_file = probe_file(path)?;
             // The container the file actually parsed as — which after #204 is not
             // always what a sniff of its first bytes says. Passed down so the
@@ -3130,6 +3242,9 @@ impl TagEngine {
     /// see the crate-level invariant.
     pub fn write(file: &TrackFile) -> Result<(), TagIoError> {
         guarded(&file.path, || {
+            if file.format == AudioFormat::Matroska || is_matroska(&file.path)? {
+                return Err(matroska_not_writable(&file.path));
+            }
             // A failed write leaves the file as it was, the steps that prepare
             // it for the writer included (#955).
             ogg_safe_write(&file.path, || {
@@ -3163,7 +3278,10 @@ impl TagEngine {
                     // The rating the same way (#654): the backend drops a rating it cannot
                     // parse instead of reporting it, so a `5` typed into the field deleted
                     // the file's rating.
-                    let tag_type = file.format.primary_tag_type();
+                    let tag_type = file
+                        .format
+                        .primary_tag_type()
+                        .ok_or_else(|| matroska_not_writable(&file.path))?;
                     for (field, value) in &file.tags {
                         if item_key_for(field, tag_type) == Some(ItemKey::Popularimeter)
                             && !is_writable_rating(value)
@@ -3175,7 +3293,7 @@ impl TagEngine {
                     }
                     drop_id3v2_extended_header(&file.path)?;
                     if file.format.uses_id3v2() {
-                        write_id3v2(&file.path, file.format.to_lofty(), &file.tags)?;
+                        write_id3v2(&file.path, backend_file_type(file.format)?, &file.tags)?;
                     } else {
                         write_generic(file)?;
                     }
@@ -3200,6 +3318,12 @@ impl TagEngine {
     /// player for the seek bar / total time.
     pub fn read_duration(path: &Path) -> Result<std::time::Duration, TagIoError> {
         guarded(path, || {
+            if is_matroska(path)? {
+                let secs = crate::matroska::read_without_fields(path)?
+                    .duration_secs
+                    .unwrap_or(0.0);
+                return Ok(std::time::Duration::from_secs_f64(secs));
+            }
             let tagged = probe_file(path)?;
             Ok(tagged.properties().duration())
         })
@@ -3212,6 +3336,9 @@ impl TagEngine {
     /// costs no more than asking for one.
     pub fn read_audio_props(path: &Path) -> Result<AudioProps, TagIoError> {
         guarded(path, || {
+            if is_matroska(path)? {
+                return Ok(matroska_props(&crate::matroska::read_without_fields(path)?));
+            }
             let tagged = probe_file(path)?;
             let props = tagged.properties();
             Ok(AudioProps {
@@ -3232,6 +3359,9 @@ impl TagEngine {
     /// never per row of a library.
     pub fn id3v2_revision(path: &Path) -> Result<Option<Id3v2Revision>, TagIoError> {
         guarded(path, || {
+            if is_matroska(path)? {
+                return Ok(None);
+            }
             // An MP3's or an AAC's leading tag states its revision in its header.
             if let Some(revision) = leading_id3v2_revision(path)? {
                 return Ok(Some(revision));
@@ -3260,6 +3390,9 @@ impl TagEngine {
     /// there. [`restore_id3v2_bytes`](Self::restore_id3v2_bytes) puts them back.
     pub fn dump_id3v2(path: &Path) -> Result<Option<Vec<u8>>, TagIoError> {
         guarded(path, || {
+            if is_matroska(path)? {
+                return Ok(None);
+            }
             let Some(container) = container_of(path)? else {
                 return Ok(None);
             };
@@ -3303,6 +3436,9 @@ impl TagEngine {
         revision: Option<Id3v2Revision>,
     ) -> Result<(), TagIoError> {
         guarded(path, || {
+            if is_matroska(path)? {
+                return Err(matroska_not_writable(path));
+            }
             ensure_audio_after_tags(path)?;
             ensure_mp4_layout_the_writer_keeps(path)?;
             ensure_nothing_before_id3v2(path)?;
@@ -3359,6 +3495,9 @@ impl TagEngine {
     /// travel beside this as [`TagBlockContent::covers`].
     pub fn dump_vorbis(path: &Path) -> Result<Option<Vec<u8>>, TagIoError> {
         guarded(path, || {
+            if is_matroska(path)? {
+                return Ok(None);
+            }
             let Some(container) = container_of(path)? else {
                 return Ok(None);
             };
@@ -3378,6 +3517,9 @@ impl TagEngine {
         covers: &[CoverArt],
     ) -> Result<(), TagIoError> {
         guarded(path, || {
+            if is_matroska(path)? {
+                return Err(matroska_not_writable(path));
+            }
             ogg_safe_write(path, || {
                 ensure_audio_after_tags(path)?;
                 ensure_mp4_layout_the_writer_keeps(path)?;
@@ -3429,6 +3571,9 @@ impl TagEngine {
             return Ok(None);
         }
         guarded(path, || {
+            if is_matroska(path)? {
+                return Ok(None);
+            }
             let tagged = probe_file(path)?;
             if AudioFormat::from_lofty(tagged.file_type())?.uses_id3v2() {
                 return Ok(None);
@@ -3465,7 +3610,10 @@ impl TagEngine {
         items: &[String],
     ) -> Result<bool, TagIoError> {
         let file = TagEngine::read(path)?;
-        if file.format.uses_id3v2() || !file.tags.contains_key(field) {
+        if file.format.uses_id3v2()
+            || file.format == AudioFormat::Matroska
+            || !file.tags.contains_key(field)
+        {
             return Ok(false);
         }
         guarded(path, || {
@@ -3479,6 +3627,9 @@ impl TagEngine {
 
     pub fn set_id3v2_revision(path: &Path, revision: Id3v2Revision) -> Result<bool, TagIoError> {
         guarded(path, || {
+            if is_matroska(path)? {
+                return Err(matroska_not_writable(path));
+            }
             ensure_audio_after_tags(path)?;
             ensure_mp4_layout_the_writer_keeps(path)?;
             ensure_nothing_before_id3v2(path)?;
@@ -3510,6 +3661,9 @@ impl TagEngine {
     /// [`id3v2_text_to_unicode`](Self::id3v2_text_to_unicode) would rewrite.
     pub fn has_legacy_id3v2_text(path: &Path) -> Result<bool, TagIoError> {
         guarded(path, || {
+            if is_matroska(path)? {
+                return Ok(false);
+            }
             let Some(page) = legacy_code_page() else {
                 return Ok(false);
             };
@@ -3528,6 +3682,9 @@ impl TagEngine {
     /// Unicode, so such a file gets an ID3v2 tag to hold its text.
     pub fn has_legacy_id3v1_text_only(path: &Path) -> Result<bool, TagIoError> {
         guarded(path, || {
+            if is_matroska(path)? {
+                return Ok(false);
+            }
             let Some(page) = legacy_code_page() else {
                 return Ok(false);
             };
@@ -3551,6 +3708,9 @@ impl TagEngine {
     /// Only [`Executor`](crate::plan::Executor) should call this.
     pub fn id3v2_text_to_unicode(path: &Path) -> Result<bool, TagIoError> {
         guarded(path, || {
+            if is_matroska(path)? {
+                return Err(matroska_not_writable(path));
+            }
             let Some(page) = legacy_code_page() else {
                 return Ok(false);
             };
@@ -3587,8 +3747,27 @@ impl TagEngine {
         kind: TagBlockKind,
     ) -> Result<Option<TagBlockContent>, TagIoError> {
         guarded(path, || {
+            // The Matroska kind is in Matroska files only, and those hold no
+            // other kind (#1023).
+            if is_matroska(path)? {
+                if kind != TagBlockKind::Matroska {
+                    return Ok(None);
+                }
+                let file = crate::matroska::read(path)?;
+                if !file.has_tag_block() {
+                    return Ok(None);
+                }
+                let mut tags = TagMap::new();
+                for (field, value) in file.fields() {
+                    insert_read_value(&mut tags, field, false, value);
+                }
+                let covers = file.covers(path)?;
+                return Ok(Some(TagBlockContent { tags, covers }));
+            }
+            let Some(tag_type) = kind.to_tag_type() else {
+                return Ok(None);
+            };
             let tagged = probe_file(path)?;
-            let tag_type = kind.to_tag_type();
             let Some(tag) = tagged.tag(tag_type) else {
                 return Ok(None);
             };
@@ -3624,6 +3803,9 @@ impl TagEngine {
     /// Only [`Executor`](crate::plan::Executor) should call this.
     pub fn remove_block(path: &Path, kind: TagBlockKind) -> Result<(), TagIoError> {
         guarded(path, || {
+            if is_matroska(path)? {
+                return Err(matroska_not_writable(path));
+            }
             ogg_safe_write(path, || {
                 ensure_audio_after_tags(path)?;
                 ensure_mp4_layout_the_writer_keeps(path)?;
@@ -3645,8 +3827,7 @@ impl TagEngine {
                     .read(true)
                     .write(true)
                     .open(path)?;
-                kind.to_tag_type()
-                    .remove_from(&mut handle, write_options())?;
+                backend_tag_type(kind)?.remove_from(&mut handle, write_options())?;
                 Ok(())
             })
         })
@@ -3682,6 +3863,9 @@ impl TagEngine {
         content: &TagBlockContent,
     ) -> Result<(), TagIoError> {
         guarded(path, || {
+            if is_matroska(path)? {
+                return Err(matroska_not_writable(path));
+            }
             ogg_safe_write(path, || {
                 ensure_audio_after_tags(path)?;
                 ensure_mp4_layout_the_writer_keeps(path)?;
@@ -3698,13 +3882,13 @@ impl TagEngine {
                     (TagBlockKind::Id3v2, None) => id3_write_options(),
                     _ => write_options(),
                 };
-                let mut tag = tag_for_block(kind, content);
+                let tag_type = backend_tag_type(kind)?;
+                let mut tag = tag_for_block(kind, tag_type, content);
                 // The fields the generic tag cannot carry go onto the concrete one by
                 // name (#616), the way an ordinary write puts them there.
-                let named: Vec<(String, String)> =
-                    raw_custom_fields(&content.tags, kind.to_tag_type())
-                        .map(|(name, value)| (name.to_string(), value.to_string()))
-                        .collect();
+                let named: Vec<(String, String)> = raw_custom_fields(&content.tags, tag_type)
+                    .map(|(name, value)| (name.to_string(), value.to_string()))
+                    .collect();
                 match kind {
                     TagBlockKind::Id3v2 => {
                         let mut id3 = Id3v2Tag::from(tag);
@@ -3784,6 +3968,10 @@ impl TagEngine {
     /// Every image the file carries (#56), in the order the tag holds them.
     pub fn read_covers(path: &Path) -> Result<Vec<CoverArt>, TagIoError> {
         guarded(path, || {
+            if is_matroska(path)? {
+                let file = crate::matroska::read_without_fields(path)?;
+                return Ok(file.covers(path)?);
+            }
             let tagged = probe_file(path)?;
             let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) else {
                 return Ok(Vec::new());
@@ -3823,6 +4011,9 @@ impl TagEngine {
     /// Only [`Executor`](crate::plan::Executor) should call this.
     pub fn write_covers(path: &Path, covers: &[CoverArt]) -> Result<(), TagIoError> {
         guarded(path, || {
+            if is_matroska(path)? {
+                return Err(matroska_not_writable(path));
+            }
             ogg_safe_write(path, || {
                 ensure_audio_after_tags(path)?;
                 ensure_mp4_layout_the_writer_keeps(path)?;
@@ -3873,7 +4064,12 @@ impl TagEngine {
                 match tag.tag_type() {
                     TagType::VorbisComments | TagType::Ape => {
                         let file = Self::read(path)?;
-                        save_with_custom_items(path, file.format.to_lofty(), tag, &file.tags)?;
+                        save_with_custom_items(
+                            path,
+                            backend_file_type(file.format)?,
+                            tag,
+                            &file.tags,
+                        )?;
                     }
                     TagType::Mp4Ilst => {
                         let mut ilst = Ilst::from(tag);
@@ -7077,7 +7273,7 @@ fn write_generic_with(
         .primary_tag()
         .or_else(|| tagged.first_tag())
         .cloned()
-        .unwrap_or_else(|| Tag::new(file.format.primary_tag_type()));
+        .unwrap_or_else(|| Tag::new(file.format.primary_tag_type().unwrap_or(TagType::Ape)));
     let tag_type = tag.tag_type();
     // A single-value field the file holds several values of reads as the last
     // of them, and writing that one back cut the rest (#649). Where the model
@@ -7142,7 +7338,7 @@ fn write_generic_with(
             }
         }
     }
-    save_with_custom_items(&file.path, file.format.to_lofty(), tag, &file.tags)
+    save_with_custom_items(&file.path, backend_file_type(file.format)?, tag, &file.tags)
 }
 
 /// Save a generic tag, putting the custom fields it cannot carry onto the
