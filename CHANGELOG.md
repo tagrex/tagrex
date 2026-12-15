@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A cover change, a switch of the ID3v2 revision and the undo snapshot no
+  longer keep unsynchronisation and data length flags over data that is written
+  without them. Such a tag could not be read after the change, a cover with
+  `FF 00` bytes in it came back damaged, and a chapter whose frames had these
+  flags was lost on the next edit
+  ([#1020](https://github.com/tagrex/tagrex/issues/1020)).
+
 ## [1.16.0] - 2026-12-13
 
 An online import now pairs files with release tracks by evidence and stops to

@@ -3268,7 +3268,7 @@ impl TagEngine {
             };
             tag.retain(|frame| !matches!(frame, Frame::Picture(_)));
             let mut bytes = Vec::new();
-            tag.dump_to(&mut bytes, write_options())?;
+            flagged_as_written(&tag).dump_to(&mut bytes, write_options())?;
             Ok(Some(bytes))
         })
     }
@@ -5145,6 +5145,7 @@ fn save_id3v2_tag_with(
     tag: &Id3v2Tag,
     options: WriteOptions,
 ) -> Result<(), TagIoError> {
+    let tag = &flagged_as_written(tag);
     // What a 2.3 write would drop, put back into the block it produces (#667).
     // The options say which revision only through equality: no getter.
     let dropped = if options == { options }.use_id3v23(true) {
@@ -5177,6 +5178,39 @@ fn save_id3v2_tag_with(
         }
     }
     Ok(())
+}
+
+/// `tag` with flags that say what the backend is about to write: plain data
+/// (#1020). It reads an unsynchronised or compressed frame into plain data and
+/// writes it back that way, but keeps the flags the frame and the tag came with,
+/// and a reader that follows them then fails on the frame or takes the zero out
+/// of every `FF 00` in it. An encrypted frame is raw bytes that still are what
+/// its flags say, and stays as it is. The frames inside a chapter or a table of
+/// contents are written the same way, so theirs go too.
+fn flagged_as_written(tag: &Id3v2Tag) -> Id3v2Tag {
+    let mut tag = tag.clone();
+    let mut flags = *tag.flags();
+    flags.unsynchronisation = false;
+    tag.set_flags(flags);
+    tag.retain_mut(flag_as_written);
+    tag
+}
+
+/// [`flagged_as_written`] for one frame and the frames it holds.
+fn flag_as_written(frame: &mut Frame<'static>) -> bool {
+    let mut flags = frame.flags();
+    if flags.encryption.is_none() {
+        flags.unsynchronisation = false;
+        flags.data_length_indicator = None;
+        flags.compression = false;
+        frame.set_flags(flags);
+    }
+    match frame {
+        Frame::Chapter(chapter) => chapter.children.retain_mut(flag_as_written),
+        Frame::TableOfContents(contents) => contents.children.retain_mut(flag_as_written),
+        _ => {}
+    }
+    true
 }
 
 /// The frames the backend discards from an ID3v2.3 write as 2.4-only (#667).
