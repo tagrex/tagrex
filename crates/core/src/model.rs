@@ -15,8 +15,8 @@ use lofty::file::{AudioFile, FileType, TaggedFileExt};
 use lofty::flac::FlacFile;
 use lofty::id3::v1::Id3v1Tag;
 use lofty::id3::v2::{
-    BinaryFrame, CommentFrame, ExtendedTextFrame, ExtendedUrlFrame, Frame, FrameId, Id3v2Tag,
-    Id3v2Version, TextInformationFrame, TimestampFrame,
+    BinaryFrame, CommentFrame, ExtendedTextFrame, ExtendedUrlFrame, Frame, FrameId, FrameList,
+    Id3v2Tag, Id3v2Version, TextInformationFrame, TimestampFrame,
 };
 use lofty::iff::aiff::{AiffFile, AiffTextChunks};
 use lofty::iff::wav::{RiffInfoList, WavFile};
@@ -3266,6 +3266,18 @@ impl TagEngine {
             let Some(mut tag) = read_id3v2(path, container, custom_item_options())? else {
                 return Ok(None);
             };
+            // The backend skips the pictures inside a chapter frame too when it
+            // skips pictures, and those stay in the block (#1022). Only a tag
+            // with chapter frames pays for reading the pictures.
+            if (&tag)
+                .into_iter()
+                .any(|frame| matches!(frame, Frame::Chapter(_) | Frame::TableOfContents(_)))
+            {
+                let Some(full) = read_id3v2(path, container, tag_only_options())? else {
+                    return Ok(None);
+                };
+                tag = full;
+            }
             tag.retain(|frame| !matches!(frame, Frame::Picture(_)));
             let mut bytes = Vec::new();
             flagged_as_written(&tag).dump_to(&mut bytes, write_options())?;
@@ -3307,7 +3319,9 @@ impl TagEngine {
             for _ in 0..SILENT_MPEG_FRAMES {
                 synthetic.extend_from_slice(&silence);
             }
-            let mut tag = MpegFile::read_from(&mut Cursor::new(synthetic), custom_item_options())?
+            // With the pictures, so those of a chapter frame come back (#1022).
+            // The tag's own pictures are `covers`, whatever the block holds.
+            let mut tag = MpegFile::read_from(&mut Cursor::new(synthetic), tag_only_options())?
                 .id3v2()
                 .cloned()
                 .ok_or_else(|| {
@@ -3315,6 +3329,7 @@ impl TagEngine {
                         "the journaled ID3v2 block did not parse".to_string(),
                     )
                 })?;
+            tag.retain(|frame| !matches!(frame, Frame::Picture(_)));
             // The parse just now trims a timestamp the same way a file read does;
             // the bytes still hold its text (#504).
             keep_timestamp_text(&mut tag, bytes);
@@ -6232,6 +6247,39 @@ fn chapter_frame_nests(
     version: u8,
     tag_unsync: bool,
 ) -> bool {
+    let Some(chapter) = chapter_frame_parts(body, id, flags, version, tag_unsync) else {
+        return false;
+    };
+    let mut at = chapter.frames_start;
+    while let Some(inner) = id3v2_frame_at(&chapter.body, at, version) {
+        if matches!(&inner.id, b"CHAP" | b"CTOC") {
+            return true;
+        }
+        at = inner.next;
+    }
+    false
+}
+
+/// A CHAP or CTOC frame body taken apart by [`chapter_frame_parts`].
+struct ChapterParts {
+    /// The element id, which names the chapter in the tag.
+    element_id: String,
+    /// The body without its grouping byte, data length and unsynchronisation.
+    body: Vec<u8>,
+    /// Where in `body` the frames the chapter holds start.
+    frames_start: usize,
+}
+
+/// The body of a CHAP or CTOC frame, `id` and `flags` from its header, as
+/// plain bytes, with its element id and where its own frames start. `None`
+/// for a body this cannot make sense of (compressed, encrypted, cut short).
+fn chapter_frame_parts(
+    body: &[u8],
+    id: &[u8; 4],
+    flags: [u8; 2],
+    version: u8,
+    tag_unsync: bool,
+) -> Option<ChapterParts> {
     let (compressed, encrypted, grouped, length_indicator, unsync) = if version == 4 {
         (
             flags[1] & 0x08 != 0,
@@ -6250,51 +6298,38 @@ fn chapter_frame_nests(
         )
     };
     if compressed || encrypted {
-        return false;
+        return None;
     }
     let prefix = usize::from(grouped) + 4 * usize::from(length_indicator);
-    let Some(body) = body.get(prefix..) else {
-        return false;
-    };
-    let unsynchronised;
+    let body = body.get(prefix..)?;
     let body = if unsync {
-        unsynchronised = without_unsynchronisation(body);
-        &unsynchronised[..]
+        without_unsynchronisation(body)
     } else {
-        body
+        body.to_vec()
     };
     // The element id ends at its first zero byte. A chapter then has 16 bytes
     // of times and offsets; a table of contents has its flags, the number of
     // entries and the entries, each ending in a zero byte.
-    let Some(nul) = body.iter().position(|b| *b == 0) else {
-        return false;
-    };
+    let nul = body.iter().position(|b| *b == 0)?;
+    let element_id = body[..nul].iter().map(|&b| char::from(b)).collect();
     let mut pos = nul + 1;
     if id == b"CHAP" {
         pos += 16;
     } else {
-        let Some(&count) = body.get(pos + 1) else {
-            return false;
-        };
+        let &count = body.get(pos + 1)?;
         pos += 2;
         for _ in 0..count {
-            let Some(end) = body
+            let end = body
                 .get(pos..)
-                .and_then(|rest| rest.iter().position(|b| *b == 0))
-            else {
-                return false;
-            };
+                .and_then(|rest| rest.iter().position(|b| *b == 0))?;
             pos += end + 1;
         }
     }
-    let mut at = pos;
-    while let Some(inner) = id3v2_frame_at(body, at, version) {
-        if matches!(&inner.id, b"CHAP" | b"CTOC") {
-            return true;
-        }
-        at = inner.next;
-    }
-    false
+    Some(ChapterParts {
+        element_id,
+        body,
+        frames_start: pos,
+    })
 }
 
 /// `data` with the zero byte after every `0xFF` taken out, the way a tag or a
@@ -6732,10 +6767,21 @@ fn verbatim_timestamp_frame(id: &str, text: &str) -> Option<Frame<'static>> {
     Some(Frame::Binary(BinaryFrame::new(id, data)))
 }
 
-/// Whether `tag` holds a user-defined link (`WXXX`).
+/// Whether `tag` holds a user-defined link (`WXXX`), at the top or inside a
+/// chapter frame.
 fn has_links(tag: &Id3v2Tag) -> bool {
-    tag.into_iter()
-        .any(|frame| matches!(frame, Frame::UserUrl(_)))
+    tag.into_iter().any(|frame| match frame {
+        Frame::UserUrl(_) => true,
+        Frame::Chapter(chapter) => chapter
+            .children
+            .iter()
+            .any(|child| matches!(child, Frame::UserUrl(_))),
+        Frame::TableOfContents(contents) => contents
+            .children
+            .iter()
+            .any(|child| matches!(child, Frame::UserUrl(_))),
+        _ => false,
+    })
 }
 
 /// Swap the links (`WXXX`) the backend cannot write back as they are for
@@ -6744,7 +6790,8 @@ fn has_links(tag: &Id3v2Tag) -> bool {
 /// so the others come back from `block`, the tag as it is on disk (#1010). And
 /// the write puts the URL in the encoding of the description, where the
 /// standard and the parse have ISO-8859-1, so a UTF-16 description cost the
-/// link its URL (#1019). A link of neither kind stays the frame it is.
+/// link its URL (#1019). A link of neither kind stays the frame it is. The
+/// links a chapter frame holds get the same, inside that frame (#1021).
 fn keep_links(tag: &mut Id3v2Tag, block: &[u8]) {
     if !has_links(tag) {
         return;
@@ -6760,16 +6807,23 @@ fn keep_links(tag: &mut Id3v2Tag, block: &[u8]) {
             }
         }
     }
-    let verbatim: Vec<ExtendedUrlFrame<'static>> = links
-        .iter()
-        .filter(|link| {
-            link.encoding != TextEncoding::Latin1
-                || links
-                    .iter()
-                    .any(|own| own.description == link.description && own.content != link.content)
-        })
-        .cloned()
-        .collect();
+    let verbatim = verbatim_links(&links);
+    let chapters = chapter_links_in_block(block);
+    tag.retain_mut(|frame| {
+        let (kind, element_id, children) = match frame {
+            Frame::Chapter(chapter) => (b"CHAP", &chapter.id, &mut chapter.children),
+            Frame::TableOfContents(contents) => (b"CTOC", &contents.id, &mut contents.children),
+            _ => return true,
+        };
+        // Of two frames of one kind with one element id the parse keeps the
+        // last, so that is the one on disk this frame is.
+        let on_disk = chapters
+            .iter()
+            .rfind(|(own_kind, id, _)| own_kind == kind && id == element_id)
+            .map_or(&[][..], |(_, _, links)| &links[..]);
+        keep_chapter_links(children, on_disk);
+        true
+    });
     tag.retain(|frame| {
         let Frame::UserUrl(link) = frame else {
             return true;
@@ -6781,6 +6835,75 @@ fn keep_links(tag: &mut Id3v2Tag, block: &[u8]) {
     for link in verbatim {
         tag.insert(verbatim_link_frame(&link));
     }
+}
+
+/// Those of `links` the backend cannot write back as they are: a description
+/// not in ISO-8859-1 (#1019), or one that more than one URL shares (#1010).
+fn verbatim_links(links: &[ExtendedUrlFrame<'static>]) -> Vec<ExtendedUrlFrame<'static>> {
+    links
+        .iter()
+        .filter(|link| {
+            link.encoding != TextEncoding::Latin1
+                || links
+                    .iter()
+                    .any(|own| own.description == link.description && own.content != link.content)
+        })
+        .cloned()
+        .collect()
+}
+
+/// [`keep_links`] for the frames a chapter frame holds, `on_disk` the links
+/// the chapter holds on disk. Each link that needs it becomes a verbatim frame
+/// where the parse left the link of its description, so the other frames of
+/// the chapter keep their order (#1021).
+fn keep_chapter_links(children: &mut FrameList<'static>, on_disk: &[ExtendedUrlFrame<'static>]) {
+    let mut links = on_disk.to_vec();
+    for child in children.iter() {
+        if let Frame::UserUrl(link) = child {
+            let known = links
+                .iter()
+                .any(|own| own.description == link.description && own.content == link.content);
+            if !known {
+                links.push(link.clone());
+            }
+        }
+    }
+    let verbatim = verbatim_links(&links);
+    if verbatim.is_empty() {
+        return;
+    }
+    let mut placed: Vec<&str> = Vec::new();
+    let mut kept = FrameList::new();
+    for child in std::mem::take(children) {
+        let description = match &child {
+            Frame::UserUrl(link)
+                if verbatim
+                    .iter()
+                    .any(|own| own.description == link.description) =>
+            {
+                link.description.to_string()
+            }
+            _ => {
+                kept.insert(child);
+                continue;
+            }
+        };
+        if placed.contains(&description.as_str()) {
+            continue;
+        }
+        for link in verbatim.iter().filter(|own| own.description == description) {
+            kept.insert(verbatim_link_frame(link));
+        }
+        if let Some(own) = verbatim.iter().find(|own| own.description == description) {
+            placed.push(&own.description);
+        }
+    }
+    for link in &verbatim {
+        if !placed.contains(&&*link.description) {
+            kept.insert(verbatim_link_frame(link));
+        }
+    }
+    *children = kept;
 }
 
 /// `link` as a frame the backend writes byte for byte: the description in
@@ -6826,29 +6949,88 @@ fn links_in_block(block: &[u8]) -> Vec<ExtendedUrlFrame<'static>> {
         &block[10..end]
     };
 
-    let mut silence = vec![0xFF, 0xFB, 0x90, 0x00];
-    silence.resize(SILENT_MPEG_FRAME_LEN, 0);
     let mut links = Vec::new();
     let mut pos = 0;
     while let Some(frame) = id3v2_frame_at(frames, pos, version) {
         if &frame.id == b"WXXX" {
-            let alone = &frames[pos..frame.next];
-            let mut probe = block[..5].to_vec();
-            probe.push(flags);
-            probe.extend_from_slice(&syncsafe_bytes(alone.len() as u32));
-            probe.extend_from_slice(alone);
-            for _ in 0..SILENT_MPEG_FRAMES {
-                probe.extend_from_slice(&silence);
-            }
-            if let Ok(parsed) = MpegFile::read_from(&mut Cursor::new(probe), tag_only_options()) {
-                for frame in parsed.id3v2().into_iter().flatten() {
-                    if let Frame::UserUrl(link) = frame {
-                        links.push(link.clone());
+            links.extend(probe_link(&block[..5], flags, &frames[pos..frame.next]));
+        }
+        pos = frame.next;
+    }
+    links
+}
+
+/// The links (`WXXX`) each chapter frame (CHAP, CTOC) of an ID3v2.3 or 2.4
+/// block holds, in order, by the frame id and the element id of the chapter
+/// (#1021). Every chapter frame is listed, also one without links.
+#[allow(clippy::type_complexity)]
+fn chapter_links_in_block(block: &[u8]) -> Vec<([u8; 4], String, Vec<ExtendedUrlFrame<'static>>)> {
+    let plain = without_id3v2_extended_header(block);
+    let block = plain.as_deref().unwrap_or(block);
+    if block.len() < 10 || &block[..3] != b"ID3" || !matches!(block[3], 3 | 4) {
+        return Vec::new();
+    }
+    let version = block[3];
+    let end = (10 + syncsafe_u32(&block[6..10]) as usize).min(block.len());
+    let tag_unsync = block[5] & 0x80 != 0;
+    let synchronised;
+    let frames = if version == 3 && tag_unsync {
+        synchronised = without_unsynchronisation(&block[10..end]);
+        &synchronised[..]
+    } else {
+        &block[10..end]
+    };
+
+    let mut chapters = Vec::new();
+    let mut pos = 0;
+    while let Some(frame) = id3v2_frame_at(frames, pos, version) {
+        if matches!(&frame.id, b"CHAP" | b"CTOC") {
+            // A 2.3 tag is free of unsynchronisation here already, and so are
+            // the frames inside a chapter once its body is.
+            let chapter = chapter_frame_parts(
+                &frames[frame.body.clone()],
+                &frame.id,
+                frame.flags,
+                version,
+                version == 4 && tag_unsync,
+            );
+            if let Some(chapter) = chapter {
+                let mut links = Vec::new();
+                let mut at = chapter.frames_start;
+                while let Some(inner) = id3v2_frame_at(&chapter.body, at, version) {
+                    if &inner.id == b"WXXX" {
+                        links.extend(probe_link(&block[..5], 0, &chapter.body[at..inner.next]));
                     }
+                    at = inner.next;
                 }
+                chapters.push((frame.id, chapter.element_id, links));
             }
         }
         pos = frame.next;
+    }
+    chapters
+}
+
+/// The link `frame`, one whole `WXXX` frame, holds, parsed by the backend on
+/// its own in a tag with the first five bytes `head` and the flags `flags`,
+/// behind silent MPEG frames, so it reads exactly as it does in the whole tag.
+fn probe_link(head: &[u8], flags: u8, frame: &[u8]) -> Vec<ExtendedUrlFrame<'static>> {
+    let mut silence = vec![0xFF, 0xFB, 0x90, 0x00];
+    silence.resize(SILENT_MPEG_FRAME_LEN, 0);
+    let mut probe = head.to_vec();
+    probe.push(flags);
+    probe.extend_from_slice(&syncsafe_bytes(frame.len() as u32));
+    probe.extend_from_slice(frame);
+    for _ in 0..SILENT_MPEG_FRAMES {
+        probe.extend_from_slice(&silence);
+    }
+    let mut links = Vec::new();
+    if let Ok(parsed) = MpegFile::read_from(&mut Cursor::new(probe), tag_only_options()) {
+        for frame in parsed.id3v2().into_iter().flatten() {
+            if let Frame::UserUrl(link) = frame {
+                links.push(link.clone());
+            }
+        }
     }
     links
 }
@@ -9468,5 +9650,202 @@ mod tests {
         keep_links(&mut tag, &block);
         assert_eq!(tag, before);
         assert_eq!((&tag).into_iter().count(), 2);
+    }
+
+    /// The body of a chapter frame: a CHAP when `toc` is false, else a CTOC
+    /// with no entries, around `frames` laid out as `version` does.
+    fn chapter_body(
+        version: u8,
+        toc: bool,
+        element_id: &str,
+        frames: &[(&[u8; 4], &[u8])],
+    ) -> Vec<u8> {
+        let mut body = element_id.as_bytes().to_vec();
+        body.push(0);
+        if toc {
+            body.extend_from_slice(&[0x03, 0]);
+        } else {
+            body.extend_from_slice(&[
+                0, 0, 0, 0, 0, 0, 0x03, 0xE8, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+            ]);
+        }
+        for (id, data) in frames {
+            body.extend_from_slice(*id);
+            if version == 4 {
+                body.extend_from_slice(&syncsafe_bytes(data.len() as u32));
+            } else {
+                body.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            }
+            body.extend_from_slice(&[0, 0]);
+            body.extend_from_slice(data);
+        }
+        body
+    }
+
+    /// The links of every chapter frame are found, in order, by the element id
+    /// of the chapter, whichever way the tag is laid out (#1021).
+    #[test]
+    fn every_link_of_a_chapter_is_found() {
+        let first = b"\x01\xFF\xFEs\0\0\0http://a.example/1".as_slice();
+        let second = b"\0s\0http://a.example/2".as_slice();
+        let third = b"\0t\0http://a.example/3".as_slice();
+        for (version, flags) in [(3, 0), (3, 0x80), (4, 0), (4, 0x80)] {
+            let chapter = chapter_body(
+                version,
+                false,
+                "ch1",
+                &[(b"WXXX", first), (b"TIT2", b"\0One"), (b"WXXX", second)],
+            );
+            let contents = chapter_body(version, true, "toc", &[(b"WXXX", third)]);
+            let block = link_block(
+                version,
+                flags,
+                &[
+                    (b"WXXX", b"\0top\0http://a.example/0"),
+                    (b"CHAP", &chapter),
+                    (b"CTOC", &contents),
+                ],
+            );
+            let found: Vec<(String, Vec<(String, String)>)> = chapter_links_in_block(&block)
+                .into_iter()
+                .filter(|(_, _, links)| !links.is_empty())
+                .map(|(_, id, links)| {
+                    let links = links
+                        .iter()
+                        .map(|link| (link.description.to_string(), link.content.to_string()))
+                        .collect();
+                    (id, links)
+                })
+                .collect();
+            let pair = |d: &str, u: &str| (d.to_string(), u.to_string());
+            assert_eq!(
+                found,
+                [
+                    (
+                        "ch1".to_string(),
+                        vec![
+                            pair("s", "http://a.example/1"),
+                            pair("s", "http://a.example/2")
+                        ]
+                    ),
+                    ("toc".to_string(), vec![pair("t", "http://a.example/3")]),
+                ],
+                "version {version}, flags {flags:#x}"
+            );
+        }
+    }
+
+    /// The links a chapter needs written verbatim take the place the parse
+    /// left for their description, and the other frames keep their order
+    /// (#1021). A link the backend writes as it is stays its own frame.
+    #[test]
+    fn chapter_links_keep_their_place() {
+        let title = Frame::Text(TextInformationFrame::new(
+            FrameId::Valid("TIT2".into()),
+            TextEncoding::Latin1,
+            "One".to_string(),
+        ));
+        let first = ExtendedUrlFrame::new(TextEncoding::UTF16, "s", "http://a.example/1");
+        let second = ExtendedUrlFrame::new(TextEncoding::Latin1, "s", "http://a.example/2");
+        let plain = ExtendedUrlFrame::new(TextEncoding::Latin1, "t", "http://a.example/3");
+        let mut children = FrameList::new();
+        children.insert(Frame::UserUrl(plain.clone()));
+        children.insert(Frame::UserUrl(second.clone()));
+        children.insert(title.clone());
+        keep_chapter_links(
+            &mut children,
+            &[first.clone(), second.clone(), plain.clone()],
+        );
+        assert_eq!(
+            children.to_vec(),
+            [
+                Frame::UserUrl(plain.clone()),
+                verbatim_link_frame(&first),
+                verbatim_link_frame(&second),
+                title,
+            ]
+        );
+
+        let mut alone = FrameList::new();
+        alone.insert(Frame::UserUrl(plain.clone()));
+        keep_chapter_links(&mut alone, std::slice::from_ref(&plain));
+        assert_eq!(alone.to_vec(), [Frame::UserUrl(plain)]);
+    }
+
+    /// A chapter frame gets the links of its own frame on disk, also when a
+    /// CHAP and a CTOC, or two CHAPs, share an element id against the
+    /// standard (#1021). Of two CHAPs with one id the parse keeps the last.
+    #[test]
+    fn chapter_links_stay_with_their_own_frame() {
+        let links_of = |tag: &Id3v2Tag, kind: &str| -> Vec<Vec<u8>> {
+            let mut found = Vec::new();
+            for frame in tag {
+                let children = match (frame, kind) {
+                    (Frame::Chapter(chapter), "CHAP") => &chapter.children,
+                    (Frame::TableOfContents(contents), "CTOC") => &contents.children,
+                    _ => continue,
+                };
+                for child in children.iter() {
+                    match child {
+                        Frame::Binary(binary) => found.push(binary.data.to_vec()),
+                        Frame::UserUrl(link) => {
+                            found.push(format!("{}={}", link.description, link.content).into())
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            found
+        };
+        let utf16 = b"\x01\xFF\xFEs\0\0\0http://a/A".as_slice();
+        let shared = [
+            (b"CHAP", chapter_body(4, false, "x", &[(b"WXXX", utf16)])),
+            (
+                b"CTOC",
+                chapter_body(4, true, "x", &[(b"WXXX", b"\0t\0http://b/B")]),
+            ),
+        ];
+        let twice = [
+            (b"CHAP", chapter_body(4, false, "x", &[(b"WXXX", utf16)])),
+            (
+                b"CHAP",
+                chapter_body(
+                    4,
+                    false,
+                    "x",
+                    &[(b"WXXX", b"\0t\0http://b/B"), (b"WXXX", b"\0t\0http://b/C")],
+                ),
+            ),
+        ];
+        for (frames, chap, toc) in [
+            (
+                &shared,
+                vec![b"\x01\xFF\xFEs\0\0\0http://a/A".to_vec()],
+                vec![b"t=http://b/B".to_vec()],
+            ),
+            (
+                &twice,
+                vec![b"\0t\0http://b/B".to_vec(), b"\0t\0http://b/C".to_vec()],
+                vec![],
+            ),
+        ] {
+            let frames: Vec<(&[u8; 4], &[u8])> =
+                frames.iter().map(|(id, body)| (*id, &body[..])).collect();
+            let block = link_block(4, 0, &frames);
+            let mut probe = block.clone();
+            let mut silence = vec![0xFF, 0xFB, 0x90, 0x00];
+            silence.resize(SILENT_MPEG_FRAME_LEN, 0);
+            for _ in 0..SILENT_MPEG_FRAMES {
+                probe.extend_from_slice(&silence);
+            }
+            let mut tag = MpegFile::read_from(&mut Cursor::new(probe), tag_only_options())
+                .unwrap()
+                .id3v2()
+                .cloned()
+                .unwrap();
+            keep_links(&mut tag, &block);
+            assert_eq!(links_of(&tag, "CHAP"), chap);
+            assert_eq!(links_of(&tag, "CTOC"), toc);
+        }
     }
 }

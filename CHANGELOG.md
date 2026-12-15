@@ -21,6 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `FF 00` bytes in it came back damaged, and a chapter whose frames had these
   flags was lost on the next edit
   ([#1020](https://github.com/tagrex/tagrex/issues/1020)).
+- The links (`WXXX`) inside a chapter frame (`CHAP`, `CTOC`) now come through
+  a tag write the same way: each link stays in its own chapter with its URL,
+  also when two links share a description or the description is in UTF-16
+  ([#1021](https://github.com/tagrex/tagrex/issues/1021)).
+- An undo no longer drops the pictures inside a chapter frame. Undo of a
+  removed tag, of a conversion, of a fixed encoding and the rollback of a
+  cancelled batch wrote the chapters back without them
+  ([#1022](https://github.com/tagrex/tagrex/issues/1022)).
 
 ## [1.16.0] - 2026-12-13
 
