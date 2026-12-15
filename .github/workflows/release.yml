@@ -47,16 +47,21 @@ jobs:
           - name: windows-arm64
             runner: windows-11-arm
             bundles: nsis
+          # The AppImage has its own step below (#1017).
           - name: linux-arm64
             runner: ubuntu-24.04-arm
-            bundles: deb,rpm,appimage
+            bundles: deb,rpm
+            arch: aarch64
+            appimage_arch: aarch64
           # x86-64
           - name: windows-x64
             runner: windows-latest
             bundles: nsis
           - name: linux-x64
             runner: ubuntu-22.04
-            bundles: deb,rpm,appimage
+            bundles: deb,rpm
+            arch: x86_64
+            appimage_arch: amd64
     steps:
       - uses: actions/checkout@v7
 
@@ -86,7 +91,8 @@ jobs:
             libssl-dev \
             libasound2-dev \
             patchelf \
-            libfuse2
+            libfuse2 \
+            zsync
 
       - name: Install Tauri CLI
         run: cargo install tauri-cli --version "^2" --locked
@@ -99,6 +105,53 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: cargo tauri build --bundles ${{ matrix.bundles }} --config app/tauri.updater.conf.json ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+
+      # The AppImage is built after the packages (#1017). Its desktop entry gets
+      # the X-AppImage keys that AppImage managers read to name the app and find
+      # its updates, which the deb and rpm packages built from the same template
+      # must not carry. The AppImage tool embeds the update information in the
+      # image; the check step below writes the .zsync file for delta updates.
+      - name: Build the AppImage
+        if: startsWith(matrix.name, 'linux-')
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          LDAI_UPDATE_INFORMATION: gh-releases-zsync|${{ github.repository_owner }}|${{ github.event.repository.name }}|latest|TagRex_*_${{ matrix.appimage_arch }}.AppImage.zsync
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open("app/tauri.conf.json"))["version"])')
+          cat >> app/linux/tagrex.desktop <<EOF
+          X-AppImage-Name=TagRex
+          X-AppImage-Version=$version
+          X-AppImage-Arch=${{ matrix.arch }}
+          X-AppImage-Homepage=https://github.com/${{ github.repository }}
+          X-AppImage-UpdateURL=https://github.com/${{ github.repository }}
+          EOF
+          cargo tauri build --bundles appimage --config app/tauri.updater.conf.json
+
+      # Stop here rather than publish an AppImage that cannot update itself: the
+      # update information and the desktop keys must be there. The .zsync file
+      # is made with zsyncmake when the AppImage tool did not write one, which
+      # the current one does not.
+      - name: Check the AppImage update metadata
+        if: startsWith(matrix.name, 'linux-')
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open("app/tauri.conf.json"))["version"])')
+          cd target/release/bundle/appimage
+          for image in *.AppImage; do
+            readelf --string-dump=.upd_info "$image" | grep -F "gh-releases-zsync|"
+            if [ ! -f "$image.zsync" ]; then
+              zsyncmake "$image"
+            fi
+            head -c 1024 "$image.zsync" | grep -a -x "Filename: $image"
+            entry=usr/share/applications/TagRex.desktop
+            rm -rf squashfs-root
+            "./$image" --appimage-extract "$entry" > /dev/null
+            cat "squashfs-root/$entry"
+            grep -x "X-AppImage-Version=$version" "squashfs-root/$entry"
+            grep -x "X-AppImage-Arch=${{ matrix.arch }}" "squashfs-root/$entry"
+            grep -x "X-AppImage-UpdateURL=https://github.com/${{ github.repository }}" "squashfs-root/$entry"
+            rm -rf squashfs-root
+          done
 
       # The macOS update bundle comes out as plain `TagRex.app.tar.gz`; it gets
       # the version and architecture in its name, like the image beside it.
@@ -122,6 +175,7 @@ jobs:
             target/**/release/bundle/**/*.deb
             target/**/release/bundle/**/*.rpm
             target/**/release/bundle/appimage/*.AppImage
+            target/**/release/bundle/appimage/*.AppImage.zsync
             target/**/release/bundle/**/*.sig
 
       # The release page's text is the changelog's own section for this version
@@ -168,6 +222,7 @@ jobs:
             target/**/release/bundle/**/*.deb
             target/**/release/bundle/**/*.rpm
             target/**/release/bundle/appimage/*.AppImage
+            target/**/release/bundle/appimage/*.AppImage.zsync
 
   # What the in-app updater reads (#601): one latest.json naming each platform's
   # update bundle and its signature. After every build, so a release whose build

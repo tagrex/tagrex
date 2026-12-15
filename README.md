@@ -94,6 +94,10 @@ Windows, administrator rights are asked for only when TagRex sits in a folder
 you cannot write to, such as `Program Files`. See
 [Settings](docs/guide/settings.md#network) to switch the check off.
 
+Each AppImage also carries its update information, with a `.zsync` file next to
+it on the release page. AppImage managers and AppImageUpdate use them to find a
+new release and download only the parts that changed.
+
 ## What it does
 
 **A folder is the library.** Point TagRex at one and it recurses: type or browse

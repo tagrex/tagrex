@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Each AppImage carries update information and has a `.zsync` file next to it
+  on the release page, and its desktop entry names the app, version,
+  architecture and update source. AppImage managers can now find TagRex
+  releases, and AppImageUpdate downloads only the changed parts
+  ([#1017](https://github.com/tagrex/tagrex/issues/1017)).
+
 ### Fixed
 
 - A tag write keeps every user-defined link (`WXXX`) of an ID3v2 tag. Of
