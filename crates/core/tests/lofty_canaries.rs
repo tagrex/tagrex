@@ -10,7 +10,9 @@ use std::io::Cursor;
 
 use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::AudioFile;
-use lofty::id3::v2::{BinaryFrame, Frame, FrameId, Id3v2Tag, TextInformationFrame, TimestampFrame};
+use lofty::id3::v2::{
+    BinaryFrame, ExtendedUrlFrame, Frame, FrameId, Id3v2Tag, TextInformationFrame, TimestampFrame,
+};
 use lofty::mpeg::MpegFile;
 use lofty::prelude::*;
 use lofty::tag::items::Timestamp;
@@ -128,5 +130,39 @@ fn the_backend_still_drops_a_v23_tyer_holding_a_full_date() {
         vec!["TIT2".to_string()],
         "the backend now keeps a full-date TYER: `lost_v23_year` in model.rs \
          is dead code and can go (#668, #671)"
+    );
+}
+
+/// Two `WXXX` frames under one description, of which the tag keeps the last, so
+/// `keep_links` reads the others from the block (#1010).
+#[test]
+fn the_backend_still_keeps_one_link_per_description() {
+    let mut tag = Id3v2Tag::new();
+    for url in ["http://a.example/1", "http://a.example/2"] {
+        tag.insert(Frame::UserUrl(ExtendedUrlFrame::new(
+            TextEncoding::Latin1,
+            "shop",
+            url,
+        )));
+    }
+    assert_eq!(
+        tag.into_iter().count(),
+        1,
+        "the backend now keeps several links under one description: \
+         `keep_links` in model.rs no longer has to bring them back (#1010)"
+    );
+}
+
+/// A link with a UTF-16 description, whose URL the write puts in UTF-16 too
+/// while the read takes it for ISO-8859-1 (#1019).
+#[test]
+fn the_backend_still_writes_a_links_url_in_the_descriptions_encoding() {
+    let url = "http://a.example/1";
+    let link = ExtendedUrlFrame::new(TextEncoding::UTF16, "shop", url);
+    let body = link.as_bytes(WriteOptions::default()).unwrap();
+    assert!(
+        !body.ends_with(url.as_bytes()),
+        "the backend now writes the URL in ISO-8859-1: `keep_links` in \
+         model.rs no longer has to write such links itself (#1019)"
     );
 }

@@ -15,8 +15,8 @@ use lofty::file::{AudioFile, FileType, TaggedFileExt};
 use lofty::flac::FlacFile;
 use lofty::id3::v1::Id3v1Tag;
 use lofty::id3::v2::{
-    BinaryFrame, CommentFrame, ExtendedTextFrame, Frame, FrameId, Id3v2Tag, Id3v2Version,
-    TextInformationFrame, TimestampFrame,
+    BinaryFrame, CommentFrame, ExtendedTextFrame, ExtendedUrlFrame, Frame, FrameId, Id3v2Tag,
+    Id3v2Version, TextInformationFrame, TimestampFrame,
 };
 use lofty::iff::aiff::{AiffFile, AiffTextChunks};
 use lofty::iff::wav::{RiffInfoList, WavFile};
@@ -3318,6 +3318,8 @@ impl TagEngine {
             // The parse just now trims a timestamp the same way a file read does;
             // the bytes still hold its text (#504).
             keep_timestamp_text(&mut tag, bytes);
+            // So are its links (#1010).
+            keep_links(&mut tag, bytes);
             for cover in covers {
                 tag.insert_picture(picture_from_cover(cover));
             }
@@ -5547,6 +5549,13 @@ fn read_id3v2(
                 keep_timestamp_text(tag, &block);
             }
         }
+        // The links too: the parse keeps one per description and the write
+        // damages some of those it keeps (#1010, #1019).
+        if has_links(tag) {
+            if let Some(block) = raw_id3v2_block(path, container)? {
+                keep_links(tag, &block);
+            }
+        }
         // And the year a 2.3 tag states as a full date, which the parse loses
         // (#668), so a revision switch or a restore writes it back too.
         let tdrc = FrameId::Valid("TDRC".into());
@@ -6721,6 +6730,127 @@ fn verbatim_timestamp_frame(id: &str, text: &str) -> Option<Frame<'static>> {
     let mut data = vec![0u8];
     data.extend_from_slice(text.as_bytes());
     Some(Frame::Binary(BinaryFrame::new(id, data)))
+}
+
+/// Whether `tag` holds a user-defined link (`WXXX`).
+fn has_links(tag: &Id3v2Tag) -> bool {
+    tag.into_iter()
+        .any(|frame| matches!(frame, Frame::UserUrl(_)))
+}
+
+/// Swap the links (`WXXX`) the backend cannot write back as they are for
+/// verbatim frames, the way [`keep_timestamp_text`] does for dates. There are
+/// two kinds. The parse keeps the last of several links under one description,
+/// so the others come back from `block`, the tag as it is on disk (#1010). And
+/// the write puts the URL in the encoding of the description, where the
+/// standard and the parse have ISO-8859-1, so a UTF-16 description cost the
+/// link its URL (#1019). A link of neither kind stays the frame it is.
+fn keep_links(tag: &mut Id3v2Tag, block: &[u8]) {
+    if !has_links(tag) {
+        return;
+    }
+    let mut links = links_in_block(block);
+    for frame in &*tag {
+        if let Frame::UserUrl(link) = frame {
+            let known = links
+                .iter()
+                .any(|own| own.description == link.description && own.content == link.content);
+            if !known {
+                links.push(link.clone());
+            }
+        }
+    }
+    let verbatim: Vec<ExtendedUrlFrame<'static>> = links
+        .iter()
+        .filter(|link| {
+            link.encoding != TextEncoding::Latin1
+                || links
+                    .iter()
+                    .any(|own| own.description == link.description && own.content != link.content)
+        })
+        .cloned()
+        .collect();
+    tag.retain(|frame| {
+        let Frame::UserUrl(link) = frame else {
+            return true;
+        };
+        !verbatim
+            .iter()
+            .any(|own| own.description == link.description && own.content == link.content)
+    });
+    for link in verbatim {
+        tag.insert(verbatim_link_frame(&link));
+    }
+}
+
+/// `link` as a frame the backend writes byte for byte: the description in
+/// ISO-8859-1 where the file has it so and in UTF-16 with a byte-order mark
+/// otherwise, both of which ID3v2.3 and 2.4 take, and the URL in ISO-8859-1.
+fn verbatim_link_frame(link: &ExtendedUrlFrame<'_>) -> Frame<'static> {
+    let mut data = Vec::new();
+    if link.encoding == TextEncoding::Latin1 {
+        data.push(0);
+        data.extend(link.description.chars().map(|c| c as u8));
+        data.push(0);
+    } else {
+        data.extend_from_slice(&[1, 0xFF, 0xFE]);
+        for unit in link.description.encode_utf16() {
+            data.extend_from_slice(&unit.to_le_bytes());
+        }
+        data.extend_from_slice(&[0, 0]);
+    }
+    data.extend(link.content.chars().map(|c| c as u8));
+    Frame::Binary(BinaryFrame::new(FrameId::Valid("WXXX".into()), data))
+}
+
+/// Every link (`WXXX`) an ID3v2.3 or 2.4 block holds, in order. Each frame is
+/// parsed by the backend on its own, behind silent MPEG frames, so a link reads
+/// here exactly as it does in the whole tag.
+fn links_in_block(block: &[u8]) -> Vec<ExtendedUrlFrame<'static>> {
+    let plain = without_id3v2_extended_header(block);
+    let block = plain.as_deref().unwrap_or(block);
+    if block.len() < 10 || &block[..3] != b"ID3" || !matches!(block[3], 3 | 4) {
+        return Vec::new();
+    }
+    let version = block[3];
+    let end = (10 + syncsafe_u32(&block[6..10]) as usize).min(block.len());
+    let mut flags = block[5] & 0x80;
+    // The frame sizes of an unsynchronised 2.3 tag are those of its bytes
+    // before the extra zero bytes went in.
+    let synchronised;
+    let frames = if version == 3 && flags != 0 {
+        flags = 0;
+        synchronised = without_unsynchronisation(&block[10..end]);
+        &synchronised[..]
+    } else {
+        &block[10..end]
+    };
+
+    let mut silence = vec![0xFF, 0xFB, 0x90, 0x00];
+    silence.resize(SILENT_MPEG_FRAME_LEN, 0);
+    let mut links = Vec::new();
+    let mut pos = 0;
+    while let Some(frame) = id3v2_frame_at(frames, pos, version) {
+        if &frame.id == b"WXXX" {
+            let alone = &frames[pos..frame.next];
+            let mut probe = block[..5].to_vec();
+            probe.push(flags);
+            probe.extend_from_slice(&syncsafe_bytes(alone.len() as u32));
+            probe.extend_from_slice(alone);
+            for _ in 0..SILENT_MPEG_FRAMES {
+                probe.extend_from_slice(&silence);
+            }
+            if let Ok(parsed) = MpegFile::read_from(&mut Cursor::new(probe), tag_only_options()) {
+                for frame in parsed.id3v2().into_iter().flatten() {
+                    if let Frame::UserUrl(link) = frame {
+                        links.push(link.clone());
+                    }
+                }
+            }
+        }
+        pos = frame.next;
+    }
+    links
 }
 
 /// What a timestamp frame says, whichever form it is in: lofty's date, a text
@@ -9219,5 +9349,124 @@ mod tests {
             std::fs::remove_file(&path).ok();
             assert_eq!(answer, expected, "{name}");
         }
+    }
+
+    /// An ID3v2 tag with `flags` around `frames`, laid out as `version` does.
+    fn link_block(version: u8, flags: u8, frames: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+        let mut body = Vec::new();
+        for (id, data) in frames {
+            // An unsynchronised 2.4 frame states its length on disk.
+            let data = if version == 4 && flags & 0x80 != 0 {
+                with_unsynchronisation(data)
+            } else {
+                data.to_vec()
+            };
+            body.extend_from_slice(*id);
+            if version == 4 {
+                body.extend_from_slice(&syncsafe_bytes(data.len() as u32));
+            } else {
+                body.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            }
+            body.extend_from_slice(&[
+                0,
+                if version == 4 && flags & 0x80 != 0 {
+                    2
+                } else {
+                    0
+                },
+            ]);
+            body.extend_from_slice(&data);
+        }
+        if version == 3 && flags & 0x80 != 0 {
+            body = with_unsynchronisation(&body);
+        }
+        let mut block = vec![b'I', b'D', b'3', version, 0, flags];
+        block.extend_from_slice(&syncsafe_bytes(body.len() as u32));
+        block.extend_from_slice(&body);
+        block
+    }
+
+    fn with_unsynchronisation(data: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for (at, byte) in data.iter().enumerate() {
+            out.push(*byte);
+            if *byte == 0xFF
+                && data
+                    .get(at + 1)
+                    .is_none_or(|next| *next >= 0xE0 || *next == 0)
+            {
+                out.push(0);
+            }
+        }
+        out
+    }
+
+    /// Every link of a block is found, in order, whichever way the tag is laid
+    /// out (#1010). The UTF-16 description has the `FF FE` unsynchronisation
+    /// splits, ahead of the second link.
+    #[test]
+    fn every_link_of_a_block_is_found() {
+        let first = b"\x01\xFF\xFEs\0\0\0http://a.example/1".as_slice();
+        let second = b"\0s\0http://a.example/2".as_slice();
+        for (version, flags) in [(3, 0), (3, 0x80), (4, 0), (4, 0x80)] {
+            let block = link_block(
+                version,
+                flags,
+                &[(b"WXXX", first), (b"TIT2", b"\0Title"), (b"WXXX", second)],
+            );
+            let links: Vec<(String, String)> = links_in_block(&block)
+                .iter()
+                .map(|link| (link.description.to_string(), link.content.to_string()))
+                .collect();
+            assert_eq!(
+                links,
+                [
+                    ("s".to_string(), "http://a.example/1".to_string()),
+                    ("s".to_string(), "http://a.example/2".to_string()),
+                ],
+                "version {version}, flags {flags:#x}"
+            );
+        }
+    }
+
+    /// The URL of a verbatim link is ISO-8859-1 whatever its description is
+    /// (#1019), and the description is in an encoding ID3v2.3 takes too.
+    #[test]
+    fn a_verbatim_link_stores_its_url_in_latin1() {
+        for (encoding, description, expected) in [
+            (TextEncoding::Latin1, "s", b"\0s\0http://a".as_slice()),
+            (
+                TextEncoding::UTF8,
+                "\u{451}",
+                b"\x01\xFF\xFE\x51\x04\0\0http://a".as_slice(),
+            ),
+        ] {
+            let link = ExtendedUrlFrame::new(encoding, description, "http://a");
+            let Frame::Binary(frame) = verbatim_link_frame(&link) else {
+                panic!("not a verbatim frame");
+            };
+            assert_eq!(frame.data.as_ref(), expected);
+        }
+    }
+
+    /// A link the backend writes back as it is stays its own frame.
+    #[test]
+    fn an_ordinary_link_is_left_alone() {
+        let block = link_block(
+            4,
+            0,
+            &[
+                (b"WXXX", b"\0shop\0http://a.example/1"),
+                (b"WXXX", b"\0label\0http://a.example/2"),
+            ],
+        );
+        let mut tag = Id3v2Tag::new();
+        for link in links_in_block(&block) {
+            tag.insert(Frame::UserUrl(link));
+        }
+        let before = tag.clone();
+        keep_links(&mut tag, &block);
+        assert_eq!(tag, before);
+        assert_eq!((&tag).into_iter().count(), 2);
     }
 }

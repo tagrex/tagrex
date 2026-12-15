@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A tag write keeps every user-defined link (`WXXX`) of an ID3v2 tag. Of
+  several links under one description, only the last one stayed
+  ([#1010](https://github.com/tagrex/tagrex/issues/1010)).
+- A tag write no longer damages the URL of a link whose description is in
+  UTF-16, or in UTF-8 when the tag is written as ID3v2.3. The URL read back as
+  `ÿþh\0t\0t\0p...` ([#1019](https://github.com/tagrex/tagrex/issues/1019)).
 - A cover change, a switch of the ID3v2 revision and the undo snapshot no
   longer keep unsynchronisation and data length flags over data that is written
   without them. Such a tag could not be read after the change, a cover with
