@@ -234,7 +234,13 @@ impl Walk {
         let want = usize::try_from(end.saturating_sub(pos).min(12)).unwrap_or(12);
         self.read_at(pos, &mut buf[..want])?;
         let (id, id_len) = read_id(&buf[..want]).ok_or(DAMAGED)?;
-        let (size, size_len) = read_size(&buf[id_len..want]).ok_or(DAMAGED)?;
+        let (mut size, size_len) = read_size(&buf[id_len..want]).ok_or(DAMAGED)?;
+        // The reader does not use the size of the segment: it reads on to
+        // the end of the file. So a segment of unknown size passes in any
+        // length of its size field, as RFC 8794 writes it (#1032).
+        if id == SEGMENT && size == Some(u64::MAX >> (64 - 7 * size_len)) {
+            size = None;
+        }
         let data = pos + (id_len + size_len) as u64;
         let (element_end, open) = match size {
             Some(size) => (
@@ -572,7 +578,9 @@ fn read_id(data: &[u8]) -> Option<(u32, usize)> {
 }
 
 /// An element size at the start of `data`, with its length. `None` inside
-/// for the unknown size, which the reader knows only in its one-byte form.
+/// for the unknown size, which the reader knows only in its one-byte form:
+/// it reads a longer one as a size of all ones. Only the segment's is taken
+/// as unknown in any form (#1032), in `Walk::element`.
 fn read_size(data: &[u8]) -> Option<(Option<u64>, usize)> {
     if *data.first()? == 0xFF {
         return Some((None, 1));

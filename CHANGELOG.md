@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   free space, so later edits do not move the audio again, and undo works as
   before ([#1028](https://github.com/tagrex/tagrex/issues/1028)).
 
+### Fixed
+
+- The player plays an MKA file whose segment states an unknown size in a size
+  field longer than one byte, as live and streaming tools write it. It refused
+  such a file as damaged
+  ([#1032](https://github.com/tagrex/tagrex/issues/1032)).
+
 ## [1.17.0] - 2026-12-16
 
 TagRex 1.17.0 adds Matroska audio: MKA files are listed, their tags and covers

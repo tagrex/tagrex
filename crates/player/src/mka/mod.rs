@@ -608,6 +608,40 @@ mod tests {
         assert!(refusal(&file("open-block.mka", &bytes)).contains("unknown size"));
     }
 
+    /// `bytes` with the 8-byte size field of the element whose ID starts
+    /// at `at` written as the unknown size in `width` bytes.
+    fn unknown_size(bytes: &[u8], at: usize, width: usize) -> Vec<u8> {
+        let mut size = vec![0xFF; width];
+        size[0] = 0xFF >> (width - 1);
+        [&bytes[..at + 4], &size[..], &bytes[at + 12..]].concat()
+    }
+
+    #[test]
+    fn a_segment_of_unknown_size_plays_in_any_length_of_its_size_field() {
+        let at = ebml_header().len();
+        for width in 1..=8 {
+            // Cues positions count from the start of the segment's data, so
+            // they hold whatever the length of its size field.
+            let bytes = unknown_size(&cues_file(0), at, width);
+            let path = file(&format!("open-segment-{width}.mka"), &bytes);
+            assert_eq!(decode(&path).2, expected(), "width {width}");
+            assert_eq!(decode_from(&path, 0.5), expected()[4000..], "width {width}");
+            assert!(crate::waveform(&path).is_ok(), "width {width}");
+        }
+        // Damage in such a segment is still refused.
+        let bytes = unknown_size(&cues_file(1), at, 8);
+        let err = refusal(&file("open-segment-damaged.mka", &bytes));
+        assert!(err.contains("middle of an element"), "{err}");
+        // A Cluster whose unknown size is longer than one byte is not
+        // taken: the reader reads it as a size past the end of the file.
+        let cluster_at = at
+            + 12
+            + info(1000.0).len()
+            + tracks("A_PCM/INT/LIT", &[audio(8000.0, 1, Some(16))]).len();
+        let bytes = unknown_size(&cues_file(0), cluster_at, 8);
+        refusal(&file("open-cluster-8.mka", &bytes));
+    }
+
     #[test]
     fn what_follows_the_segment_is_checked_too() {
         let void = el(0xEC, &[0; 16]);

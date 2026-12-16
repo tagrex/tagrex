@@ -128,14 +128,11 @@ fn big_set() -> Vec<CoverArt> {
 }
 
 /// The files with room first: on them the write needs no room, so they show
-/// that the fixture plays, seeks and is read. Without the files of unknown
-/// segment size: the player refuses a segment whose unknown size is written
-/// in 8 bytes before any write (found while writing these tests; RFC 8794
-/// makes it an unknown size of any length).
+/// that the fixture plays, seeks and is read. The files of unknown segment
+/// size are in since the player takes that size in 8 bytes too (#1032).
 fn shapes() -> Vec<(&'static str, Shape)> {
     let mut all = room_shapes();
     all.extend(no_room_shapes());
-    all.retain(|(_, shape)| !shape.unknown_size);
     all
 }
 
