@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-16
+
+TagRex 1.17.0 adds Matroska audio: MKA files are listed, their tags and covers
+are read and written with undo, and the player plays them, as it now plays Opus
+files. Several fixes keep ID3v2 links, the pictures of chapter frames and the
+ID3v1 tag through writes and undo, and the tag library moves to version 0.26.0.
+AppImage copies can now be updated with the common AppImage update tools.
+
 ### Added
 
 - Each AppImage carries update information and has a `.zsync` file next to it
