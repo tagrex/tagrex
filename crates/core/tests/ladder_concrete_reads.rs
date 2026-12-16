@@ -12,6 +12,10 @@ use tagrex_core::model::{AudioFormat, TagEngine, TagField, TrackFile};
 /// the write had just succeeded on no longer opened. Those follow-up reads now
 /// fall back the way the ladder does, so it reads again, with the new values,
 /// and nothing of the original bytes is lost.
+///
+/// Since the 0.26 backend (#1029) the write checks the format from the content
+/// first, and this file has none it can find, so the write may also fail. Then
+/// the file must be as it was, and still read (decided by the user).
 #[test]
 fn a_file_the_ladder_reads_late_still_reads_after_a_write() {
     let fixture: &[u8] = include_bytes!("fixtures/junk-before-id3v2.mpc");
@@ -37,15 +41,18 @@ fn a_file_the_ladder_reads_late_still_reads_after_a_write() {
     std::fs::remove_file(&path).ok();
 
     assert_eq!(before.unwrap().format, AudioFormat::Musepack);
-    written.unwrap();
-    let after = after.unwrap_or_else(|err| panic!("the written file no longer reads: {err}"));
-    assert_eq!(
-        after.tags.get(&TagField::Artist).map(String::as_str),
-        Some("Fuzzed Artist")
-    );
-    assert_eq!(
-        &bytes[..fixture.len()],
-        fixture,
-        "the original bytes changed"
-    );
+    let after = after.unwrap_or_else(|err| panic!("the file no longer reads: {err}"));
+    if written.is_ok() {
+        assert_eq!(
+            after.tags.get(&TagField::Artist).map(String::as_str),
+            Some("Fuzzed Artist")
+        );
+        assert_eq!(
+            &bytes[..fixture.len()],
+            fixture,
+            "the original bytes changed"
+        );
+    } else {
+        assert_eq!(bytes, fixture, "a failed write changed the file");
+    }
 }

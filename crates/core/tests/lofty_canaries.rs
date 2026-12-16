@@ -96,43 +96,6 @@ fn the_backend_still_discards_these_frames_from_a_v23_write() {
     );
 }
 
-/// A 2.3 `TYER` holding a full date, which the read deletes and
-/// `lost_v23_year` recovers (#668). Should the read keep it, the recovery is
-/// dead code.
-#[test]
-fn the_backend_still_drops_a_v23_tyer_holding_a_full_date() {
-    let frame = |id: &[u8; 4], body: &[u8]| {
-        let mut frame = id.to_vec();
-        frame.extend_from_slice(&(body.len() as u32).to_be_bytes());
-        frame.extend_from_slice(&[0, 0]);
-        frame.extend_from_slice(body);
-        frame
-    };
-    let frames = [
-        frame(b"TIT2", b"\x00Title"),
-        frame(b"TYER", b"\x002021-09-08"),
-    ]
-    .concat();
-    let size = frames.len() as u32;
-    let mut file = vec![b'I', b'D', b'3', 3, 0, 0];
-    file.extend_from_slice(&[
-        ((size >> 21) & 0x7F) as u8,
-        ((size >> 14) & 0x7F) as u8,
-        ((size >> 7) & 0x7F) as u8,
-        (size & 0x7F) as u8,
-    ]);
-    file.extend_from_slice(&frames);
-    file.extend(silence());
-
-    let ids = frame_ids(file);
-    assert_eq!(
-        ids,
-        vec!["TIT2".to_string()],
-        "the backend now keeps a full-date TYER: `lost_v23_year` in model.rs \
-         is dead code and can go (#668, #671)"
-    );
-}
-
 /// Two `WXXX` frames under one description, of which the tag keeps the last, so
 /// `keep_links` reads the others from the block (#1010).
 #[test]
@@ -153,16 +116,62 @@ fn the_backend_still_keeps_one_link_per_description() {
     );
 }
 
-/// A link with a UTF-16 description, whose URL the write puts in UTF-16 too
-/// while the read takes it for ISO-8859-1 (#1019).
+/// An `ENCODER` comment, which the conversion to the generic tag keeps since
+/// 0.26 (#1029). The 0.25 conversion moved it into the vendor string and dropped
+/// it, and `save_with_custom_items` put it back by hand; should the backend do
+/// that again, an edit loses the comment.
 #[test]
-fn the_backend_still_writes_a_links_url_in_the_descriptions_encoding() {
-    let url = "http://a.example/1";
-    let link = ExtendedUrlFrame::new(TextEncoding::UTF16, "shop", url);
-    let body = link.as_bytes(WriteOptions::default()).unwrap();
-    assert!(
-        !body.ends_with(url.as_bytes()),
-        "the backend now writes the URL in ISO-8859-1: `keep_links` in \
-         model.rs no longer has to write such links itself (#1019)"
+fn the_backend_still_keeps_an_encoder_comment_through_the_generic_tag() {
+    use lofty::ogg::tag::VorbisComments;
+    use lofty::tag::{ItemKey, MergeTag, SplitTag, Tag};
+
+    let mut comments = VorbisComments::default();
+    comments.set_vendor(String::from("vendor"));
+    comments.push(String::from("encoder"), String::from("encoder 1.0"));
+    comments.push(String::from("TITLE"), String::from("Title"));
+    let tag: Tag = comments.clone().into();
+    assert_eq!(
+        tag.get_string(ItemKey::EncoderSoftware),
+        Some("encoder 1.0"),
+        "the generic tag no longer holds the encoder"
+    );
+    let (remainder, _) = comments.split_tag();
+    let merged = remainder.merge_tag(tag);
+    let encoders: Vec<&str> = merged
+        .items()
+        .filter(|(name, _)| name.eq_ignore_ascii_case("ENCODER"))
+        .map(|(_, value)| value)
+        .collect();
+    assert_eq!(
+        encoders,
+        vec!["encoder 1.0"],
+        "the backend no longer keeps an ENCODER comment through the generic \
+         tag: `save_with_custom_items` in model.rs has to put it back by hand \
+         again (#197, #1029)"
+    );
+}
+
+/// The comments (`COMT`) of AIFF text chunks, which the conversion to the
+/// generic tag leaves out since 0.26 and `with_aiff_comments` adds (#1029).
+/// Should the backend convert them again, they would be read twice.
+#[test]
+fn the_backend_still_leaves_aiff_comments_out_of_the_generic_tag() {
+    use lofty::iff::aiff::{AiffTextChunks, Comment};
+    use lofty::tag::{ItemKey, Tag};
+
+    let chunks = AiffTextChunks {
+        comments: Some(vec![Comment {
+            timestamp: 0,
+            marker_id: 0,
+            text: String::from("comment"),
+        }]),
+        ..AiffTextChunks::default()
+    };
+    let tag: Tag = chunks.into();
+    assert_eq!(
+        tag.get_strings(ItemKey::Comment).count(),
+        0,
+        "the backend now converts AIFF comments: `with_aiff_comments` in \
+         model.rs reads them twice and can go (#1029)"
     );
 }

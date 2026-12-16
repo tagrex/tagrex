@@ -18,20 +18,28 @@ encoding_rs = "0.8.42"
 # Reads a Retry-After stated as a date (#703), in the three forms HTTP allows.
 # No dependencies of its own.
 httpdate = "1.0.3"
-# FileLike::splice (0.25.4, still so in 0.25.5) cuts a file to the wrong length
-# when a shrinking edit ends at EOF (lofty-rs#731). Only a file with no audio after its tags can
-# hit that, and model.rs refuses to write such a file before lofty sees it
+# FileLike::splice up to 0.25.5 cut a file to the wrong length when a shrinking
+# edit ended at EOF (lofty-rs#731, fixed in 0.26.0). Only a file with no audio
+# after its tags could hit that; model.rs still refuses to write such a file
 # (`ensure_audio_after_tags`, #416).
 # `tests/lofty_canaries.rs` (#671) runs with every `cargo test` and fails on an
 # upgrade where lofty stops dropping the frames `splice_v23_frames` puts back
-# on a 2.3 write (#667), which would then be written twice, or stops deleting
-# the full-date TYER `lost_v23_year` recovers (#668). Its message names what to
-# remove.
-# 0.25.5 reads a CHAP or CTOC frame inside another one by recursing, which
-# overflows the stack on a file of a few KB (lofty-rs#784, fixed on master,
-# unreleased); `ensure_no_nested_chapter_frames` (#859) refuses such a file.
-# Drop it once a release handles it.
-lofty = "0.25.5"
+# on a 2.3 write (#667), which would then be written twice, or keeps several
+# links under one description, which `keep_links` brings back (#1010). Its
+# message names what to remove.
+# Since 0.26.0 lofty looks for an ID3v2 tag behind junk in every format, and a
+# tag there that runs past the end of the file fails the read; the read ladder
+# in model.rs reads such a file again with no junk window (#1029).
+# Since 0.26.0 lofty reads a Lyrics3 block: one it cannot read fails the read
+# of the MP3 (model.rs reads it again without the block's end marker), and an
+# empty ID3v1 write removes the block too (model.rs removes ID3v1 itself,
+# `remove_id3v1`). The canaries also fire when lofty again folds an ENCODER
+# comment into the vendor string or converts AIFF COMT chunks (#1029).
+# Up to 0.26.0 lofty reads a CHAP or CTOC frame inside another one by
+# recursing, which overflows the stack on a file of a few KB (lofty-rs#784);
+# `ensure_no_nested_chapter_frames` (#859) refuses such a file. Drop it once a
+# release handles it.
+lofty = "0.26.0"
 regex = "1.13.1"
 # Fingerprints the images a batch left in a file (#922), so undo can tell a
 # later change to them. Already in the tree via the player.

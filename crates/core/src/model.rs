@@ -16,7 +16,7 @@ use lofty::flac::FlacFile;
 use lofty::id3::v1::Id3v1Tag;
 use lofty::id3::v2::{
     BinaryFrame, CommentFrame, ExtendedTextFrame, ExtendedUrlFrame, Frame, FrameId, FrameList,
-    Id3v2Tag, Id3v2Version, TextInformationFrame, TimestampFrame,
+    Id3v2Tag, Id3v2Version, TextInformationFrame,
 };
 use lofty::iff::aiff::{AiffFile, AiffTextChunks};
 use lofty::iff::wav::{RiffInfoList, WavFile};
@@ -1120,11 +1120,12 @@ fn tag_only_options() -> ParseOptions {
 }
 
 /// Run a concrete read the way [`probe_file`] reads the whole file: with
-/// `options`, then best-attempt, then with the wide junk window. The ladder can
-/// have read the file on a later rung, and a concrete read that tried only the
-/// first one then failed on a file the listing had just read, making the whole
-/// read fail (#770). Every attempt after the first costs nothing on a file that
-/// reads, since it is reached only on an error.
+/// `options`, then best-attempt, then with the wide junk window, then with no
+/// junk window. The ladder can have read the file on a later rung, and a
+/// concrete read that tried only the first one then failed on a file the
+/// listing had just read, making the whole read fail (#770). Every attempt
+/// after the first costs nothing on a file that reads, since it is reached
+/// only on an error.
 fn read_like_the_ladder<T>(
     options: ParseOptions,
     read: impl Fn(ParseOptions) -> Result<T, TagIoError>,
@@ -1133,11 +1134,14 @@ fn read_like_the_ladder<T>(
         Ok(value) => return Ok(value),
         Err(error) => error,
     };
-    let (mut best_attempt, mut wide_junk) = (options, options);
+    let (mut best_attempt, mut wide_junk, mut no_junk) = (options, options, options);
     if let Ok(value) = read(best_attempt.parsing_mode(ParsingMode::BestAttempt)) {
         return Ok(value);
     }
     if let Ok(value) = read(wide_junk.max_junk_bytes(STUBBORN_JUNK_BYTES)) {
+        return Ok(value);
+    }
+    if let Ok(value) = read(no_junk.max_junk_bytes(0)) {
         return Ok(value);
     }
     Err(first)
@@ -1155,7 +1159,7 @@ fn custom_item_options() -> ParseOptions {
 /// Parse a file, falling back through the ways a stubborn one can still be read
 /// (#204).
 ///
-/// Three attempts, each reached only when the one before it failed — so the file
+/// Four attempts, each reached only when the one before it failed — so the file
 /// that reads first time, which is very nearly every file, costs exactly what it
 /// cost before:
 ///
@@ -1172,8 +1176,19 @@ fn custom_item_options() -> ParseOptions {
 ///    example carries 1035 bytes of junk with a stray ADTS sync inside it and
 ///    was read as AAC. The writer already takes the container from the path, so
 ///    this is also the reader agreeing with the writer.
+/// 4. **The container the extension names, with no junk window.** Since 0.26
+///    the backend looks for an ID3v2 tag behind junk in every format, and one
+///    it finds there that states more bytes than the file holds fails the
+///    whole read. Before, only an MP3 was searched, so such a file of another
+///    format read with the tag left out (#1029). This rung reads it that way
+///    again: the ID3v2 tag counts only at the start of the file.
 ///
-/// The error reported when all three fail is the **first** one: it describes the
+/// After them, a copy of the file in memory is read: with the ID3v2 frames
+/// the backend cannot decode repaired ([`repaired_id3v2_source`]), then
+/// without the end marker of a Lyrics3 block the backend cannot read
+/// ([`without_lyrics3_marker`], #1029).
+///
+/// The error reported when all of them fail is the **first** one: it describes the
 /// file as it actually presents itself, which is what someone looking at the
 /// message needs.
 ///
@@ -1207,9 +1222,26 @@ fn probe_file(path: &Path) -> Result<lofty::file::TaggedFile, TagIoError> {
         {
             return Ok(file);
         }
+        if let Ok(file) = probe_source(path)?
+            .set_file_type(by_extension)
+            .options(parse_options().max_junk_bytes(0))
+            .read()
+        {
+            return Ok(file);
+        }
     }
 
-    if let Some(source) = repaired_id3v2_source(path)? {
+    // Each copy is made only when the one before it did not read.
+    type Copy = fn(&Path) -> Result<Option<TagSource>, TagIoError>;
+    let copies: [Copy; 3] = [
+        repaired_id3v2_source,
+        without_lyrics3_marker,
+        repaired_without_lyrics3_marker,
+    ];
+    for copy in copies {
+        let Some(source) = copy(path)? else {
+            continue;
+        };
         let probe = match FileType::from_path(path) {
             Some(file_type) => Probe::with_file_type(source, file_type),
             None => Probe::new(source).guess_file_type()?,
@@ -1312,7 +1344,8 @@ fn repaired_id3v2_source(path: &Path) -> Result<Option<TagSource>, TagIoError> {
 
 /// Read the MP3 at `path` from `file`, and when that fails, read it again
 /// with the ID3v2 frames the backend cannot decode repaired
-/// ([`repaired_id3v2_source`]): a save starts from this read,
+/// ([`repaired_id3v2_source`]), else without the end marker of a Lyrics3
+/// block it cannot read ([`without_lyrics3_marker`]): a save starts from this read,
 /// so a file that now opens can also be saved, which writes the tag afresh.
 fn read_mpeg_past_undecodable_frames(
     path: &Path,
@@ -1321,11 +1354,68 @@ fn read_mpeg_past_undecodable_frames(
 ) -> Result<MpegFile, TagIoError> {
     match MpegFile::read_from(file, options) {
         Ok(mpeg) => Ok(mpeg),
-        Err(error) => match repaired_id3v2_source(path)? {
-            Some(mut repaired) => Ok(MpegFile::read_from(&mut repaired, options)?),
-            None => Err(error.into()),
-        },
+        Err(error) => {
+            if let Some(mut repaired) = repaired_id3v2_source(path)? {
+                return match MpegFile::read_from(&mut repaired, options) {
+                    Ok(mpeg) => Ok(mpeg),
+                    Err(repaired_error) => match repaired_without_lyrics3_marker(path)? {
+                        Some(mut source) => MpegFile::read_from(&mut source, options)
+                            .map_err(|_| repaired_error.into()),
+                        None => Err(repaired_error.into()),
+                    },
+                };
+            }
+            match without_lyrics3_marker(path)? {
+                Some(mut source) => Ok(MpegFile::read_from(&mut source, options)?),
+                None => Err(error.into()),
+            }
+        }
     }
+}
+
+/// The file at `path`, in memory, with the end marker of its Lyrics3 block
+/// (`LYRICSEND` or `LYRICS200`, right before the ID3v1 tag or the end of the
+/// file) blanked, or `None` when it has none (#1029).
+///
+/// Since 0.26 the backend reads a Lyrics3 block, and one it cannot read (no
+/// start marker, a field size that is not a number or runs past the block, a
+/// v1 block longer than the standard allows) fails the whole read of the MP3,
+/// in every parsing mode. Up to 0.25 it never read the block, so such a file
+/// opened with its other tags. Without the marker the backend sees no Lyrics3
+/// block and reads the rest as before. The file itself is not touched.
+///
+/// Only reached once every ordinary read has failed.
+fn without_lyrics3_marker(path: &Path) -> Result<Option<TagSource>, TagIoError> {
+    let raw = std::fs::read(path)?;
+    Ok(blank_lyrics3_marker(raw, has_id3v1(path)?).map(TagSource::memory))
+}
+
+/// [`repaired_id3v2_source`] and [`without_lyrics3_marker`] both: a file can
+/// have both faults, and on 0.25 it opened with the repair alone. The repair
+/// changes only the leading tag, so the end of the file stays as it is.
+fn repaired_without_lyrics3_marker(path: &Path) -> Result<Option<TagSource>, TagIoError> {
+    let raw = std::fs::read(path)?;
+    let Some(repaired) = repair_undecodable_id3v2_frames(&raw) else {
+        return Ok(None);
+    };
+    Ok(blank_lyrics3_marker(repaired, has_id3v1(path)?).map(TagSource::memory))
+}
+
+/// `raw` with the 9-byte end marker of a Lyrics3 block zeroed, the marker
+/// right before the ID3v1 tag (`has_id3v1`) or the end, or `None` when no
+/// marker is there.
+fn blank_lyrics3_marker(mut raw: Vec<u8>, has_id3v1: bool) -> Option<Vec<u8>> {
+    let end = if has_id3v1 {
+        raw.len().checked_sub(128)?
+    } else {
+        raw.len()
+    };
+    let start = end.checked_sub(9)?;
+    if !matches!(&raw[start..end], b"LYRICSEND" | b"LYRICS200") {
+        return None;
+    }
+    raw[start..end].fill(0);
+    Some(raw)
 }
 
 /// [`repaired_id3v2_source`]'s work on the file's bytes. Each frame of the
@@ -2409,6 +2499,35 @@ fn vorbis_comments_from_packet(bytes: &[u8]) -> Option<VorbisComments> {
     Some(tag)
 }
 
+/// `tag`, an AIFF's text chunks as a generic tag, with the texts of its
+/// comments (`COMT`) added as comment items after its annotations (`ANNO`).
+/// The 0.25 backend's conversion did that and the 0.26 one leaves them out
+/// (#1029), so a file whose only comment is a `COMT` chunk showed none. The
+/// chunk is read again, concretely, only for a file whose text chunks are read.
+fn with_aiff_comments(path: &Path, container: FileType, mut tag: Tag) -> Tag {
+    if tag.tag_type() != TagType::AiffText || container != FileType::Aiff {
+        return tag;
+    }
+    let chunks = read_like_the_ladder(tag_only_options(), |options| {
+        Ok(AiffFile::read_from(&mut buffered(path)?, options)?
+            .text_chunks()
+            .cloned())
+    });
+    if let Ok(Some(AiffTextChunks {
+        comments: Some(comments),
+        ..
+    })) = chunks
+    {
+        for comment in comments {
+            tag.push_unchecked(TagItem::new(
+                ItemKey::Comment,
+                ItemValue::Text(comment.text),
+            ));
+        }
+    }
+    tag
+}
+
 /// The file's concrete APE tag, if it has one.
 fn read_ape(
     path: &Path,
@@ -3102,7 +3221,15 @@ impl TagEngine {
             // one tag block: pick the first prioritized block that is present, then
             // fall back to lofty's primary/first tag. Resolve to a `TagType` while
             // the lock is held, then re-fetch the borrow so no guard outlives it.
-            let present: Vec<TagType> = tagged_file.tags().iter().map(|t| t.tag_type()).collect();
+            // Only the kinds of block TagRex knows (#1029): since 0.26 the backend
+            // lists a Lyrics3 block too, whose fields did not show before and
+            // which TagRex does not write.
+            let present: Vec<TagType> = tagged_file
+                .tags()
+                .iter()
+                .map(|t| t.tag_type())
+                .filter(|t| TagBlockKind::from_tag_type(*t).is_some())
+                .collect();
             // An APE tag's pictures never reach the generic tag, so a file with one
             // is asked again, concretely (#608). Only those files pay for it.
             let has_cover = tagged_file
@@ -3152,6 +3279,7 @@ impl TagEngine {
                     continue;
                 };
                 let tag = tag_in_code_page(path, container, tag, custom_item_options());
+                let tag = with_aiff_comments(path, container, tag);
                 let tag_type = tag.tag_type();
                 let comment = owned_comment(&tag);
                 for item in tag.items() {
@@ -3181,11 +3309,6 @@ impl TagEngine {
                 insert_concrete_items(path, container, tag, &mut tags)?;
                 if tag_type == TagType::Id3v1 {
                     decode_id3v1_values(&mut tags);
-                }
-                if tag_type == TagType::Id3v2 && !tags.contains_key(&TagField::Year) {
-                    if let Some(year) = lost_v23_year(path, container) {
-                        tags.insert(TagField::Year, year);
-                    }
                 }
                 if Some(candidate) == first_choice {
                     if names_the_track(&tags) {
@@ -3817,6 +3940,8 @@ impl TagEngine {
             // block without them and removed the one that had them.
             let tag =
                 tag_in_code_page(path, tagged.file_type(), tag.clone(), custom_item_options());
+            // The comments of an AIFF's COMT chunks, which the read shows (#1029).
+            let tag = with_aiff_comments(path, tagged.file_type(), tag);
             let mut tags = tag_to_map(&tag);
             insert_concrete_items(path, tagged.file_type(), tag, &mut tags)?;
             if tag_type == TagType::Id3v1 {
@@ -3858,6 +3983,11 @@ impl TagEngine {
                     && write_iff_id3(path, None)?
                 {
                     return Ok(());
+                }
+                // An ID3v1 tag goes without the Lyrics3 block in front of it
+                // (#1029), see [`remove_id3v1`].
+                if kind == TagBlockKind::Id3v1 {
+                    return remove_id3v1(path);
                 }
                 let mut handle = std::fs::OpenOptions::new()
                     .read(true)
@@ -3924,6 +4054,9 @@ impl TagEngine {
                 };
                 let tag_type = backend_tag_type(kind)?;
                 let mut tag = tag_for_block(kind, tag_type, content);
+                if kind == TagBlockKind::Id3v1 && Id3v1Tag::from(tag.clone()).is_empty() {
+                    return write_empty_id3v1(path);
+                }
                 // The fields the generic tag cannot carry go onto the concrete one by
                 // name (#616), the way an ordinary write puts them there.
                 let named: Vec<(String, String)> = raw_custom_fields(&content.tags, tag_type)
@@ -4320,18 +4453,51 @@ fn sync_id3v1(
         return Ok(());
     }
     if legacy.is_empty() {
-        // Not `remove_from_path`: on the 0.25 backend that opens the file for
-        // reading only and then fails to shorten it, so the stale tag survives a
-        // clear — the very thing #194 was about. Handing it a handle we opened
-        // for writing is the same code path with a file it can actually write.
-        let mut handle = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(path)?;
-        TagType::Id3v1.remove_from(&mut handle, write_options())?;
+        remove_id3v1(path)?;
     } else {
         legacy.save_to_path(path, write_options())?;
     }
+    Ok(())
+}
+
+/// Remove the ID3v1 tag at the end of `path`, the last 128 bytes, and nothing
+/// else. Does nothing when there is none.
+///
+/// Not the backend's removal: since 0.26 it removes a Lyrics3 block in front
+/// of the tag with it (#1029). TagRex does not show a Lyrics3 block, so it was
+/// lost without a word, and the undo, which puts back the ID3v1 tag, did not
+/// bring it back. Not `remove_from_path` either: on the 0.25 backend that
+/// opened the file for reading only and then failed to shorten it (#194).
+fn remove_id3v1(path: &Path) -> Result<(), TagIoError> {
+    if !has_id3v1(path)? {
+        return Ok(());
+    }
+    let file = std::fs::OpenOptions::new().write(true).open(path)?;
+    let length = file.metadata()?.len();
+    file.set_len(length - 128)?;
+    file.sync_all()?;
+    Ok(())
+}
+
+/// Write an ID3v1 block with no field in it the way the 0.25 backend did: a
+/// tag the file has is removed, and a file with none gets a blank one, so the
+/// undo of the removal of a blank tag puts it back.
+///
+/// Not the backend's write: since 0.26 it removes a Lyrics3 block in front of
+/// the tag too, and adds nothing to a file with no tag (#1029), see
+/// [`remove_id3v1`].
+fn write_empty_id3v1(path: &Path) -> Result<(), TagIoError> {
+    use std::io::Write;
+    if has_id3v1(path)? {
+        return remove_id3v1(path);
+    }
+    // `TAG`, empty fields, track 0 and genre 255 ("none").
+    let mut blank = [0u8; 128];
+    blank[..3].copy_from_slice(b"TAG");
+    blank[127] = 0xFF;
+    let mut file = std::fs::OpenOptions::new().append(true).open(path)?;
+    file.write_all(&blank)?;
+    file.sync_all()?;
     Ok(())
 }
 
@@ -5737,11 +5903,6 @@ fn repair_aiff_container(path: &Path) -> Result<bool, TagIoError> {
     Ok(true)
 }
 
-/// The Vorbis comment that names what encoded the file. Provenance, and the one
-/// the backend's own conversion moves into the vendor string — see
-/// [`save_with_custom_items`].
-const VORBIS_ENCODER: &str = "ENCODER";
-
 /// Tags that describe how the file was MADE, not what it holds (#197): the
 /// encoder and its settings (`TSSE`/`TENC`), and the two technical statements
 /// about the audio itself (`TLEN` length in milliseconds, `TFLT` file type).
@@ -5813,25 +5974,10 @@ fn read_id3v2(
                 keep_timestamp_text(tag, &block);
             }
         }
-        // The links too: the parse keeps one per description and the write
-        // damages some of those it keeps (#1010, #1019).
+        // The links too: the parse keeps one per description (#1010).
         if has_links(tag) {
             if let Some(block) = raw_id3v2_block(path, container)? {
                 keep_links(tag, &block);
-            }
-        }
-        // And the year a 2.3 tag states as a full date, which the parse loses
-        // (#668), so a revision switch or a restore writes it back too.
-        let tdrc = FrameId::Valid("TDRC".into());
-        if tag.get(&tdrc).is_none() {
-            if let Some(stamp) =
-                lost_v23_year(path, container).and_then(|year| year.parse::<Timestamp>().ok())
-            {
-                tag.insert(Frame::Timestamp(TimestampFrame::new(
-                    tdrc,
-                    TextEncoding::Latin1,
-                    stamp,
-                )));
             }
         }
     }
@@ -5856,71 +6002,6 @@ fn parse_id3v2(
             _ => None,
         })
     })
-}
-
-/// The year of an ID3v2.3 `TYER` frame that holds a full date, `2021-09-08`,
-/// which the backend's parse drops (#668): it folds `TDAT`/`TIME` into the
-/// year, and a year that already has a month is removed rather than kept. A
-/// `TYER` that is no date at all is not recovered; written back as the year it
-/// would be refused on every save, as a malformed year is.
-///
-/// Walks the frame headers and seeks past the bodies, so a tag with a large
-/// cover costs a few reads; only a 2.3 tag without a year gets here.
-fn lost_v23_year(path: &Path, container: FileType) -> Option<String> {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut file = std::fs::File::open(path).ok()?;
-    let start = match container {
-        FileType::Mpeg | FileType::Aac => 0,
-        FileType::Aiff | FileType::Wav => {
-            let big_endian = container == FileType::Aiff;
-            let mut pos = 12u64;
-            let mut chunk = [0u8; 8];
-            loop {
-                file.seek(SeekFrom::Start(pos)).ok()?;
-                file.read_exact(&mut chunk).ok()?;
-                let size_bytes = [chunk[4], chunk[5], chunk[6], chunk[7]];
-                let size = u64::from(if big_endian {
-                    u32::from_be_bytes(size_bytes)
-                } else {
-                    u32::from_le_bytes(size_bytes)
-                });
-                if chunk[..4].eq_ignore_ascii_case(b"ID3 ") {
-                    break pos + 8;
-                }
-                pos += 8 + size + (size & 1);
-            }
-        }
-        _ => return None,
-    };
-    let mut header = [0u8; 10];
-    file.seek(SeekFrom::Start(start)).ok()?;
-    file.read_exact(&mut header).ok()?;
-    if &header[..3] != b"ID3" || header[3] != 3 || header[5] & 0xC0 != 0 {
-        return None;
-    }
-    let end = start + 10 + u64::from(syncsafe_u32(&header[6..10]));
-    let mut pos = start + 10;
-    let mut frame = [0u8; 10];
-    while pos + 10 <= end {
-        file.seek(SeekFrom::Start(pos)).ok()?;
-        file.read_exact(&mut frame).ok()?;
-        if frame[0] == 0 {
-            return None;
-        }
-        let size = u64::from(u32::from_be_bytes([frame[4], frame[5], frame[6], frame[7]]));
-        if &frame[..4] == b"TYER" {
-            if frame[9] & 0xE0 != 0 || size > 64 {
-                return None;
-            }
-            let mut body = vec![0u8; size as usize];
-            file.read_exact(&mut body).ok()?;
-            let text = timestamp_text(&body)?;
-            let stamp = text.parse::<Timestamp>().ok()?;
-            return (stamp.month.is_some() && is_writable_year(&text)).then_some(text);
-        }
-        pos += 10 + size;
-    }
-    None
 }
 
 /// The ID3v2 frames lofty reads as dates (#504).
@@ -7034,13 +7115,12 @@ fn has_links(tag: &Id3v2Tag) -> bool {
 }
 
 /// Swap the links (`WXXX`) the backend cannot write back as they are for
-/// verbatim frames, the way [`keep_timestamp_text`] does for dates. There are
-/// two kinds. The parse keeps the last of several links under one description,
-/// so the others come back from `block`, the tag as it is on disk (#1010). And
-/// the write puts the URL in the encoding of the description, where the
-/// standard and the parse have ISO-8859-1, so a UTF-16 description cost the
-/// link its URL (#1019). A link of neither kind stays the frame it is. The
-/// links a chapter frame holds get the same, inside that frame (#1021).
+/// verbatim frames, the way [`keep_timestamp_text`] does for dates. The parse
+/// keeps the last of several links under one description, so the others come
+/// back from `block`, the tag as it is on disk (#1010). Any other link stays
+/// the frame it is: since 0.26 the backend writes its URL in ISO-8859-1 as the
+/// standard says, also under a UTF-16 description (#1019, #1029). The links a
+/// chapter frame holds get the same, inside that frame (#1021).
 fn keep_links(tag: &mut Id3v2Tag, block: &[u8]) {
     if !has_links(tag) {
         return;
@@ -7086,16 +7166,15 @@ fn keep_links(tag: &mut Id3v2Tag, block: &[u8]) {
     }
 }
 
-/// Those of `links` the backend cannot write back as they are: a description
-/// not in ISO-8859-1 (#1019), or one that more than one URL shares (#1010).
+/// Those of `links` the backend cannot write back as they are: those whose
+/// description more than one URL shares (#1010).
 fn verbatim_links(links: &[ExtendedUrlFrame<'static>]) -> Vec<ExtendedUrlFrame<'static>> {
     links
         .iter()
         .filter(|link| {
-            link.encoding != TextEncoding::Latin1
-                || links
-                    .iter()
-                    .any(|own| own.description == link.description && own.content != link.content)
+            links
+                .iter()
+                .any(|own| own.description == link.description && own.content != link.content)
         })
         .cloned()
         .collect()
@@ -7414,15 +7493,10 @@ fn save_with_custom_items(
     match tag_type {
         TagType::VorbisComments => {
             let existing = read_vorbis(path, container, tag_only_options())?.unwrap_or_default();
-            // The conversion below folds an `ENCODER` comment into the vendor
-            // string and drops the comment. That moves what made the file from
-            // one place in it to another, which is exactly what #197 says not to
-            // do — so both are put back the way the file had them.
+            // The vendor string is put back the way the file had it (#197). An
+            // `ENCODER` comment comes through the conversion as it is since the
+            // 0.26 backend (#1029), under its own name.
             let vendor = existing.vendor().to_string();
-            let encoders: Vec<String> = existing
-                .get_all(VORBIS_ENCODER)
-                .map(str::to_string)
-                .collect();
             let own: Vec<(String, String)> = existing
                 .items()
                 .filter(|(name, _)| !maps_to_item_key(tag_type, name))
@@ -7457,10 +7531,6 @@ fn save_with_custom_items(
             rename_to_own_names(&mut merged, &own_names);
             keep_unedited_fields(&mut merged, &own_fields);
             merged.set_vendor(vendor);
-            merged.remove(VORBIS_ENCODER).for_each(drop);
-            for encoder in encoders {
-                merged.push(VORBIS_ENCODER.to_string(), encoder);
-            }
             for picture in pictures {
                 let information = PictureInformation::from_picture(&picture).unwrap_or_default();
                 merged.insert_picture(picture, Some(information)).ok();
@@ -10028,6 +10098,8 @@ mod tests {
     /// A chapter frame gets the links of its own frame on disk, also when a
     /// CHAP and a CTOC, or two CHAPs, share an element id against the
     /// standard (#1021). Of two CHAPs with one id the parse keeps the last.
+    /// A link under a UTF-16 description stays a link frame since the 0.26
+    /// backend (#1029).
     #[test]
     fn chapter_links_stay_with_their_own_frame() {
         let links_of = |tag: &Id3v2Tag, kind: &str| -> Vec<Vec<u8>> {
@@ -10073,7 +10145,7 @@ mod tests {
         for (frames, chap, toc) in [
             (
                 &shared,
-                vec![b"\x01\xFF\xFEs\0\0\0http://a/A".to_vec()],
+                vec![b"s=http://a/A".to_vec()],
                 vec![b"t=http://b/B".to_vec()],
             ),
             (

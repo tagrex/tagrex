@@ -64,6 +64,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   removed tag, of a conversion, of a fixed encoding and the rollback of a
   cancelled batch wrote the chapters back without them
   ([#1022](https://github.com/tagrex/tagrex/issues/1022)).
+- The tag library is now at version 0.26.0. It keeps a full date in an
+  ID3v2.3 year frame, writes link URLs in ISO-8859-1 and keeps the `ENCODER`
+  comment of a Vorbis comment block, so TagRex drops its own fixes for these.
+  What TagRex shows and writes stays the same otherwise: an AIFF comment from
+  a `COMT` chunk still shows, also in the undo of a removed AIFF text block; a
+  Lyrics3 block stays in the file when the ID3v1 tag is removed, and its
+  fields do not show; an MP3 with a damaged Lyrics3 block still opens. A file
+  with junk before a damaged ID3v2 tag still opens, but a write to it may now
+  be refused, and then the file stays as it was
+  ([#1029](https://github.com/tagrex/tagrex/issues/1029)).
 
 ## [1.16.0] - 2026-12-13
 
