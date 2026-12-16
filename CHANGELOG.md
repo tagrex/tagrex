@@ -74,6 +74,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   with junk before a damaged ID3v2 tag still opens, but a write to it may now
   be refused, and then the file stays as it was
   ([#1029](https://github.com/tagrex/tagrex/issues/1029)).
+- The undo of a write that cleared every field an ID3v1 tag holds puts the
+  ID3v1 tag back. The write removed the tag, and the undo restored the fields
+  only in the other tags, so software that reads only ID3v1 lost them. The
+  same goes for the rollback of a failed or cancelled batch
+  ([#1030](https://github.com/tagrex/tagrex/issues/1030)).
 
 ## [1.16.0] - 2026-12-13
 

@@ -91,6 +91,18 @@ pub struct AppliedBatch {
     /// multi-value separator, which a write splits. Empty for a batch recorded
     /// before this existed.
     pub stored_items: Vec<StoredItems>,
+    /// The ID3v1 tag of each file whose ID3v1 fields it writes, as it was before
+    /// the write (#1030). A write that leaves ID3v1 no field removes the tag,
+    /// and the writes that restore the old values never add one, so undo puts
+    /// it back from here first. Empty for a batch recorded before this existed.
+    pub id3v1_tags: Vec<FileId3v1>,
+}
+
+/// The ID3v1 tag one file had before a batch wrote it (#1030): its 128 bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileId3v1 {
+    pub path: PathBuf,
+    pub tag: Vec<u8>,
 }
 
 /// One field of one file as it was stored before a batch wrote it (#853).
@@ -549,6 +561,12 @@ impl SqliteJournal {
                  position INTEGER NOT NULL,
                  value    TEXT NOT NULL
              );
+             CREATE TABLE IF NOT EXISTS id3v1_tags (
+                 id       INTEGER PRIMARY KEY AUTOINCREMENT,
+                 batch_id INTEGER NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
+                 path     TEXT NOT NULL,
+                 tag      BLOB NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS folder_renames (
                  id        INTEGER PRIMARY KEY AUTOINCREMENT,
                  batch_id  INTEGER NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
@@ -612,6 +630,7 @@ impl SqliteJournal {
              CREATE INDEX IF NOT EXISTS idx_applied_covers_batch ON applied_covers(batch_id);
              CREATE INDEX IF NOT EXISTS idx_id3v2_revisions_batch ON id3v2_revisions(batch_id);
              CREATE INDEX IF NOT EXISTS idx_stored_items_batch ON stored_items(batch_id);
+             CREATE INDEX IF NOT EXISTS idx_id3v1_tags_batch ON id3v1_tags(batch_id);
              CREATE INDEX IF NOT EXISTS idx_folder_renames_batch ON folder_renames(batch_id);",
         )?;
         Ok(Self { conn })
@@ -777,6 +796,13 @@ impl UndoJournal for SqliteJournal {
             }
         }
 
+        for file in &batch.id3v1_tags {
+            tx.execute(
+                "INSERT INTO id3v1_tags (batch_id, path, tag) VALUES (?1, ?2, ?3)",
+                rusqlite::params![batch_id, file.path.to_string_lossy(), file.tag],
+            )?;
+        }
+
         // The open folder renamed as a whole (#841), known before the write.
         if let Some(folder) = &batch.plan.folder_rename {
             tx.execute(
@@ -858,6 +884,18 @@ impl UndoJournal for SqliteJournal {
             return Err(JournalError::UnknownBatch(id));
         }
         insert_outcome(&tx, id.0, batch)?;
+        // Recorded before the write for every file it could take the ID3v1
+        // tag from, kept now for those it did take it from (#1030).
+        tx.execute(
+            "DELETE FROM id3v1_tags WHERE batch_id = ?1",
+            rusqlite::params![id.0],
+        )?;
+        for file in &batch.id3v1_tags {
+            tx.execute(
+                "INSERT INTO id3v1_tags (batch_id, path, tag) VALUES (?1, ?2, ?3)",
+                rusqlite::params![id.0, file.path.to_string_lossy(), file.tag],
+            )?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -1062,6 +1100,7 @@ impl SqliteJournal {
             applied_covers: self.load_applied_covers(id)?,
             id3v2_revisions: self.load_id3v2_revisions(id)?,
             stored_items: self.load_stored_items(id)?,
+            id3v1_tags: self.load_id3v1_tags(id)?,
             // Set by the caller, which read the batch row.
             interrupted: false,
         })
@@ -1147,6 +1186,19 @@ impl SqliteJournal {
             }
         }
         Ok(revisions)
+    }
+
+    fn load_id3v1_tags(&self, batch_id: i64) -> Result<Vec<FileId3v1>, JournalError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT path, tag FROM id3v1_tags WHERE batch_id = ?1 ORDER BY id")?;
+        let rows = stmt.query_map(rusqlite::params![batch_id], |row| {
+            Ok(FileId3v1 {
+                path: PathBuf::from(row.get::<_, String>(0)?),
+                tag: row.get::<_, Vec<u8>>(1)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
     fn load_stored_items(&self, batch_id: i64) -> Result<Vec<StoredItems>, JournalError> {

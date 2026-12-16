@@ -9439,6 +9439,7 @@ mod tests {
             interrupted: false,
             id3v2_revisions: Vec::new(),
             stored_items: Vec::new(),
+            id3v1_tags: Vec::new(),
         };
         assert_eq!(BatchDto::from(&batch).notes.len(), 1);
 

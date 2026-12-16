@@ -3999,6 +3999,78 @@ impl TagEngine {
         })
     }
 
+    /// The ID3v1 tag at the end of `path`, its 128 bytes, or `None` when the
+    /// file has none (#1030). Taken before a write that changes the fields
+    /// ID3v1 holds, so undo can put the tag back with
+    /// [`put_back_id3v1`](Self::put_back_id3v1). Not through the tag library,
+    /// so not [`guarded`]: a batch takes it for every file it writes.
+    pub fn id3v1_tag(path: &Path) -> Result<Option<Vec<u8>>, TagIoError> {
+        use std::io::{Read, Seek, SeekFrom};
+        if !has_id3v1(path)? {
+            return Ok(None);
+        }
+        let mut file = std::fs::File::open(path)?;
+        let mut tag = vec![0u8; 128];
+        file.seek(SeekFrom::End(-128))?;
+        file.read_exact(&mut tag)?;
+        Ok(Some(tag))
+    }
+
+    /// Add `tag`, an ID3v1 tag as [`id3v1_tag`](Self::id3v1_tag) gave it, to
+    /// the end of `path` when the file has no ID3v1 tag now (#1030). A write
+    /// that leaves ID3v1 no field removes the tag, and the writes that restore
+    /// the old values keep an ID3v1 tag in step but never add one, so the undo
+    /// of such a write lost the tag. Nothing is added when the file has an
+    /// ID3v1 tag or `tag` is not one. A failed append is cut off again, so the
+    /// file does not end in part of a tag.
+    ///
+    /// The tag goes back after those writes, as it was: before them, a file
+    /// whose ID3v2 tag the write left with no names was read from it, so a
+    /// value only ID3v1 held went into the ID3v2 tag, and each of them kept it
+    /// in step with how the model spells a value. `kept` are the fields the
+    /// undo left as they are now; those take their current value, the way a
+    /// write keeps ID3v1 in step. That is done also when an earlier attempt
+    /// already put the tag back, so a retry after a failure finishes it.
+    ///
+    /// Only [`Executor`](crate::plan::Executor) should call this.
+    pub fn put_back_id3v1(path: &Path, tag: &[u8], kept: &[TagField]) -> Result<(), TagIoError> {
+        use std::io::Write;
+        if tag.len() != 128 || &tag[..3] != b"TAG" {
+            return Ok(());
+        }
+        if !has_id3v1(path)? {
+            let mut file = std::fs::OpenOptions::new().append(true).open(path)?;
+            let length = file.metadata()?.len();
+            if let Err(error) = file.write_all(tag).and_then(|()| file.sync_all()) {
+                let _ = file.set_len(length);
+                return Err(error.into());
+            }
+        }
+        if kept.is_empty() {
+            return Ok(());
+        }
+        let current = Self::read(path)?;
+        // A kept value is stated; a kept field that is empty now is one the
+        // model cleared, which `sync_id3v1` reads off `before`.
+        let (mut tags, mut before) = (TagMap::new(), TagMap::new());
+        for field in kept {
+            match current.tags.get(field).filter(|value| !value.is_empty()) {
+                Some(value) => {
+                    tags.insert(field.clone(), value.clone());
+                }
+                None => {
+                    before.insert(field.clone(), "cleared".to_string());
+                }
+            }
+        }
+        guarded(path, || {
+            let Some(container) = container_of(path)? else {
+                return Ok(());
+            };
+            sync_id3v1(path, container, &tags, &before)
+        })
+    }
+
     /// Put a removed tag block back from its snapshot (#47) — the undo of
     /// [`remove_block`](Self::remove_block).
     ///

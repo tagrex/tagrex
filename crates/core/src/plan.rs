@@ -16,8 +16,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
 use crate::journal::{
-    AppliedBatch, AppliedCovers, AppliedValue, BatchId, CopyStamp, FileRevision, JournalError,
-    StoredItems, UndoJournal,
+    AppliedBatch, AppliedCovers, AppliedValue, BatchId, CopyStamp, FileId3v1, FileRevision,
+    JournalError, StoredItems, UndoJournal,
 };
 use crate::model::{
     is_storable_custom_name_at, CoverArt, Id3v2Revision, TagBlockContent, TagBlockKind, TagEngine,
@@ -339,12 +339,14 @@ impl Executor {
             interrupted: true,
             id3v2_revisions: id3v2_revisions(plan),
             stored_items: stored_items(plan),
+            id3v1_tags: id3v1_tags(plan),
         };
         batch.id = journal.record(&batch)?;
 
         let mut written = Written::new(plan.changes.len());
         written.revisions.clone_from(&batch.id3v2_revisions);
         written.stored_items.clone_from(&batch.stored_items);
+        written.id3v1_tags.clone_from(&batch.id3v1_tags);
         let mut steps = Steps::new(total, progress, cancel);
         steps.done = plan.changes.len();
         let removed_dirs = match Self::write_phase(plan, &roots, &mut written, &mut steps) {
@@ -365,6 +367,7 @@ impl Executor {
         };
         batch.created_dirs = std::mem::take(&mut written.created_dirs);
         batch.removed_dirs = removed_dirs;
+        batch.id3v1_tags = removed_id3v1_tags(plan, &batch.id3v1_tags);
         batch.copy_stamps = copy_stamps(plan);
         batch.applied_values = applied_values(plan);
         batch.applied_covers = applied_covers(plan);
@@ -447,6 +450,7 @@ impl Executor {
             interrupted: true,
             id3v2_revisions: Vec::new(),
             stored_items: Vec::new(),
+            id3v1_tags: Vec::new(),
         };
         batch.id = journal.record(&batch)?;
         if let Err(error) = std::fs::rename(&folder.from, &folder.to) {
@@ -729,6 +733,7 @@ impl Executor {
                 steps.done();
             }
         }
+        let id3v1_tags = id3v1_by_path(&batch.id3v1_tags);
         for (index, change) in batch.plan.changes.iter().enumerate() {
             // A copy's tag changes were written to the copy, which no longer
             // exists; the source still holds its original values.
@@ -751,6 +756,7 @@ impl Executor {
                 apply_cover_change(&change.path, change, Direction::Undo)?;
             }
             restore_revision(&change.path, &batch.id3v2_revisions)?;
+            put_back_id3v1(&change.path, change, &restorable, &id3v1_tags)?;
             steps.done();
         }
 
@@ -928,6 +934,8 @@ struct Written {
     revisions: Vec<FileRevision>,
     /// The items of the fields undo cannot rebuild from the old value (#853).
     stored_items: Vec<StoredItems>,
+    /// The ID3v1 tag of each file before the batch, as journaled (#1030).
+    id3v1_tags: Vec<FileId3v1>,
 }
 
 impl Written {
@@ -939,6 +947,7 @@ impl Written {
             created_dirs: Vec::new(),
             revisions: Vec::new(),
             stored_items: Vec::new(),
+            id3v1_tags: Vec::new(),
         }
     }
 
@@ -972,6 +981,7 @@ impl Written {
     /// done nothing to undo. Returns the paths that are still not as they were.
     fn roll_back(&self, plan: &ChangePlan, removed_dirs: &[PathBuf]) -> Vec<PathBuf> {
         let mut failed = Vec::new();
+        let id3v1_tags = id3v1_by_path(&self.id3v1_tags);
         for dir in removed_dirs {
             let _ = std::fs::create_dir_all(dir);
             if !dir.is_dir() {
@@ -1007,9 +1017,12 @@ impl Written {
                 let _ = apply_cover_change(&change.path, change, Direction::Undo);
             }
             let _ = restore_revision(&change.path, &self.revisions);
+            let _ = put_back_id3v1(&change.path, change, change, &id3v1_tags);
             // The file holds the values the plan recorded as `old` again, or it
-            // does not.
-            if ensure_not_stale(change).is_err() {
+            // does not. Nor does it while an ID3v1 tag it had is missing
+            // (#1030): the fields read from the other tags all the same, and
+            // the journal, the one copy of the tag, goes with a clean rollback.
+            if ensure_not_stale(change).is_err() || lost_id3v1(&change.path, &id3v1_tags) {
                 failed.push(change.path.clone());
             }
         }
@@ -1189,6 +1202,112 @@ fn restore_stored_items(
     }) {
         TagEngine::write_stored_items(path, &stored.field, &stored.items)?;
     }
+    Ok(())
+}
+
+/// The ID3v1 tag of every file `plan` writes in place whose ID3v1 fields it
+/// changes, as it is before the write (#1030). A file with no ID3v1 tag, or
+/// that cannot be read, gets nothing. Only those files: the tag is 128 bytes,
+/// and a batch can hold a whole library.
+fn id3v1_tags(plan: &ChangePlan) -> Vec<FileId3v1> {
+    plan.changes
+        .iter()
+        .filter(|change| !change.copy && writes_in_place(change))
+        .filter(|change| {
+            change
+                .tag_changes
+                .iter()
+                .any(|field_change| holds_in_id3v1(&field_change.field))
+        })
+        .filter_map(|change| {
+            let tag = TagEngine::id3v1_tag(&change.path).ok()??;
+            Some(FileId3v1 {
+                path: change.path.clone(),
+                tag,
+            })
+        })
+        .collect()
+}
+
+/// Of `tags`, journaled before the write, those of the files the write took
+/// the ID3v1 tag from (#1030). A file that still has its tag keeps it, and an
+/// undo must not put back a tag that something else removed later.
+/// One that cannot be read is kept: undo adds the tag only to a file with none.
+fn removed_id3v1_tags(plan: &ChangePlan, tags: &[FileId3v1]) -> Vec<FileId3v1> {
+    let changes: HashMap<&Path, &FileChange> = plan
+        .changes
+        .iter()
+        .map(|change| (change.path.as_path(), change))
+        .collect();
+    tags.iter()
+        .filter(|file| {
+            let Some(change) = changes.get(file.path.as_path()) else {
+                return false;
+            };
+            let now = effective_rename(change).unwrap_or(&change.path);
+            !matches!(TagEngine::id3v1_tag(now), Ok(Some(_)))
+        })
+        .cloned()
+        .collect()
+}
+
+/// The journaled ID3v1 tags by path, looked up once per file of a batch that
+/// can hold a whole library.
+fn id3v1_by_path(tags: &[FileId3v1]) -> HashMap<&Path, &[u8]> {
+    tags.iter()
+        .map(|file| (file.path.as_path(), file.tag.as_slice()))
+        .collect()
+}
+
+/// Whether `path` had an ID3v1 tag `tags` journaled and has none now (#1030).
+fn lost_id3v1(path: &Path, tags: &HashMap<&Path, &[u8]>) -> bool {
+    tags.contains_key(path) && !matches!(TagEngine::id3v1_tag(path), Ok(Some(_)))
+}
+
+/// The fields an ID3v1 tag has room for: a write that leaves it none of them
+/// removes the tag.
+fn holds_in_id3v1(field: &TagField) -> bool {
+    matches!(
+        field,
+        TagField::Title
+            | TagField::Artist
+            | TagField::Album
+            | TagField::Year
+            | TagField::Comment
+            | TagField::TrackNumber
+            | TagField::Genre
+    )
+}
+
+/// Put back the ID3v1 tag journaled for `path` once undo has restored the
+/// fields of `restorable`, the part of `change` it restores (#1030), when the
+/// file has none now: the write being undone removed it, and the restoring
+/// writes never add one. The fields of `change` undo kept as they are take
+/// their current value in it. Nothing when undo restores no field of the file.
+fn put_back_id3v1(
+    path: &Path,
+    change: &FileChange,
+    restorable: &FileChange,
+    tags: &HashMap<&Path, &[u8]>,
+) -> Result<(), PlanError> {
+    if restorable.tag_changes.is_empty() {
+        return Ok(());
+    }
+    let Some(tag) = tags.get(path) else {
+        return Ok(());
+    };
+    let kept: Vec<TagField> = change
+        .tag_changes
+        .iter()
+        .filter(|field_change| {
+            !restorable
+                .tag_changes
+                .iter()
+                .any(|restored| restored.field == field_change.field)
+        })
+        .map(|field_change| field_change.field.clone())
+        .collect();
+    TagEngine::put_back_id3v1(path, tag, &kept)?;
     Ok(())
 }
 
