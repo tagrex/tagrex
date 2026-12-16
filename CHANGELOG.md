@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   specification and the layout that common encoders write. A damaged file reads
   as far as it is whole. A change to an MKA file stops with a message and leaves
   the file as it was ([#1023](https://github.com/tagrex/tagrex/issues/1023)).
+- TagRex writes the tag fields of MKA files, removes their tag block, and
+  undoes both. A write changes only the tags and the title: the audio,
+  chapters, attachments and cues stay byte for byte, and checksums and seek
+  entries stay right. A file whose structure TagRex does not fully understand,
+  or that has no room for its tags without moving the audio, is not written
+  ([#1024](https://github.com/tagrex/tagrex/issues/1024)).
 
 ### Fixed
 

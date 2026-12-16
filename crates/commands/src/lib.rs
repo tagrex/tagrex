@@ -9064,8 +9064,9 @@ fn cover_art_to_dto(art: &CoverArt) -> CoverArtDto {
 
 /// The bytes of the file's ID3v2 block, base64 for the IPC boundary, when
 /// `kind` IS the ID3v2 block (#206), or of its Vorbis comment block when `kind`
-/// is that one (#669). `None` otherwise, including for a file that carries no
-/// such block.
+/// is that one (#669), or of its Matroska tags when `kind` is the Matroska
+/// block (#1024). `None` otherwise, including for a file that carries no such
+/// block.
 ///
 /// This is what makes undoing a destroyed ID3v2 block frame-for-frame instead
 /// of a rebuild from the fields the model happens to know — see
@@ -9074,6 +9075,9 @@ fn block_bytes_base64(path: &Path, kind: TagBlockKind) -> Result<Option<String>,
     let bytes = match kind {
         TagBlockKind::Id3v2 => TagEngine::dump_id3v2(path)?,
         TagBlockKind::VorbisComments => TagEngine::dump_vorbis(path)?,
+        // A file the writer refuses keeps the preview of the others: its
+        // removal fails on its own at apply (#1024).
+        TagBlockKind::Matroska => TagEngine::dump_matroska(path).ok().flatten(),
         _ => None,
     };
     Ok(bytes.map(|bytes| base64::engine::general_purpose::STANDARD.encode(bytes)))
@@ -9081,7 +9085,10 @@ fn block_bytes_base64(path: &Path, kind: TagBlockKind) -> Result<Option<String>,
 
 /// Whether undo puts a block of `kind` back from its bytes (#206, #669).
 fn keeps_block_bytes(kind: TagBlockKind) -> bool {
-    matches!(kind, TagBlockKind::Id3v2 | TagBlockKind::VorbisComments)
+    matches!(
+        kind,
+        TagBlockKind::Id3v2 | TagBlockKind::VorbisComments | TagBlockKind::Matroska
+    )
 }
 
 /// The revision the file's ID3v2 block is in, when `kind` is that block.

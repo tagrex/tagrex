@@ -14,6 +14,8 @@ use std::path::Path;
 
 use crate::model::{multi_value_separator, CoverArt, CoverKind, TagField};
 
+pub mod write;
+
 // Element IDs, from RFC 9559.
 const EBML: u32 = 0x1A45_DFA3;
 const DOC_TYPE: u32 = 0x4282;
@@ -752,6 +754,19 @@ fn read_attachment(walk: &mut Walk, element: &Header) -> Attachment {
     attachment
 }
 
+/// [`Matroska::level_of`] for a tag of a file whose first audio track has the
+/// UID `audio`.
+fn level_for(tag: &MkTag, audio: Option<u64>) -> Option<u64> {
+    if tag.other_uids {
+        return None;
+    }
+    if tag.track_uids.is_empty() {
+        return Some(if tag.is_track_level() { 30 } else { tag.level });
+    }
+    let audio = audio?;
+    tag.track_uids.iter().all(|uid| *uid == audio).then_some(30)
+}
+
 impl MkTag {
     /// The names of the statistics a muxer wrote into this tag: those its
     /// `_STATISTICS_TAGS` lists, and the `_STATISTICS_` ones. They describe
@@ -784,6 +799,68 @@ impl MkTag {
                 .as_deref()
                 .is_some_and(|t| t.eq_ignore_ascii_case("TRACK") || t.eq_ignore_ascii_case("SONG"))
     }
+}
+
+/// Every tag name the reader takes as a field rather than a custom one, in
+/// either layout (#1023). The common layout reads all of them.
+const FIELD_NAMES: &[&str] = &[
+    "TITLE",
+    "ARTIST",
+    "ALBUM",
+    "ALBUM_ARTIST",
+    "PART_NUMBER",
+    "TOTAL_PARTS",
+    "DISC",
+    "DATE",
+    "DATE_RELEASED",
+    "GENRE",
+    "COMMENT",
+    "COMPOSER",
+    "BPM",
+    "ISRC",
+    "URL",
+    "PUBLISHER",
+    "LABEL",
+    "INITIAL_KEY",
+    "CATALOG_NUMBER",
+    "ORIGINAL_MEDIA_TYPE",
+];
+
+/// The tag names the reader takes as fields in the standard layout.
+const STANDARD_FIELD_NAMES: &[&str] = &[
+    "TITLE",
+    "ARTIST",
+    "PART_NUMBER",
+    "TOTAL_PARTS",
+    "DATE_RELEASED",
+    "GENRE",
+    "COMMENT",
+    "COMPOSER",
+    "BPM",
+    "ISRC",
+    "URL",
+    "LABEL",
+    "PUBLISHER",
+    "INITIAL_KEY",
+    "CATALOG_NUMBER",
+    "ORIGINAL_MEDIA_TYPE",
+];
+
+/// Whether a custom field named `name` reads back as itself from `file`
+/// (#1024): not as one of the fields of its layout, and not as statistics.
+pub(crate) fn is_custom_name_in(file: &Matroska, name: &str) -> bool {
+    let fields = if file.standard_layout() {
+        STANDARD_FIELD_NAMES
+    } else {
+        FIELD_NAMES
+    };
+    !fields.iter().any(|n| n.eq_ignore_ascii_case(name))
+        && !name.to_ascii_uppercase().starts_with("_STATISTICS")
+        && !file
+            .tags
+            .iter()
+            .flat_map(MkTag::statistics_names)
+            .any(|n| n.eq_ignore_ascii_case(name))
 }
 
 impl Matroska {
@@ -824,14 +901,7 @@ impl Matroska {
     /// attachment, or to a track other than the first audio track. A tag
     /// limited to that track counts as a track-level one.
     fn level_of(&self, tag: &MkTag) -> Option<u64> {
-        if tag.other_uids {
-            return None;
-        }
-        if tag.track_uids.is_empty() {
-            return Some(if tag.is_track_level() { 30 } else { tag.level });
-        }
-        let audio = self.audio.as_ref().map(|a| a.uid)?;
-        tag.track_uids.iter().all(|uid| *uid == audio).then_some(30)
+        level_for(tag, self.audio.as_ref().map(|a| a.uid))
     }
 
     /// Whether the file uses the standard layout: a track-level tag that is
@@ -920,24 +990,7 @@ impl Matroska {
         let known: &[&str];
         let custom_level: u64;
         if self.standard_layout() {
-            known = &[
-                "TITLE",
-                "ARTIST",
-                "PART_NUMBER",
-                "TOTAL_PARTS",
-                "DATE_RELEASED",
-                "GENRE",
-                "COMMENT",
-                "COMPOSER",
-                "BPM",
-                "ISRC",
-                "URL",
-                "LABEL",
-                "PUBLISHER",
-                "INITIAL_KEY",
-                "CATALOG_NUMBER",
-                "ORIGINAL_MEDIA_TYPE",
-            ];
+            known = STANDARD_FIELD_NAMES;
             custom_level = 30;
             let has_40 = self.has_level(40);
             push(TagField::Title, own(self.first(&[30], &["TITLE"])));
@@ -993,28 +1046,7 @@ impl Matroska {
                 own(self.first(&[50, 30], &["ORIGINAL_MEDIA_TYPE"])),
             );
         } else {
-            known = &[
-                "TITLE",
-                "ARTIST",
-                "ALBUM",
-                "ALBUM_ARTIST",
-                "PART_NUMBER",
-                "TOTAL_PARTS",
-                "DISC",
-                "DATE",
-                "DATE_RELEASED",
-                "GENRE",
-                "COMMENT",
-                "COMPOSER",
-                "BPM",
-                "ISRC",
-                "URL",
-                "PUBLISHER",
-                "LABEL",
-                "INITIAL_KEY",
-                "CATALOG_NUMBER",
-                "ORIGINAL_MEDIA_TYPE",
-            ];
+            known = FIELD_NAMES;
             custom_level = 50;
             // The tags with no target first, then those of the audio track.
             let levels = [50, 30];

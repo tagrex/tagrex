@@ -1762,6 +1762,9 @@ fn write_blocks(path: &Path, change: &FileChange, direction: Direction) -> Resul
                 {
                     TagEngine::restore_vorbis_bytes(path, bytes, &content.covers)?;
                 }
+                (Direction::Undo, Some(bytes)) if block_change.kind == TagBlockKind::Matroska => {
+                    TagEngine::restore_matroska_bytes(path, bytes)?;
+                }
                 _ => {
                     TagEngine::write_block(
                         path,

@@ -11,7 +11,7 @@ mod mka_fixture;
 use std::path::{Path, PathBuf};
 
 use mka_fixture::*;
-use tagrex_core::journal::{UndoJournal, VecJournal};
+use tagrex_core::journal::VecJournal;
 use tagrex_core::model::{
     multi_value_separator, CoverArt, CoverKind, TagBlockContent, TagBlockKind, TagEngine, TagField,
     TagMap, TrackRead,
@@ -1503,21 +1503,22 @@ fn an_ebml_header_with_a_void_before_the_doc_type_reads() {
 }
 
 // ---------------------------------------------------------------------------
-// Writes are refused until #1024
+// Writes: tags since #1024, covers not until #1025
 // ---------------------------------------------------------------------------
 
+/// #1024 criterion 1; the write tests themselves are in `mka_write.rs`.
 #[test]
-fn a_tag_write_fails_and_leaves_the_file_unchanged() {
+fn a_tag_write_reads_back() {
     let original = standard_full();
     let path = write_temp(PREFIX, "write.mka", &original);
     let mut file = TagEngine::read(&path).expect("the file reads");
     file.tags.insert(TagField::Title, "A New Title".to_string());
     file.tags.insert(TagField::Artist, "Someone".to_string());
     let result = TagEngine::write(&file);
-    let after = std::fs::read(&path).unwrap();
+    let after = TagEngine::read(&path);
     std::fs::remove_file(&path).ok();
-    assert!(result.is_err(), "the write must fail");
-    assert!(after == original, "the file changed");
+    result.expect("the write goes through since #1024");
+    assert_eq!(after.expect("the file reads").tags, file.tags);
 }
 
 #[test]
@@ -1593,21 +1594,26 @@ fn set_artist_on(paths: &[&PathBuf]) -> ChangePlan {
     }
 }
 
+/// A batch over FLAC and MKA files writes all of them since #1024, and its
+/// undo gives every one its fields back.
 #[test]
-fn a_batch_that_reaches_an_mka_fails_and_leaves_every_file_as_it_was() {
+fn a_batch_that_reaches_an_mka_writes_every_file_and_undoes() {
     let dir = temp_path(PREFIX, "batch");
     std::fs::create_dir_all(&dir).unwrap();
     let a = dir.join("a.flac");
     let b = dir.join("b.mka");
     let c = dir.join("c.flac");
     std::fs::write(&a, MINIMAL_FLAC).unwrap();
-    // The MKA has no artist, so the plan's old value is current.
-    let original = file_with(
-        Some("Info Title"),
-        &[tag(targets_empty(), &[simple("ALBUM", "Record")])],
-    );
-    std::fs::write(&b, &original).unwrap();
+    // The MKA has no artist, so the plan's old value is current. A Void
+    // before the cluster gives the tags room to grow: the writer does not
+    // move clusters (#1024).
+    let mut children = standard_head(Some("Info Title"), Some(185_000.0));
+    children.push(tags(&[tag(targets_empty(), &[simple("ALBUM", "Record")])]));
+    children.push(void_of_total_len(256));
+    children.push(cluster(1, 64));
+    std::fs::write(&b, mka(&children)).unwrap();
     std::fs::write(&c, MINIMAL_FLAC).unwrap();
+    let b_before = TagEngine::read(&b).unwrap().tags;
     let mut journal = VecJournal::new();
 
     let result = Executor::apply(
@@ -1615,16 +1621,31 @@ fn a_batch_that_reaches_an_mka_fails_and_leaves_every_file_as_it_was() {
         &mut journal,
         std::slice::from_ref(&dir),
     );
-
+    let applied: Vec<Option<String>> = [&a, &b, &c]
+        .iter()
+        .map(|path| {
+            TagEngine::read(path)
+                .unwrap()
+                .tags
+                .get(&TagField::Artist)
+                .cloned()
+        })
+        .collect();
+    let undone = result
+        .as_ref()
+        .ok()
+        .map(|batch| Executor::undo(&mut journal, batch.id, std::slice::from_ref(&dir)));
     let a_tags = TagEngine::read(&a).unwrap().tags;
+    let b_tags = TagEngine::read(&b).unwrap().tags;
     let c_tags = TagEngine::read(&c).unwrap().tags;
-    let b_after = std::fs::read(&b).unwrap();
-    let batches = journal.batches().unwrap();
     std::fs::remove_dir_all(&dir).ok();
 
-    assert!(result.is_err(), "the batch must fail on the MKA");
+    result.expect("the batch goes through since #1024");
+    for artist in applied {
+        assert_eq!(artist.as_deref(), Some("New Artist"));
+    }
+    undone.unwrap().expect("the undo goes through");
     assert!(!a_tags.contains_key(&TagField::Artist), "{a_tags:?}");
     assert!(!c_tags.contains_key(&TagField::Artist), "{c_tags:?}");
-    assert!(b_after == original, "the MKA changed");
-    assert!(batches.is_empty());
+    assert_eq!(b_tags, b_before);
 }

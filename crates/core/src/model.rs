@@ -193,7 +193,7 @@ fn split_multi_value_with(value: &str, separator: &str) -> Vec<String> {
     parts
 }
 
-fn split_multi_value(value: &str) -> Vec<String> {
+pub(crate) fn split_multi_value(value: &str) -> Vec<String> {
     split_multi_value_with(value, &multi_value_separator())
 }
 
@@ -1725,10 +1725,7 @@ fn is_matroska(path: &Path) -> Result<bool, TagIoError> {
 /// walk of the file.
 fn read_matroska(path: &Path) -> Result<TrackRead, TagIoError> {
     let file = crate::matroska::read(path)?;
-    let mut tags = TagMap::new();
-    for (field, value) in file.fields() {
-        insert_read_value(&mut tags, field, false, value);
-    }
+    let tags = matroska_tag_map(&file);
     let props = matroska_props(&file);
     let blocks = if file.has_tag_block() {
         vec![TagBlock {
@@ -1750,6 +1747,15 @@ fn read_matroska(path: &Path) -> Result<TrackRead, TagIoError> {
     })
 }
 
+/// The fields of a Matroska file, as the app holds them (#1023).
+pub(crate) fn matroska_tag_map(file: &crate::matroska::Matroska) -> TagMap {
+    let mut tags = TagMap::new();
+    for (field, value) in file.fields() {
+        insert_read_value(&mut tags, field, false, value);
+    }
+    tags
+}
+
 /// The audio properties a read of a Matroska file found (#1023).
 fn matroska_props(file: &crate::matroska::Matroska) -> AudioProps {
     let audio = file.audio.as_ref();
@@ -1766,11 +1772,12 @@ fn matroska_props(file: &crate::matroska::Matroska) -> AudioProps {
     }
 }
 
-/// The error of a write to a Matroska file, which this build cannot do yet
-/// (#1023). Every write entry point answers with it before it touches the file.
+/// The error of a change a Matroska file cannot take: a block of another
+/// kind, or covers, which this build cannot write yet (#1023, #1025). Every
+/// such entry point answers with it before it touches the file.
 fn matroska_not_writable(path: &Path) -> TagIoError {
     TagIoError::UnsupportedFormat(format!(
-        "writing MKA files is not supported yet ({})",
+        "this change is not supported for MKA files yet ({})",
         path.display()
     ))
 }
@@ -3242,8 +3249,8 @@ impl TagEngine {
     /// see the crate-level invariant.
     pub fn write(file: &TrackFile) -> Result<(), TagIoError> {
         guarded(&file.path, || {
-            if file.format == AudioFormat::Matroska || is_matroska(&file.path)? {
-                return Err(matroska_not_writable(&file.path));
+            if is_matroska(&file.path)? {
+                return crate::matroska::write::write_fields(&file.path, &file.tags);
             }
             // A failed write leaves the file as it was, the steps that prepare
             // it for the writer included (#955).
@@ -3504,6 +3511,32 @@ impl TagEngine {
             // As the file spells them: no number parsed, no name folded.
             let options = custom_item_options().implicit_conversions(false);
             Ok(read_vorbis(path, container, options)?.map(|tag| vorbis_comment_packet(&tag)))
+        })
+    }
+
+    /// The Matroska tag block of the file as bytes (#1024): its `Info`
+    /// `Title` and its `Tags` element, as the file holds them, for an undo to
+    /// put back with [`TagEngine::restore_matroska_bytes`]. `None` for a file
+    /// that is not a Matroska file or has neither.
+    pub fn dump_matroska(path: &Path) -> Result<Option<Vec<u8>>, TagIoError> {
+        guarded(path, || {
+            if !is_matroska(path)? {
+                return Ok(None);
+            }
+            crate::matroska::write::dump(path)
+        })
+    }
+
+    /// Put back a Matroska tag block that [`TagEngine::dump_matroska`] took.
+    pub fn restore_matroska_bytes(path: &Path, bytes: &[u8]) -> Result<(), TagIoError> {
+        guarded(path, || {
+            if !is_matroska(path)? {
+                return Err(TagIoError::UnsupportedFormat(format!(
+                    "{} is not an MKA file",
+                    path.display()
+                )));
+            }
+            crate::matroska::write::restore(path, bytes)
         })
     }
 
@@ -3804,7 +3837,10 @@ impl TagEngine {
     pub fn remove_block(path: &Path, kind: TagBlockKind) -> Result<(), TagIoError> {
         guarded(path, || {
             if is_matroska(path)? {
-                return Err(matroska_not_writable(path));
+                if kind != TagBlockKind::Matroska {
+                    return Err(matroska_not_writable(path));
+                }
+                return crate::matroska::write::remove(path);
             }
             ogg_safe_write(path, || {
                 ensure_audio_after_tags(path)?;
@@ -3864,7 +3900,11 @@ impl TagEngine {
     ) -> Result<(), TagIoError> {
         guarded(path, || {
             if is_matroska(path)? {
-                return Err(matroska_not_writable(path));
+                // The block's fields; its covers are #1025.
+                if kind != TagBlockKind::Matroska {
+                    return Err(matroska_not_writable(path));
+                }
+                return crate::matroska::write::write_fields(path, &content.tags);
             }
             ogg_safe_write(path, || {
                 ensure_audio_after_tags(path)?;
@@ -8158,6 +8198,10 @@ fn is_id3v2_timestamp(value: &str) -> bool {
 pub fn is_storable_custom_name_at(path: &Path, name: &str) -> bool {
     if name.is_empty() || name.contains('\0') {
         return false;
+    }
+    if is_matroska(path).unwrap_or(false) {
+        return crate::matroska::read(path)
+            .is_ok_and(|file| crate::matroska::is_custom_name_in(&file, name));
     }
     let file_type = FileType::from_path(path);
     if let Some(file_type) = &file_type {

@@ -53,8 +53,8 @@ folder again from its new place.
 
 Supported formats: MP3, FLAC, Ogg Vorbis, Opus, Speex, M4A/MP4, AAC, AIFF, WAV,
 Musepack, Monkey's Audio, WavPack, and Matroska audio (MKA). Anything else in
-the folder is ignored. TagRex reads the tags, properties and covers of MKA
-files, but cannot change them yet.
+the folder is ignored. TagRex reads and writes the tags of MKA files. It reads
+their covers, but cannot change them yet.
 
 Some files of these formats have a layout that TagRex does not read or write:
 
@@ -64,6 +64,9 @@ Some files of these formats have a layout that TagRex does not read or write:
   to it. A write would break its audio.
 - An MP4 that keeps its tags as QuickTime keys opens, but TagRex refuses to
   write to it. A write would lose those tags.
+- An MKA file opens, but TagRex refuses to write to it when its tags do not fit
+  without moving the audio. This can happen when the file has no seek index or
+  no free space before its audio. Common encoders leave that space.
 
 To tag such a file, convert it to a normal file of its format first.
 
