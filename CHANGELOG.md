@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   entries stay right. A file whose structure TagRex does not fully understand,
   or that has no room for its tags without moving the audio, is not written
   ([#1024](https://github.com/tagrex/tagrex/issues/1024)).
+- TagRex writes, replaces and removes the covers of MKA files, with undo. A
+  cover is an attached picture named for its type, such as `cover.jpg` or
+  `back.png`. Other attachments, such as fonts, stay as they are. In a file
+  where no picture name starts with `cover`, the front cover is now the first
+  picture whose name says no type
+  ([#1025](https://github.com/tagrex/tagrex/issues/1025)).
 
 ### Fixed
 

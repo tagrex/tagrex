@@ -60,6 +60,7 @@ const FILE_DESCRIPTION: u32 = 0x467E;
 const FILE_NAME: u32 = 0x466E;
 const FILE_MEDIA_TYPE: u32 = 0x4660;
 const FILE_DATA: u32 = 0x465C;
+const FILE_UID: u32 = 0x46AE;
 
 /// The children of a `Segment` that end an unknown-size `Cluster`.
 const SEGMENT_CHILDREN: [u32; 8] = [
@@ -273,7 +274,7 @@ pub struct Attachment {
 impl Attachment {
     /// Whether the attachment is a picture that the file holds. One whose
     /// `FileData` is missing or damaged is not a cover.
-    fn is_image(&self) -> bool {
+    pub(crate) fn is_image(&self) -> bool {
         self.data_len > 0
             && matches!(
                 self.media_type.to_ascii_lowercase().as_str(),
@@ -1141,17 +1142,15 @@ impl Matroska {
         fields
     }
 
-    /// The image attachments, as covers. The front cover is the first one
-    /// whose name starts with `cover`, else the first image.
+    /// The image attachments, as covers, with the types [`cover_kinds`]
+    /// gives them.
     pub fn covers(&self, path: &Path) -> std::io::Result<Vec<CoverArt>> {
         let images: Vec<&Attachment> = self.attachments.iter().filter(|a| a.is_image()).collect();
         if images.is_empty() {
             return Ok(Vec::new());
         }
-        let front = images
-            .iter()
-            .position(|a| a.name.to_ascii_lowercase().starts_with("cover"))
-            .unwrap_or(0);
+        let names: Vec<&str> = images.iter().map(|a| a.name.as_str()).collect();
+        let kinds = cover_kinds(&names);
         let mut file = File::open(path)?;
         let mut covers = Vec::new();
         for (index, attachment) in images.iter().enumerate() {
@@ -1163,11 +1162,7 @@ impl Matroska {
             let mut data = vec![0u8; usize::try_from(attachment.data_len).unwrap_or(0)];
             file.seek(SeekFrom::Start(attachment.data_offset))?;
             file.read_exact(&mut data)?;
-            let kind = if index == front {
-                CoverKind::Front
-            } else {
-                cover_kind_of(&attachment.name)
-            };
+            let kind = kinds[index];
             covers.push(CoverArt {
                 mime: match attachment.media_type.to_ascii_lowercase().as_str() {
                     "image/jpg" => "image/jpeg".to_string(),
@@ -1187,12 +1182,33 @@ impl Matroska {
     }
 }
 
-/// The picture type an attachment name says, for an image that is not the
-/// front cover.
-fn cover_kind_of(name: &str) -> CoverKind {
+/// The picture types of the images of a file, from their names in file
+/// order (#1023, #1025). The front cover is the image whose name starts with
+/// `cover`, else the first image whose name says no type; a file whose
+/// images all say a type has none. The others are what their names say.
+pub(crate) fn cover_kinds(names: &[&str]) -> Vec<CoverKind> {
+    let front = names
+        .iter()
+        .position(|name| name.to_ascii_lowercase().starts_with("cover"))
+        .or_else(|| names.iter().position(|name| named_kind(name).is_none()));
+    names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            if Some(index) == front {
+                CoverKind::Front
+            } else {
+                named_kind(name).unwrap_or(CoverKind::Other)
+            }
+        })
+        .collect()
+}
+
+/// The picture type an attachment name says, if it says one.
+fn named_kind(name: &str) -> Option<CoverKind> {
     let name = name.to_ascii_lowercase();
     let starts = |prefix: &str| name.starts_with(prefix);
-    if starts("back") {
+    Some(if starts("back") {
         CoverKind::Back
     } else if starts("disc") || starts("cd") || starts("media") {
         CoverKind::Media
@@ -1204,9 +1220,11 @@ fn cover_kind_of(name: &str) -> CoverKind {
         CoverKind::Logo
     } else if starts("icon") {
         CoverKind::Icon
-    } else {
+    } else if starts("other") {
         CoverKind::Other
-    }
+    } else {
+        return None;
+    })
 }
 
 #[cfg(test)]

@@ -1373,21 +1373,39 @@ fn image_attachments_are_the_covers_and_the_one_named_cover_is_the_front() {
     assert!(read_props("covers-flag.mka", &file).has_cover);
 }
 
+/// #1025 replaces the rule "else the first image" of #1023: else the front
+/// cover is the first image whose name says no picture type, and a file
+/// whose images all say a type (`booklet`, `disc`) has no front cover.
 #[test]
-fn without_a_cover_name_the_first_image_is_the_front() {
+fn without_a_cover_name_the_first_image_whose_name_says_no_type_is_the_front() {
     let first = jpeg_bytes(5);
     let second = png_bytes(6);
     let file = with_attachments(&[
         attached_file("booklet.jpg", "image/jpeg", 1, &first),
         attached_file("disc.png", "image/png", 2, &second),
     ]);
-    let (covers, cover) = read_covers("first-front.mka", &file);
+    let (covers, _) = read_covers("first-front.mka", &file);
     assert_eq!(covers.len(), 2, "{covers:?}");
-    let jpeg = covers.iter().find(|c| c.data == first).expect("the JPEG");
-    let png = covers.iter().find(|c| c.data == second).expect("the PNG");
-    assert_eq!(jpeg.kind, CoverKind::Front);
-    assert_ne!(png.kind, CoverKind::Front);
-    assert_eq!(cover.map(|c| c.data), Some(first));
+    assert!(
+        covers.iter().all(|c| c.kind != CoverKind::Front),
+        "an image whose name says a type is the front: {covers:?}"
+    );
+
+    let third = jpeg_bytes(7);
+    let file = with_attachments(&[
+        attached_file("booklet.jpg", "image/jpeg", 1, &first),
+        attached_file("scan.png", "image/png", 2, &second),
+        attached_file("folder.jpg", "image/jpeg", 3, &third),
+    ]);
+    let (covers, cover) = read_covers("typeless-front.mka", &file);
+    assert_eq!(covers.len(), 3, "{covers:?}");
+    let fronts: Vec<&CoverArt> = covers
+        .iter()
+        .filter(|c| c.kind == CoverKind::Front)
+        .collect();
+    assert_eq!(fronts.len(), 1, "{covers:?}");
+    assert_eq!(fronts[0].data, second);
+    assert_eq!(cover.map(|c| c.data), Some(second));
 }
 
 #[test]
@@ -1503,7 +1521,7 @@ fn an_ebml_header_with_a_void_before_the_doc_type_reads() {
 }
 
 // ---------------------------------------------------------------------------
-// Writes: tags since #1024, covers not until #1025
+// Writes: tags since #1024, covers since #1025
 // ---------------------------------------------------------------------------
 
 /// #1024 criterion 1; the write tests themselves are in `mka_write.rs`.
@@ -1521,9 +1539,20 @@ fn a_tag_write_reads_back() {
     assert_eq!(after.expect("the file reads").tags, file.tags);
 }
 
+/// #1025 criterion 1; the cover write tests themselves are in
+/// `mka_covers.rs`.
 #[test]
-fn a_cover_write_fails_and_leaves_the_file_unchanged() {
-    let original = with_attachments(&[attached_file("cover.png", "image/png", 3, &png_bytes(2))]);
+fn a_cover_write_reads_back() {
+    let mut children = standard_head(Some("T"), Some(1000.0));
+    children.push(attachments(&[attached_file(
+        "cover.png",
+        "image/png",
+        3,
+        &png_bytes(2),
+    )]));
+    children.push(void_of_total_len(1024));
+    children.push(cluster(1, 64));
+    let original = mka(&children);
     for (name, covers) in [
         (
             "add-cover.mka",
@@ -1538,10 +1567,11 @@ fn a_cover_write_fails_and_leaves_the_file_unchanged() {
     ] {
         let path = write_temp(PREFIX, name, &original);
         let result = TagEngine::write_covers(&path, &covers);
-        let after = std::fs::read(&path).unwrap();
+        let after = TagEngine::read_covers(&path);
         std::fs::remove_file(&path).ok();
-        assert!(result.is_err(), "{name}: the cover write must fail");
-        assert!(after == original, "{name}: the file changed");
+        result
+            .unwrap_or_else(|error| panic!("{name}: the write goes through since #1025: {error}"));
+        assert_eq!(after.expect("the covers read"), covers, "{name}");
     }
 }
 

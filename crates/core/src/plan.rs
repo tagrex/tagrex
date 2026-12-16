@@ -1794,11 +1794,10 @@ fn apply_cover_change(
     let Some(cover_change) = &change.cover_change else {
         return Ok(());
     };
-    let target = match direction {
-        Direction::Apply => &cover_change.new,
-        Direction::Undo => &cover_change.old,
-    };
-    TagEngine::write_covers(path, target)?;
+    match direction {
+        Direction::Apply => TagEngine::write_covers(path, &cover_change.new)?,
+        Direction::Undo => TagEngine::restore_covers(path, &cover_change.old)?,
+    }
     Ok(())
 }
 

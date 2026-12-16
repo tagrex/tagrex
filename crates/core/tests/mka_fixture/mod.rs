@@ -500,6 +500,45 @@ pub fn png_bytes(seed: u8) -> Vec<u8> {
     out
 }
 
+/// One `AttachedFile` with a `FileDescription` (#1025).
+pub fn attached_file_described(
+    name: &str,
+    media_type: &str,
+    uid: u64,
+    data: &[u8],
+    description: &str,
+) -> Vec<u8> {
+    master(
+        id::ATTACHED_FILE,
+        &[
+            string(id::FILE_DESCRIPTION, description),
+            string(id::FILE_NAME, name),
+            string(id::FILE_MEDIA_TYPE, media_type),
+            el(id::FILE_DATA, data),
+            uint(id::FILE_UID, uid),
+        ],
+    )
+}
+
+/// A stand-in for a JPEG image of exactly `len` bytes: its start and end
+/// markers around bytes that differ with `seed`.
+pub fn jpeg_of_len(seed: u8, len: usize) -> Vec<u8> {
+    assert!(len >= 4);
+    let mut out = vec![0xFF, 0xD8];
+    out.extend((0..len - 4).map(|i| (i as u8).wrapping_mul(29).wrapping_add(seed)));
+    out.extend_from_slice(&[0xFF, 0xD9]);
+    out
+}
+
+/// A stand-in for a PNG image of exactly `len` bytes: its signature, then
+/// bytes that differ with `seed`.
+pub fn png_of_len(seed: u8, len: usize) -> Vec<u8> {
+    assert!(len >= 8);
+    let mut out = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    out.extend((0..len - 8).map(|i| (i as u8).wrapping_mul(17).wrapping_add(seed)));
+    out
+}
+
 /// Where the first element with `id` starts in `file`, searched as bytes.
 /// The fixtures are small and their IDs do not occur in their values.
 pub fn find_id(file: &[u8], id: u32) -> usize {
@@ -1327,7 +1366,49 @@ pub fn assert_structure_kept_after_trailing(before: &[u8], after: &[u8], label: 
     structure_kept(before, after, label, true);
 }
 
+/// [`assert_structure_kept`] for a cover write (#1025), which changes the
+/// `Attachments`: everything else it names, and `Tags` byte for byte too.
+pub fn assert_structure_kept_but_attachments(before: &[u8], after: &[u8], label: &str) {
+    structure_kept_but_attachments(before, after, label, false);
+}
+
+/// [`assert_structure_kept_but_attachments`] for a file that had elements
+/// after its `Segment` before the write: after the write only `Void` may
+/// follow the `Segment`.
+pub fn assert_structure_kept_but_attachments_after_trailing(
+    before: &[u8],
+    after: &[u8],
+    label: &str,
+) {
+    structure_kept_but_attachments(before, after, label, true);
+}
+
+fn structure_kept_but_attachments(before: &[u8], after: &[u8], label: &str, trailing: bool) {
+    structure_kept_with(before, after, label, trailing, false);
+    let (_, segment_before) = header_and_segment_then(before, label, |_| trailing);
+    let (_, segment_after) = header_and_segment_then(after, label, |id| trailing && id == id::VOID);
+    assert!(
+        segment_elements(before, &segment_before, id::TAGS)
+            == segment_elements(after, &segment_after, id::TAGS),
+        "{label}: Tags changed"
+    );
+    assert!(
+        info_title_of(before, &segment_before) == info_title_of(after, &segment_after),
+        "{label}: the Info Title changed"
+    );
+}
+
 fn structure_kept(before: &[u8], after: &[u8], label: &str, trailing: bool) {
+    structure_kept_with(before, after, label, trailing, true);
+}
+
+fn structure_kept_with(
+    before: &[u8],
+    after: &[u8],
+    label: &str,
+    trailing: bool,
+    attachments: bool,
+) {
     let (header_before, segment_before) =
         header_and_segment_then(before, &format!("{label} (before)"), |_| trailing);
     let (header_after, segment_after) =
@@ -1365,6 +1446,9 @@ fn structure_kept(before: &[u8], after: &[u8], label: &str, trailing: bool) {
         (id::ATTACHMENTS, "Attachments"),
         (id::CLUSTER, "a Cluster"),
     ] {
+        if element == id::ATTACHMENTS && !attachments {
+            continue;
+        }
         assert!(
             segment_elements(before, &segment_before, element)
                 == segment_elements(after, &segment_after, element),
@@ -1391,4 +1475,76 @@ fn structure_kept(before: &[u8], after: &[u8], label: &str, trailing: bool) {
             "{label}: the Cues changed though no cluster moved"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// The attachments of a written file, read strictly (#1025)
+// ---------------------------------------------------------------------------
+
+/// One `AttachedFile` as the strict reader sees it: each child that RFC 9559
+/// names for it, and how many of each the element has.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AttachmentView {
+    pub name: Option<String>,
+    pub media_type: Option<String>,
+    pub description: Option<String>,
+    pub data: Option<Vec<u8>>,
+    pub uid: Option<u64>,
+    /// How many `FileName`, `FileMediaType`, `FileData` and `FileUID`
+    /// children it has, in that order. RFC 9559 wants exactly one of each.
+    pub counts: [usize; 4],
+    /// How many `FileDescription` children it has (at most one).
+    pub descriptions: usize,
+    /// The whole element, as bytes.
+    pub bytes: Vec<u8>,
+}
+
+impl AttachmentView {
+    /// Whether the app reads it as a cover (#1023): a JPEG or PNG image.
+    pub fn is_image(&self) -> bool {
+        matches!(
+            self.media_type.as_deref(),
+            Some("image/jpeg" | "image/png" | "image/jpg")
+        )
+    }
+}
+
+/// Every `AttachedFile` of every `Attachments` element of the segment, in
+/// file order. Elements after the segment are not read.
+pub fn attachment_views(file: &[u8]) -> Vec<AttachmentView> {
+    let (_, segment) = header_and_segment_then(file, "attachment views", |_| true);
+    let mut out = Vec::new();
+    for attachments in segment.all(id::ATTACHMENTS) {
+        for attached in attachments.all(id::ATTACHED_FILE) {
+            let text = |element: u32| attached.first(element).map(|n| n.text(file));
+            out.push(AttachmentView {
+                name: text(id::FILE_NAME),
+                media_type: text(id::FILE_MEDIA_TYPE),
+                description: text(id::FILE_DESCRIPTION),
+                data: attached.first(id::FILE_DATA).map(|n| n.body(file).to_vec()),
+                uid: attached.first(id::FILE_UID).map(|n| n.uint(file)),
+                counts: [
+                    attached.all(id::FILE_NAME).len(),
+                    attached.all(id::FILE_MEDIA_TYPE).len(),
+                    attached.all(id::FILE_DATA).len(),
+                    attached.all(id::FILE_UID).len(),
+                ],
+                descriptions: attached.all(id::FILE_DESCRIPTION).len(),
+                bytes: attached.bytes(file).to_vec(),
+            });
+        }
+    }
+    out
+}
+
+/// How many `Attachments` elements the segment has, and how many of them
+/// hold no `AttachedFile`.
+pub fn attachments_elements(file: &[u8]) -> (usize, usize) {
+    let (_, segment) = header_and_segment_then(file, "attachments elements", |_| true);
+    let all = segment.all(id::ATTACHMENTS);
+    let empty = all
+        .iter()
+        .filter(|a| a.all(id::ATTACHED_FILE).is_empty())
+        .count();
+    (all.len(), empty)
 }

@@ -1,9 +1,10 @@
-//! Writing the tags of Matroska audio files (#1024).
+//! Writing the tags (#1024) and covers (#1025) of Matroska audio files.
 //!
-//! A write changes only the `Tags` element, the `Title` of `Info`, and the
-//! `SeekHead` entries and `Segment` size that have to follow them. Every
-//! other byte stays where it is: the audio, the cues and the attachments are
-//! never moved, so no position in the file goes stale.
+//! A write changes only the `Tags` element, the `Title` of `Info`, or the
+//! `Attachments` element, and the `SeekHead` entries and `Segment` size that
+//! have to follow them. Every other byte stays where it is: the audio and the
+//! cues are never moved, so no position in the file goes stale. A cover write
+//! keeps the bytes of each attachment that is not a cover.
 //!
 //! The new elements go where the old ones were, padded with `Void` when they
 //! are smaller. A `Tags` element that has outgrown its place moves into free
@@ -22,13 +23,16 @@ use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use super::{
-    level_for, read, unknown_size_end, Header, Matroska, MkTag, SimpleTag, Walk, ATTACHMENTS,
-    CHAPTERS, CLUSTER, CUES, EBML, INFO, SEEK, SEEK_HEAD, SEEK_ID, SEEK_POSITION, SEGMENT,
-    SIMPLE_TAG, TAG, TAGS, TAG_ATTACHMENT_UID, TAG_CHAPTER_UID, TAG_EDITION_UID, TAG_LANGUAGE,
-    TAG_LANGUAGE_BCP47, TAG_NAME, TAG_STRING, TAG_TRACK_UID, TARGETS, TARGET_TYPE,
+    cover_kinds, level_for, read, unknown_size_end, Header, Matroska, MkTag, SimpleTag, Walk,
+    ATTACHED_FILE, ATTACHMENTS, CHAPTERS, CLUSTER, CUES, EBML, FILE_DATA, FILE_DESCRIPTION,
+    FILE_MEDIA_TYPE, FILE_NAME, FILE_UID, INFO, MAX_COVER, SEEK, SEEK_HEAD, SEEK_ID, SEEK_POSITION,
+    SEGMENT, SIMPLE_TAG, TAG, TAGS, TAG_ATTACHMENT_UID, TAG_CHAPTER_UID, TAG_EDITION_UID,
+    TAG_LANGUAGE, TAG_LANGUAGE_BCP47, TAG_NAME, TAG_STRING, TAG_TRACK_UID, TARGETS, TARGET_TYPE,
     TARGET_TYPE_VALUE, TITLE, TRACKS,
 };
-use crate::model::{matroska_tag_map, split_multi_value, TagField, TagIoError, TagMap};
+use crate::model::{
+    matroska_tag_map, split_multi_value, CoverArt, CoverKind, TagField, TagIoError, TagMap,
+};
 
 const VOID: u32 = 0xEC;
 const MUXING_APP: u32 = 0x4D80;
@@ -160,14 +164,25 @@ fn crc32(data: &[u8]) -> u32 {
 /// kept as its bytes.
 #[derive(Debug, Clone, PartialEq)]
 enum Node {
-    Leaf { id: u32, data: Vec<u8> },
-    Master { id: u32, children: Vec<Node> },
+    Leaf {
+        id: u32,
+        data: Vec<u8>,
+    },
+    Master {
+        id: u32,
+        children: Vec<Node>,
+    },
+    /// A whole element kept as the file holds it, header and all.
+    Raw {
+        id: u32,
+        bytes: Vec<u8>,
+    },
 }
 
 impl Node {
     fn id(&self) -> u32 {
         match self {
-            Node::Leaf { id, .. } | Node::Master { id, .. } => *id,
+            Node::Leaf { id, .. } | Node::Master { id, .. } | Node::Raw { id, .. } => *id,
         }
     }
 
@@ -184,12 +199,16 @@ impl Node {
         match self {
             Node::Leaf { id, data } => element(*id, data),
             Node::Master { id, .. } => element(*id, &self.payload()),
+            Node::Raw { bytes, .. } => bytes.clone(),
         }
     }
 
     fn payload(&self) -> Vec<u8> {
         match self {
             Node::Leaf { data, .. } => data.clone(),
+            Node::Raw { bytes, .. } => {
+                payload_of(bytes).map_or_else(Vec::new, |(_, data)| data.to_vec())
+            }
             Node::Master { children, .. } => {
                 let has_crc = children.first().is_some_and(|c| c.id() == CRC32);
                 let rest: Vec<u8> = children
@@ -210,14 +229,14 @@ impl Node {
     fn children(&self) -> &[Node] {
         match self {
             Node::Master { children, .. } => children,
-            Node::Leaf { .. } => &[],
+            Node::Leaf { .. } | Node::Raw { .. } => &[],
         }
     }
 
     fn children_mut(&mut self) -> Option<&mut Vec<Node>> {
         match self {
             Node::Master { children, .. } => Some(children),
-            Node::Leaf { .. } => None,
+            Node::Leaf { .. } | Node::Raw { .. } => None,
         }
     }
 
@@ -240,6 +259,18 @@ fn split(data: &[u8]) -> Option<Vec<(u32, &[u8])>> {
         let start = pos + id_len + size_len;
         let end = start.checked_add(usize::try_from(size?).ok()?)?;
         out.push((id, data.get(start..end)?));
+        pos = end;
+    }
+    Some(out)
+}
+
+/// The whole elements `data` holds, header and all, one after another.
+fn split_raw(data: &[u8]) -> Option<Vec<(u32, &[u8])>> {
+    let mut out = Vec::new();
+    let mut pos = 0usize;
+    for (id, payload) in split(data)? {
+        let end = payload.as_ptr() as usize - data.as_ptr() as usize + payload.len();
+        out.push((id, data.get(pos..end)?));
         pos = end;
     }
     Some(out)
@@ -377,12 +408,12 @@ fn layout(path: &Path) -> Result<Layout, TagIoError> {
     if pos != segment.end || walk.damaged {
         return Err(not_understood("its structure is damaged"));
     }
-    // After the segment, only Void may follow, or the Tags of a write that
-    // was cut off before it changed the segment size. Nothing reads them;
-    // the next write that grows the segment writes over them.
+    // After the segment, only Void may follow, or the Tags or Attachments of
+    // a write that was cut off before it changed the segment size. Nothing
+    // reads them; the next write that grows the segment writes over them.
     let mut after = segment.end;
     while let Some(trailing) = walk.header(after, len) {
-        if !matches!(trailing.id, VOID | TAGS) || trailing.unknown_size {
+        if !matches!(trailing.id, VOID | TAGS | ATTACHMENTS) || trailing.unknown_size {
             return Err(not_understood("it holds data after its segment"));
         }
         after = trailing.end;
@@ -457,6 +488,20 @@ fn open_all_tags(parent: u32, child: u32) -> bool {
     )
 }
 
+/// What an element holds, for a message.
+fn what(id: u32) -> &'static str {
+    if id == TAGS {
+        "tags"
+    } else {
+        "covers"
+    }
+}
+
+/// The attached files of an `Attachments` element.
+fn open_attachments(parent: u32, child: u32) -> bool {
+    parent == ATTACHMENTS && child == ATTACHED_FILE
+}
+
 /// Which masters of a `Tags` element are opened: the tags, and their simple
 /// tags at the top.
 fn open_tags(parent: u32, child: u32) -> bool {
@@ -478,8 +523,9 @@ fn open_nothing(_: u32, _: u32) -> bool {
 /// What a write puts into the file. `None` leaves that part as it is.
 #[derive(Default)]
 struct Change {
-    /// The new `Tags` element, or `Some(None)` for none.
-    tags: Option<Option<Node>>,
+    /// The element to put in place, `Tags` or `Attachments`, with its new
+    /// payload, or `None` for no such element.
+    element: Option<(u32, Option<Vec<u8>>)>,
     /// The new `Info` `Title`, or `Some(None)` for none.
     title: Option<Option<String>>,
     /// An undo puts back what the file had: its tags may go past the
@@ -589,10 +635,11 @@ fn apply(path: &Path, change: Change) -> Result<Result<(), TitleDoesNotFit>, Tag
         }
     }
 
-    // Tags, and the SeekHead entries that point at them.
-    if let Some(tags) = &change.tags {
-        let old = layout.find(TAGS).first().copied().copied();
-        let new = tags.as_ref().map(Node::payload);
+    // The element, and the SeekHead entries that point at it. The comments
+    // say Tags; Attachments go the same way (#1025).
+    if let Some((id, new)) = &change.element {
+        let id = *id;
+        let old = layout.find(id).first().copied().copied();
         let old_start = old.map(|h| h.start);
         let mut new_start = None;
         if let Some(payload) = &new {
@@ -650,11 +697,11 @@ fn apply(path: &Path, change: Change) -> Result<Result<(), TitleDoesNotFit>, Tag
                 // grows or shrinks with them.
                 if room.open_end && room.end - room.start <= MAX_ELEMENT {
                     claimed.push((room.start, room.end));
-                    tail = Some((room.start, element(TAGS, payload)));
+                    tail = Some((room.start, element(id, payload)));
                     new_start = Some(room.start);
                     break;
                 }
-                if let Some(bytes) = fit(TAGS, payload, room.end - room.start) {
+                if let Some(bytes) = fit(id, payload, room.end - room.start) {
                     claimed.push((room.start, room.end));
                     writes.push((0, room.start, bytes));
                     new_start = Some(room.start);
@@ -665,7 +712,7 @@ fn apply(path: &Path, change: Change) -> Result<Result<(), TitleDoesNotFit>, Tag
             // and stray Tags follow it, and it grows over them.
             if new_start.is_none() {
                 new_start = Some(layout.segment.end);
-                tail = Some((layout.segment.end, element(TAGS, payload)));
+                tail = Some((layout.segment.end, element(id, payload)));
             }
         }
         // The old Tags become Void when they moved or went; when they ended
@@ -692,8 +739,8 @@ fn apply(path: &Path, change: Change) -> Result<Result<(), TitleDoesNotFit>, Tag
             seek_head_change(
                 path,
                 &layout,
-                old_start,
-                new_start,
+                id,
+                (old_start, new_start),
                 change.restoring,
                 &mut claimed,
                 &mut writes,
@@ -721,7 +768,13 @@ fn apply(path: &Path, change: Change) -> Result<Result<(), TitleDoesNotFit>, Tag
             }
         }
     }
-    commit(path, &layout, patches, tail)?;
+    commit(
+        path,
+        &layout,
+        patches,
+        tail,
+        change.element.as_ref().map(|(id, _)| *id),
+    )?;
     Ok(Ok(()))
 }
 
@@ -731,8 +784,8 @@ fn apply(path: &Path, change: Change) -> Result<Result<(), TitleDoesNotFit>, Tag
 fn seek_head_change(
     path: &Path,
     layout: &Layout,
-    old_start: Option<u64>,
-    new_start: Option<u64>,
+    id: u32,
+    (old_start, new_start): (Option<u64>, Option<u64>),
     restoring: bool,
     claimed: &mut Vec<(u64, u64)>,
     writes: &mut Vec<(u8, u64, Vec<u8>)>,
@@ -751,11 +804,11 @@ fn seek_head_change(
             payload_of(&bytes).ok_or_else(|| refuse(path, "its SeekHead is damaged"))?;
         let node = parse(SEEK_HEAD, payload, &open_seek_head)
             .ok_or_else(|| refuse(path, "its SeekHead is damaged"))?;
-        found |= node.children().iter().any(|seek| seek_names(seek, TAGS));
+        found |= node.children().iter().any(|seek| seek_names(seek, id));
         parsed.push((*head, node));
     }
     for (index, (head, mut node)) in parsed.into_iter().enumerate() {
-        let names_tags = node.children().iter().any(|seek| seek_names(seek, TAGS));
+        let names_tags = node.children().iter().any(|seek| seek_names(seek, id));
         let add_here = !found && index == 0 && position.is_some();
         // A new entry for tags before the clusters is a help, not a need:
         // without room for it, the SeekHead stays as it is.
@@ -766,17 +819,17 @@ fn seek_head_change(
         let children = node.children_mut().unwrap_or_else(|| unreachable!());
         // The first entry for the tags keeps its place in the list; others
         // for them go.
-        let first = children.iter().position(|seek| seek_names(seek, TAGS));
+        let first = children.iter().position(|seek| seek_names(seek, id));
         let mut index = 0;
         children.retain(|seek| {
-            let keep = !seek_names(seek, TAGS) || (Some(index) == first && position.is_some());
+            let keep = !seek_names(seek, id) || (Some(index) == first && position.is_some());
             index += 1;
             keep
         });
         let kept = first.filter(|_| position.is_some()).and_then(|_| {
             children
                 .iter_mut()
-                .find(|seek| seek_names(seek, TAGS))
+                .find(|seek| seek_names(seek, id))
                 .and_then(Node::children_mut)
         });
         if let (Some(entry), Some(position)) = (kept, position) {
@@ -786,7 +839,7 @@ fn seek_head_change(
             children.push(Node::Master {
                 id: SEEK,
                 children: vec![
-                    Node::leaf(SEEK_ID, id_bytes(TAGS)),
+                    Node::leaf(SEEK_ID, id_bytes(id)),
                     Node::leaf(SEEK_POSITION, uint_bytes(position)),
                 ],
             });
@@ -799,7 +852,10 @@ fn seek_head_change(
             if optional {
                 continue;
             }
-            return Err(refuse(path, "its SeekHead has no room for the tags"));
+            return Err(refuse(
+                path,
+                &format!("its SeekHead has no room for the {}", what(id)),
+            ));
         };
         claimed.push((head.start, end));
         writes.push((2, head.start, new));
@@ -810,7 +866,10 @@ fn seek_head_change(
     // them the same way after.
     let past = |start: Option<u64>| start.is_some_and(|start| start > first_cluster);
     if !found && past(new_start) && !past(old_start) && !restoring {
-        return Err(refuse(path, "it has no SeekHead to find its tags by"));
+        return Err(refuse(
+            path,
+            &format!("it has no SeekHead to find its {} by", what(id)),
+        ));
     }
     Ok(())
 }
@@ -843,6 +902,7 @@ fn commit(
     before: &Layout,
     patches: Vec<Patch>,
     tail: Option<(u64, Vec<u8>)>,
+    changed: Option<u32>,
 ) -> Result<(), TagIoError> {
     if patches.is_empty() && tail.is_none() {
         return Ok(());
@@ -899,19 +959,28 @@ fn commit(
                 .children
                 .iter()
                 .filter(|h| matches!(h.id, CLUSTER | CUES | TRACKS | CHAPTERS | ATTACHMENTS))
+                .filter(|h| Some(h.id) != changed)
                 .map(|h| (h.start, h.end))
                 .collect()
         };
         if clusters(&after) != clusters(before) {
             return Err(refuse(path, "the write moved its audio"));
         }
-        let tags: Vec<&Header> = after.find(TAGS);
-        if let Some(tags) = tags.first() {
-            let bytes = element_bytes(path, tags)?;
-            let (_, payload) =
-                payload_of(&bytes).ok_or_else(|| refuse(path, "the written tags do not read"))?;
-            parse(TAGS, payload, &open_tags)
-                .ok_or_else(|| refuse(path, "the written tags do not read"))?;
+        // The element written reads.
+        let open: &dyn Fn(u32, u32) -> bool = if changed == Some(TAGS) {
+            &open_all_tags
+        } else {
+            &open_attachments
+        };
+        if let Some(id) = changed {
+            if let Some(element) = after.find(id).first() {
+                let bytes = element_bytes(path, element)?;
+                payload_of(&bytes)
+                    .and_then(|(_, payload)| parse(id, payload, open))
+                    .ok_or_else(|| {
+                        refuse(path, &format!("the written {} do not read", what(id)))
+                    })?;
+            }
         }
         Ok(())
     });
@@ -1409,7 +1478,7 @@ pub fn write_fields(path: &Path, wanted: &TagMap) -> Result<(), TagIoError> {
     match apply(
         path,
         Change {
-            tags: new_tags,
+            element: new_tags.map(|tags| (TAGS, tags.map(|root| root.payload()))),
             title: title_change.clone(),
             restoring: false,
         },
@@ -1428,7 +1497,7 @@ pub fn write_fields(path: &Path, wanted: &TagMap) -> Result<(), TagIoError> {
             match apply(
                 path,
                 Change {
-                    tags: Some(Some(edit.root)),
+                    element: Some((TAGS, Some(edit.root.payload()))),
                     title: Some(None),
                     restoring: false,
                 },
@@ -1553,7 +1622,7 @@ fn current_value(file: &Matroska, levels: &[u64], name: &str) -> Option<String> 
 pub fn remove(path: &Path) -> Result<(), TagIoError> {
     let (layout, file) = checked(path)?;
     let change = Change {
-        tags: (!layout.find(TAGS).is_empty()).then_some(None),
+        element: (!layout.find(TAGS).is_empty()).then_some((TAGS, None)),
         title: file.info_title.is_some().then_some(None),
         restoring: false,
     };
@@ -1592,13 +1661,454 @@ pub fn restore(path: &Path, bytes: &[u8]) -> Result<(), TagIoError> {
     }
     let (_, file) = checked(path)?;
     let change = Change {
-        tags: Some(tags),
+        element: Some((TAGS, tags.map(|root| root.payload()))),
         title: (title.is_some() || file.info_title.is_some()).then_some(title),
         restoring: true,
     };
     match apply(path, change)? {
         Ok(()) => Ok(()),
         Err(TitleDoesNotFit) => Err(refuse(path, "its Info has no room for its title")),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Covers (#1025)
+// ---------------------------------------------------------------------------
+
+/// The attached files of an `Attachments` node.
+fn attached_files(node: &Node) -> Vec<Attached> {
+    node.children()
+        .iter()
+        .filter(|c| c.id() == ATTACHED_FILE)
+        .map(Attached::of)
+        .collect()
+}
+
+/// The `Attachments` that hold `wanted` as their covers: `old` with its
+/// covers replaced, each other attachment kept as `raw` holds it. A cover
+/// that stays may keep its own attachment. `None` when no such set reads
+/// back as `wanted`.
+fn rebuild(old: &Node, raw: &[Node], wanted: &[CoverArt]) -> Option<Node> {
+    let files = attached_files(old);
+    // The old covers, with the type each one reads as.
+    let old_covers: Vec<(usize, CoverArt)> = {
+        let read = covers_of(&files);
+        let mut index = 0;
+        old.children()
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.id() == ATTACHED_FILE && Attached::of(c).is_cover())
+            .filter_map(|(position, _)| {
+                let cover = read.get(index).cloned();
+                index += 1;
+                cover.map(|cover| (position, cover))
+            })
+            .collect()
+    };
+    let cover_positions: Vec<usize> = old_covers.iter().map(|(p, _)| *p).collect();
+    let build = |reuse: bool| -> Node {
+        let kept: Vec<Node> = old
+            .children()
+            .iter()
+            .enumerate()
+            .filter(|(position, c)| c.id() != VOID && !cover_positions.contains(position))
+            .map(|(position, _)| raw[position].clone())
+            .collect();
+        let mut taken_names: Vec<String> = kept
+            .iter()
+            .filter(|c| c.id() == ATTACHED_FILE)
+            .map(|c| Attached::of(c).name)
+            .collect();
+        let mut taken_uids: Vec<u64> = old
+            .children()
+            .iter()
+            .filter_map(|c| c.leaf_data(FILE_UID).and_then(uint))
+            .collect();
+        let mut used = vec![false; old_covers.len()];
+        let mut new_files = Vec::new();
+        for cover in wanted {
+            let same = reuse
+                .then(|| {
+                    old_covers
+                        .iter()
+                        .enumerate()
+                        .position(|(i, (_, old))| !used[i] && old == cover)
+                })
+                .flatten();
+            if let Some(i) = same {
+                used[i] = true;
+                let node = raw[old_covers[i].0].clone();
+                taken_names.push(Attached::of(&node).name);
+                new_files.push(node);
+            } else {
+                let name = cover_name(cover.kind, &cover.mime, &mut taken_names);
+                let uid = new_uid(&mut taken_uids);
+                new_files.push(new_attached_file(cover, name, uid));
+            }
+        }
+        // The covers go where the first old one was, else at the end.
+        let mut children = kept;
+        let before = cover_positions.first().map_or(children.len(), |first| {
+            old.children()[..*first]
+                .iter()
+                .enumerate()
+                .filter(|(position, c)| c.id() != VOID && !cover_positions.contains(position))
+                .count()
+        });
+        let at = if children.first().is_some_and(|c| c.id() == CRC32) {
+            before.max(1)
+        } else {
+            before
+        };
+        children.splice(at..at, new_files);
+        Node::Master {
+            id: ATTACHMENTS,
+            children,
+        }
+    };
+    let reads_as_wanted = |node: &Node| {
+        let files: Vec<Attached> = node
+            .children()
+            .iter()
+            .filter(|c| c.id() == ATTACHED_FILE)
+            .map(Attached::of)
+            .collect();
+        covers_of(&files) == wanted
+    };
+    [build(true), build(false)]
+        .into_iter()
+        .find(|node| reads_as_wanted(node))
+}
+
+/// Make sure that an undo of a cover write can put the covers back where
+/// they were, before the audio (#1025). The covers an undo writes are built
+/// again, with names and `FileUID`s of their own, so they can take more
+/// room than the old ones. They go back into the place of the old
+/// `Attachments`, or into a run of `Void` before the audio: this write
+/// leaves each of those rooms at least as large as it finds it. Without such
+/// a room, only a `SeekHead` entry lets players find them after the audio. A
+/// write that an undo could not reverse is refused.
+fn undo_fits(
+    path: &Path,
+    layout: &Layout,
+    new: &Node,
+    current: &[CoverArt],
+) -> Result<(), TagIoError> {
+    let Some(old) = layout.find(ATTACHMENTS).first().copied().copied() else {
+        // The undo removes the attachments this write adds.
+        return Ok(());
+    };
+    let first_cluster = layout
+        .find(CLUSTER)
+        .first()
+        .map_or(layout.segment.end, |h| h.start);
+    if old.start >= first_cluster {
+        return Ok(());
+    }
+    for head in layout.find(SEEK_HEAD) {
+        let bytes = element_bytes(path, head)?;
+        let names = payload_of(&bytes)
+            .and_then(|(_, payload)| parse(SEEK_HEAD, payload, &open_seek_head))
+            .is_some_and(|node| {
+                node.children()
+                    .iter()
+                    .any(|seek| seek_names(seek, ATTACHMENTS))
+            });
+        if names {
+            return Ok(());
+        }
+    }
+    // The room of the old Attachments: their place and the Voids after it.
+    let mut room_end = old.end;
+    for child in layout.children.iter().filter(|h| h.start >= old.end) {
+        if child.start != room_end || child.id != VOID {
+            break;
+        }
+        room_end = child.end;
+    }
+    let reserved: Vec<u64> = layout
+        .children
+        .iter()
+        .filter(|h| h.id == SEEK_HEAD)
+        .map(|h| h.end)
+        .collect();
+    let room = void_runs(layout)
+        .into_iter()
+        .filter(|(start, end)| !reserved.contains(start) && *end <= first_cluster)
+        .map(|(start, end)| end - start)
+        .fold(room_end - old.start, u64::max);
+    // The Attachments after this write, as the undo would read them.
+    let payload = new.payload();
+    let undo_len = split_raw(&payload)
+        .zip(parse(ATTACHMENTS, &payload, &open_attachments))
+        .and_then(|(raw, node)| {
+            let raw: Vec<Node> = raw
+                .into_iter()
+                .map(|(id, bytes)| Node::Raw {
+                    id,
+                    bytes: bytes.to_vec(),
+                })
+                .collect();
+            rebuild(&node, &raw, current)
+        })
+        .map(|node| element(ATTACHMENTS, &node.payload()).len() as u64);
+    match undo_len {
+        Some(len) if len <= room => Ok(()),
+        _ => Err(refuse(
+            path,
+            "an undo could not put its covers back before the audio, and it has no \
+             SeekHead entry to find them by",
+        )),
+    }
+}
+
+/// What an `AttachedFile` says about itself.
+struct Attached {
+    name: String,
+    media_type: String,
+    description: String,
+    data: Vec<u8>,
+}
+
+impl Attached {
+    fn of(node: &Node) -> Attached {
+        if let Node::Raw { bytes, .. } = node {
+            let parsed = payload_of(bytes).and_then(|(id, data)| parse(id, data, &open_nothing));
+            return parsed.as_ref().map_or_else(
+                || Attached {
+                    name: String::new(),
+                    media_type: String::new(),
+                    description: String::new(),
+                    data: Vec::new(),
+                },
+                Attached::of,
+            );
+        }
+        // The reader keeps the start of a text that is too long, and so
+        // does this.
+        let limit = usize::try_from(super::MAX_TEXT).unwrap_or(usize::MAX);
+        let read = |id| {
+            node.leaf_data(id)
+                .map(|data| text(&data[..data.len().min(limit)]))
+        };
+        Attached {
+            name: read(FILE_NAME).unwrap_or_default(),
+            media_type: read(FILE_MEDIA_TYPE).unwrap_or_default(),
+            description: read(FILE_DESCRIPTION).unwrap_or_default(),
+            data: node
+                .leaf_data(FILE_DATA)
+                .map(<[u8]>::to_vec)
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Whether the reader takes it as a picture (#1023).
+    fn is_image(&self) -> bool {
+        super::Attachment {
+            name: String::new(),
+            media_type: self.media_type.clone(),
+            description: String::new(),
+            data_offset: 0,
+            data_len: self.data.len() as u64,
+        }
+        .is_image()
+    }
+
+    /// Whether the reader shows it as a cover: a picture it can read.
+    fn is_cover(&self) -> bool {
+        self.is_image() && self.data.len() as u64 <= MAX_COVER
+    }
+}
+
+/// The covers the reader would show for these attached files, in order.
+fn covers_of(files: &[Attached]) -> Vec<CoverArt> {
+    let images: Vec<&Attached> = files.iter().filter(|f| f.is_image()).collect();
+    let names: Vec<&str> = images.iter().map(|f| f.name.as_str()).collect();
+    let kinds = cover_kinds(&names);
+    images
+        .iter()
+        .zip(kinds)
+        .filter(|(file, _)| file.is_cover())
+        .map(|(file, kind)| CoverArt {
+            mime: plain_mime(&file.media_type),
+            data: file.data.clone(),
+            kind,
+            description: file.description.clone(),
+        })
+        .collect()
+}
+
+fn plain_mime(mime: &str) -> String {
+    match mime.to_ascii_lowercase().as_str() {
+        "image/jpg" => "image/jpeg".to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// The name a written cover of `kind` gets: the name of its type, and a
+/// number when a name of that type is taken, whatever its extension.
+fn cover_name(kind: CoverKind, mime: &str, taken: &mut Vec<String>) -> String {
+    let stem = match kind {
+        CoverKind::Front => "cover",
+        CoverKind::Back => "back",
+        CoverKind::Media => "media",
+        CoverKind::Leaflet => "leaflet",
+        CoverKind::Artist => "artist",
+        CoverKind::Logo => "logo",
+        CoverKind::Icon => "icon",
+        CoverKind::Other => "other",
+    };
+    let extension = if mime == "image/png" { "png" } else { "jpg" };
+    let mut number = 1;
+    loop {
+        let name = if number == 1 {
+            format!("{stem}.{extension}")
+        } else {
+            format!("{stem}-{number}.{extension}")
+        };
+        let stem_of = |name: &str| {
+            name.rsplit_once('.')
+                .map_or(name, |(stem, _)| stem)
+                .to_string()
+        };
+        if !taken
+            .iter()
+            .any(|t| stem_of(t).eq_ignore_ascii_case(&stem_of(&name)))
+        {
+            taken.push(name.clone());
+            return name;
+        }
+        number += 1;
+    }
+}
+
+/// A random `FileUID` that is not in `taken`. Its top bit is set, so it
+/// always takes 8 bytes and an undo can tell its size in advance.
+fn new_uid(taken: &mut Vec<u64>) -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut counter = 0u64;
+    loop {
+        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+        hasher.write_u64(counter);
+        if let Ok(time) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+            hasher.write_u128(time.as_nanos());
+        }
+        let uid = hasher.finish() | (1 << 63);
+        counter += 1;
+        if uid != 0 && !taken.contains(&uid) {
+            taken.push(uid);
+            return uid;
+        }
+    }
+}
+
+fn new_attached_file(cover: &CoverArt, name: String, uid: u64) -> Node {
+    let mut children = Vec::new();
+    if !cover.description.is_empty() {
+        children.push(Node::leaf(FILE_DESCRIPTION, cover.description.as_bytes()));
+    }
+    children.push(Node::leaf(FILE_NAME, name.into_bytes()));
+    children.push(Node::leaf(FILE_MEDIA_TYPE, cover.mime.as_bytes()));
+    children.push(Node::leaf(FILE_DATA, cover.data.clone()));
+    children.push(Node::leaf(FILE_UID, uint_bytes(uid)));
+    Node::Master {
+        id: ATTACHED_FILE,
+        children,
+    }
+}
+
+/// Replace the covers of the Matroska file at `path` with `covers`. Other
+/// attachments stay as they are; an `Attachments` element left with no
+/// attached file goes.
+pub fn write_covers(path: &Path, covers: &[CoverArt]) -> Result<(), TagIoError> {
+    put_covers(path, covers, false)
+}
+
+/// Give the Matroska file at `path` back the covers it had before a cover
+/// write, for an undo. A cover write made sure that this fits.
+pub fn restore_covers(path: &Path, covers: &[CoverArt]) -> Result<(), TagIoError> {
+    put_covers(path, covers, true)
+}
+
+fn put_covers(path: &Path, covers: &[CoverArt], undo: bool) -> Result<(), TagIoError> {
+    let wanted: Vec<CoverArt> = covers
+        .iter()
+        .map(|cover| CoverArt {
+            mime: plain_mime(&cover.mime),
+            ..cover.clone()
+        })
+        .collect();
+    if let Some(other) = wanted
+        .iter()
+        .find(|cover| !matches!(cover.mime.as_str(), "image/jpeg" | "image/png"))
+    {
+        return Err(refuse(
+            path,
+            &format!("it holds only JPEG and PNG covers, not {}", other.mime),
+        ));
+    }
+    let (layout, _) = checked(path)?;
+    if layout.find(ATTACHMENTS).len() > 1 {
+        return Err(refuse(path, "it holds more than one Attachments element"));
+    }
+    // The attachments as parsed, and each one as the file holds it: an
+    // attachment that stays keeps its bytes.
+    let (old, raw) = match layout.find(ATTACHMENTS).first() {
+        Some(header) => {
+            let bytes = element_bytes(path, header)?;
+            let damaged = || refuse(path, "its attachments are damaged");
+            let (_, payload) = payload_of(&bytes).ok_or_else(damaged)?;
+            let node = parse(ATTACHMENTS, payload, &open_attachments).ok_or_else(damaged)?;
+            let raw: Vec<Node> = split_raw(payload)
+                .ok_or_else(damaged)?
+                .into_iter()
+                .map(|(id, bytes)| Node::Raw {
+                    id,
+                    bytes: bytes.to_vec(),
+                })
+                .collect();
+            (node, raw)
+        }
+        None => (
+            Node::Master {
+                id: ATTACHMENTS,
+                children: Vec::new(),
+            },
+            Vec::new(),
+        ),
+    };
+    let current = covers_of(&attached_files(&old));
+    if current == wanted {
+        return Ok(());
+    }
+    let new = rebuild(&old, &raw, &wanted).ok_or_else(|| {
+        refuse(
+            path,
+            "its covers cannot read back as entered: it holds one front cover, and \
+             each picture is a JPEG or PNG of 64 MiB or less",
+        )
+    })?;
+    if !undo {
+        undo_fits(path, &layout, &new, &current)?;
+    }
+    let element = new
+        .children()
+        .iter()
+        .any(|c| c.id() == ATTACHED_FILE)
+        .then(|| new.payload());
+    if element.is_none() && layout.find(ATTACHMENTS).is_empty() {
+        return Ok(());
+    }
+    match apply(
+        path,
+        Change {
+            element: Some((ATTACHMENTS, element)),
+            title: None,
+            restoring: false,
+        },
+    )? {
+        Ok(()) => Ok(()),
+        Err(TitleDoesNotFit) => Err(refuse(path, "its Info has no room")),
     }
 }
 

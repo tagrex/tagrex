@@ -4041,6 +4041,19 @@ impl TagEngine {
         })
     }
 
+    /// Give the file at `path` back the covers `covers` it had before a cover
+    /// write, for an undo. The same as [`TagEngine::write_covers`], except
+    /// for MKA files: their cover write already made sure that the undo
+    /// fits, so it is not checked again (#1025).
+    pub fn restore_covers(path: &Path, covers: &[CoverArt]) -> Result<(), TagIoError> {
+        if guarded(path, || is_matroska(path))? {
+            return guarded(path, || {
+                crate::matroska::write::restore_covers(path, covers)
+            });
+        }
+        Self::write_covers(path, covers)
+    }
+
     /// Replace the file's images with `covers`, preserving all text tags (#56).
     ///
     /// The whole set at once, rather than per-image operations: there is no
@@ -4052,7 +4065,7 @@ impl TagEngine {
     pub fn write_covers(path: &Path, covers: &[CoverArt]) -> Result<(), TagIoError> {
         guarded(path, || {
             if is_matroska(path)? {
-                return Err(matroska_not_writable(path));
+                return crate::matroska::write::write_covers(path, covers);
             }
             ogg_safe_write(path, || {
                 ensure_audio_after_tags(path)?;
