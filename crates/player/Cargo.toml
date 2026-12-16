@@ -24,10 +24,6 @@ serde = { version = "1", features = ["derive"] }
 # Every codec, but only the format readers of the formats the app handles
 # (#956): the Matroska and CAF readers would still take a file of a listed type
 # whose content is theirs, and the Matroska one allocates what the file states.
-# Opus audio (#1027): rodio's decoder has no Opus codec and takes none of
-# ours, so Ogg Opus files decode through this one, written in Rust with no
-# dependencies and no C library to install on any target.
-opus-pure = "0.2.6"
 rodio = { version = "0.23", default-features = false, features = [
   "playback",
   "symphonia-aac",
@@ -42,6 +38,16 @@ rodio = { version = "0.23", default-features = false, features = [
   "symphonia-vorbis",
   "symphonia-wav",
 ] }
+# Opus audio (#1027): rodio's decoder has no Opus codec and takes none of
+# ours, so Ogg Opus files decode through this one, written in Rust with no
+# dependencies and no C library to install on any target.
+opus-pure = "0.2.6"
+# MKA files (#1026): the Matroska reader of the decoder, outside rodio's
+# decoder, so it gets only files that start with an EBML header and pass the
+# check in front of it. `symphonia` itself, with no features of its own, for
+# the codecs that rodio's features turn on.
+symphonia = { version = "0.5.5", default-features = false }
+symphonia-format-mkv = "0.5.5"
 # BPM detection (#536): a neural beat tracker on the pure-Rust `rten` ONNX
 # runtime, so no native library has to build on any of the release targets.
 # Without its default features, which are a CLI and a decoder of its own: the

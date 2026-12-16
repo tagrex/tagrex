@@ -36,6 +36,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   the pre-skip and the output gain of the file applied. The decoder is
   written in Rust, so no system library is needed
   ([#1027](https://github.com/tagrex/tagrex/issues/1027)).
+- The player plays MKA files with FLAC, Vorbis, Opus, AAC, MP3 or PCM audio: it
+  plays them, seeks in them and draws their waveform. Before the player reads
+  an MKA file, a check walks its whole structure. A damaged file does not play,
+  like any other file the player cannot decode, and the app stays open
+  ([#1026](https://github.com/tagrex/tagrex/issues/1026)).
 
 ### Fixed
 

@@ -54,7 +54,7 @@ folder again from its new place.
 Supported formats: MP3, FLAC, Ogg Vorbis, Opus, Speex, M4A/MP4, AAC, AIFF, WAV,
 Musepack, Monkey's Audio, WavPack, and Matroska audio (MKA). Anything else in
 the folder is ignored. TagRex reads and writes the tags and covers of MKA
-files.
+files, and plays them.
 
 Some files of these formats have a layout that TagRex does not read or write:
 

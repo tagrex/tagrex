@@ -19,14 +19,14 @@ use std::time::Duration;
 use opus_pure::{OggOpusReader, OggPacket, OpusDecoder, OpusHead};
 
 /// Opus decodes at 48 kHz, whatever rate the stream was made from.
-const RATE: u32 = 48_000;
+pub(crate) const RATE: u32 = 48_000;
 /// How far before a seek position decoding starts: 320 ms. RFC 7845 (4.6)
 /// asks for at least 80 ms; a surround stream measured against a decode
 /// from the start still differed for about 150 ms after that, and was the
 /// same after 320 ms. Decoding the extra time takes less than a millisecond.
-const PREROLL: u64 = 15_360;
+pub(crate) const PREROLL: u64 = 15_360;
 /// The most samples per channel one packet decodes to: 120 ms.
-const MAX_FRAME: usize = 5_760;
+pub(crate) const MAX_FRAME: usize = 5_760;
 /// The most channels a stream may have here: mapping family 1 goes to 8.
 const MAX_CHANNELS: usize = 8;
 
@@ -73,7 +73,7 @@ pub(crate) fn is_ogg_opus(path: &Path) -> bool {
 /// The decoders of a stream: one for mono and stereo, one per Opus stream of
 /// a surround layout, with the table of which decoded channel each output
 /// channel takes (RFC 7845, 5.1.1).
-enum Codec {
+pub(crate) enum Codec {
     One(Box<OpusDecoder>),
     Many {
         /// The coupled streams first, two channels each, then the mono ones.
@@ -90,7 +90,7 @@ enum Codec {
 }
 
 impl Codec {
-    fn new(head: &OpusHead) -> Result<Codec, String> {
+    pub(crate) fn new(head: &OpusHead) -> Result<Codec, String> {
         let channels = usize::from(head.channel_count);
         if head.mapping_family == 0 {
             return head
@@ -121,7 +121,7 @@ impl Codec {
         })
     }
 
-    fn decode(&mut self, packet: &[u8], output: &mut [f32]) -> opus_pure::Result<usize> {
+    pub(crate) fn decode(&mut self, packet: &[u8], output: &mut [f32]) -> opus_pure::Result<usize> {
         let (decoders, coupled, mapping, stream, plain) = match self {
             Codec::One(decoder) => return decoder.decode(packet, MAX_FRAME, output),
             Codec::Many {
@@ -182,7 +182,7 @@ impl Codec {
         Ok(samples)
     }
 
-    fn reset(&mut self) -> opus_pure::Result<()> {
+    pub(crate) fn reset(&mut self) -> opus_pure::Result<()> {
         match self {
             Codec::One(decoder) => decoder.reset_state(),
             Codec::Many { decoders, .. } => {
@@ -190,6 +190,65 @@ impl Codec {
             }
         }
     }
+}
+
+/// Put the channels of each frame of a surround stream from the order of
+/// Vorbis into the order of WAV.
+pub(crate) fn to_wav_order(samples: &mut [f32], channels: usize) {
+    let order = WAV_ORDER[channels.min(MAX_CHANNELS)];
+    let mut frame = [0.0f32; MAX_CHANNELS];
+    for chunk in samples.chunks_exact_mut(channels) {
+        frame[..channels].copy_from_slice(chunk);
+        for (out, from) in chunk.iter_mut().zip(order) {
+            *out = frame[*from];
+        }
+    }
+}
+
+/// The Opus header in `data`, as a container other than Ogg holds it: the
+/// codec data of a Matroska track. Refused as RFC 7845 (5.1) asks.
+pub(crate) fn head(data: &[u8]) -> Result<OpusHead, String> {
+    let damaged = |what: &str| format!("the file is damaged: its Opus header {what}");
+    if data.len() < 19 || &data[..8] != b"OpusHead" {
+        return Err(damaged("does not read"));
+    }
+    if data[8] >> 4 != 0 {
+        return Err(damaged("has a version the player does not read"));
+    }
+    let channel_count = data[9];
+    let mapping_family = data[18];
+    let (stream_count, coupled_count, channel_mapping) = if mapping_family == 0 {
+        if channel_count == 0 || channel_count > 2 {
+            return Err(damaged("states a channel count its layout does not allow"));
+        }
+        (1, channel_count - 1, Vec::new())
+    } else {
+        let mapping = data
+            .get(21..21 + usize::from(channel_count))
+            .ok_or_else(|| damaged("ends before its channel table"))?;
+        let (streams, coupled) = (data[19], data[20]);
+        if channel_count == 0 || streams == 0 || coupled > streams {
+            return Err(damaged("states streams its layout does not allow"));
+        }
+        let decoded = usize::from(streams) + usize::from(coupled);
+        if mapping
+            .iter()
+            .any(|channel| *channel != 255 && usize::from(*channel) >= decoded)
+        {
+            return Err(damaged("names a stream it does not have"));
+        }
+        (streams, coupled, mapping.to_vec())
+    };
+    Ok(OpusHead {
+        channel_count,
+        pre_skip: u16::from_le_bytes([data[10], data[11]]),
+        input_sample_rate: u32::from_le_bytes([data[12], data[13], data[14], data[15]]),
+        output_gain_q8: i16::from_le_bytes([data[16], data[17]]),
+        mapping_family,
+        stream_count,
+        coupled_count,
+        channel_mapping,
+    })
 }
 
 /// A frame length of an Opus packet: one byte below 252, else two.
@@ -348,14 +407,7 @@ impl OpusSource {
             }
         };
         if self.vorbis_order {
-            let order = WAV_ORDER[channels.min(MAX_CHANNELS)];
-            let mut frame = [0.0f32; MAX_CHANNELS];
-            for chunk in self.decoded[..samples as usize * channels].chunks_exact_mut(channels) {
-                frame[..channels].copy_from_slice(chunk);
-                for (out, from) in chunk.iter_mut().zip(order) {
-                    *out = frame[*from];
-                }
-            }
+            to_wav_order(&mut self.decoded[..samples as usize * channels], channels);
         }
         let start = self.at;
         self.at += samples;

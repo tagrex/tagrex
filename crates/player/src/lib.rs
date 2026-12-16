@@ -22,6 +22,7 @@
 pub mod acoustic;
 mod aiff;
 pub mod digest;
+mod mka;
 mod mp4;
 mod opus;
 pub mod tempo;
@@ -536,6 +537,11 @@ fn open_decoder(path: &std::path::Path) -> Result<PanicSafe<Opened>, String> {
             .map_err(|_| "the file is damaged: the decoder failed on it".to_string())?
             .map(|source| PanicSafe::new(Opened::Opus(Box::new(source))));
     }
+    if mka::is_matroska(path) {
+        return std::panic::catch_unwind(|| mka::MkaSource::open(path))
+            .map_err(|_| "the file is damaged: the decoder failed on it".to_string())?
+            .map(|source| PanicSafe::new(Opened::Matroska(Box::new(source))));
+    }
     mp4::check_sample_tables(path)?;
     let file = aiff::AudioFile::open(path).map_err(|err| err.to_string())?;
     let len = file.len();
@@ -551,11 +557,12 @@ fn open_decoder(path: &std::path::Path) -> Result<PanicSafe<Opened>, String> {
     .map_err(|err| err.to_string())
 }
 
-/// A file opened for decoding: through rodio's decoder, or through the
-/// Opus one of this crate.
+/// A file opened for decoding: through rodio's decoder, through the Opus one
+/// of this crate, or through the Matroska reader of this crate.
 enum Opened {
     Decoder(Decoder<BufReader<aiff::AudioFile>>),
     Opus(Box<opus::OpusSource>),
+    Matroska(Box<mka::MkaSource>),
 }
 
 impl Iterator for Opened {
@@ -565,6 +572,7 @@ impl Iterator for Opened {
         match self {
             Opened::Decoder(decoder) => decoder.next(),
             Opened::Opus(source) => source.next(),
+            Opened::Matroska(source) => source.next(),
         }
     }
 }
@@ -574,6 +582,7 @@ impl rodio::Source for Opened {
         match self {
             Opened::Decoder(decoder) => decoder.current_span_len(),
             Opened::Opus(source) => source.current_span_len(),
+            Opened::Matroska(source) => source.current_span_len(),
         }
     }
 
@@ -581,6 +590,7 @@ impl rodio::Source for Opened {
         match self {
             Opened::Decoder(decoder) => decoder.channels(),
             Opened::Opus(source) => source.channels(),
+            Opened::Matroska(source) => source.channels(),
         }
     }
 
@@ -588,6 +598,7 @@ impl rodio::Source for Opened {
         match self {
             Opened::Decoder(decoder) => decoder.sample_rate(),
             Opened::Opus(source) => source.sample_rate(),
+            Opened::Matroska(source) => source.sample_rate(),
         }
     }
 
@@ -595,6 +606,7 @@ impl rodio::Source for Opened {
         match self {
             Opened::Decoder(decoder) => decoder.total_duration(),
             Opened::Opus(source) => source.total_duration(),
+            Opened::Matroska(source) => source.total_duration(),
         }
     }
 
@@ -602,6 +614,7 @@ impl rodio::Source for Opened {
         match self {
             Opened::Decoder(decoder) => decoder.try_seek(pos),
             Opened::Opus(source) => source.try_seek(pos),
+            Opened::Matroska(source) => source.try_seek(pos),
         }
     }
 }

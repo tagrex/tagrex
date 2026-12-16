@@ -298,6 +298,9 @@ gates it, and it is undoable afterwards.
 The player is for confirming that a file is what its tags claim, not for
 listening to a collection.
 
+It plays every supported format. An MKA file plays when its audio is FLAC,
+Vorbis, Opus, AAC, MP3 or PCM. A damaged MKA file does not play.
+
 It is always on screen, under the table. With nothing loaded it reads *No track
 loaded*, and Play starts the selected track. Playback is
 gapless and auto-advances through the table's visible order, stepping over group

@@ -17,6 +17,11 @@ MKA files are read by TagRex's own Matroska reader, not by the tag library
 (#1023). `tag_read` and `tag_write` cover it through the `mka` extension and
 the two `seed-mka` seeds.
 
+The player reads a file that starts with an EBML header through its own
+Matroska path, behind a check of the file's structure (#1026). `player_decode`
+covers it through every `seed-mka` seed, whatever extension the selector byte
+picks.
+
 A panic that the app catches on purpose (the tag library's, inside `guarded`)
 is not a finding: `tagrex_fuzz::run` only fails when a panic reaches it.
 
@@ -74,3 +79,8 @@ title, and `seed-mp3-nested-chapters` with chapter frames inside one another,
 which the app refuses (#859) because the tag library overflows its stack on
 them. Each is the selector byte `0` (MP3) followed by the file, so a mutation
 can grow an ordinary chapter into a nested one, or the other way round.
+
+Three MKA seeds are copies of the player's fixtures in
+`crates/player/tests/fixtures/mka` (#1026), after the selector byte `12` (MKA):
+`seed-mka-flac`, `seed-mka-opus` and `seed-mka-vorbis`. They give
+`player_decode` files whose audio plays, so it starts inside the blocks.
