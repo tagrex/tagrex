@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::Manager;
 
-use tagrex_commands::{ErrorDto, ReleaseDto, SearchQueryDto};
+use tagrex_commands::{CoverArtDto, ErrorDto, ReleaseDto, SearchQueryDto};
 
 use crate::ProviderState;
 
@@ -186,6 +186,24 @@ pub async fn fetch_release(
         source.to_string(),
         token,
         id.to_string(),
+    )
+    .await
+}
+
+/// Image `url` of a release from `source` (#1033), fetched as the ONLINE
+/// panel fetches it, with TagRex's own credentials.
+pub async fn fetch_image(
+    app: &tauri::AppHandle,
+    source: &str,
+    url: &str,
+) -> Result<CoverArtDto, ErrorDto> {
+    known_source(source)?;
+    let token = token(app, source).await?;
+    crate::provider_fetch_image(
+        app.state::<ProviderState>(),
+        source.to_string(),
+        token,
+        url.to_string(),
     )
     .await
 }

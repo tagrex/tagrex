@@ -1,10 +1,11 @@
-// Tag edits (#830), renames (#835) and release imports (#839) an AI assistant
-// proposes over MCP.
+// Tag edits (#830), renames (#835), release imports (#839) and cover changes
+// (#1033) an AI assistant proposes over MCP.
 //
 // The backend checks a proposal and sends it here. Tag edits are staged in the
 // same pending-edits buffer typed edits and imports use; a rename arrives as
-// the plan the RENAMER builds for the same mask and is staged as it is; an
-// import is built by the ONLINE panel's own import code. Either
+// the plan the RENAMER builds for the same mask and is staged as it is, and so
+// is a cover change, built by the cover panel's own code; an import is built
+// by the ONLINE panel's own import code. Either
 // way the person reviews it in the ordinary diff and decides with Apply or
 // Discard. Nothing an assistant sends is written by itself. A proposal never
 // joins edits the person has staged: it is refused instead, and the assistant
@@ -57,6 +58,12 @@ async function receiveProposal(proposal) {
     stageRename(proposal);
     return;
   }
+  if (proposal.kind === "cover") {
+    // Staged as the cover panel's own plan, so the cover well shows it.
+    stageRename(proposal, "cover");
+    hooks.refreshCoverWell();
+    return;
+  }
   if (proposal.kind === "import") {
     await stageImportProposal(proposal);
     return;
@@ -83,12 +90,13 @@ async function receiveProposal(proposal) {
 }
 
 // A rename is staged as the plan it came with: the backend built it with the
-// RENAMER's own code, and the panel's mask and chain have no part in it.
-function stageRename({ id, assistant, summary, plan }) {
+// RENAMER's own code, and the panel's mask and chain have no part in it. A
+// cover change (#1033) comes the same way, as the cover panel's plan.
+function stageRename({ id, assistant, summary, plan }, source = "agent") {
   active = { id, assistant, summary };
   decorateAgentPlan(plan);
   setPreviewPlan(plan);
-  setPreviewSource("agent");
+  setPreviewSource(source);
   hooks.renderPreview(previewPlan);
   if (!previewPlan) {
     active = null;

@@ -1,5 +1,5 @@
-//! Tag edits (#830) and renames (#835) an assistant proposes and a person
-//! applies.
+//! Tag edits (#830), renames (#835), imports (#839) and cover changes (#1033)
+//! an assistant proposes and a person applies.
 //!
 //! The window stages a proposal in its ordinary preview; nothing is written
 //! here. A proposal travels as an event to the interface, which answers with
@@ -170,6 +170,51 @@ pub async fn propose_import(
         "release": release,
         "pairs": pairs,
         "catalog_number": resolved.catalog_number,
+    });
+    stage(app, client, answer, payload).await
+}
+
+/// `propose_cover` for `client` (#1033): the cover panel's plan, staged as
+/// is. A release image is fetched first, through TagRex's own source.
+pub async fn propose_cover(
+    app: &tauri::AppHandle,
+    client: &Client,
+    arguments: Value,
+) -> Result<Value, ErrorDto> {
+    let args = tools::parse_cover(arguments)?;
+    let mut release_report = None;
+    let cover = match args.release() {
+        Some((source, id, index)) => {
+            let release = lookup::fetch_release(app, source, id).await?;
+            let url = tools::release_image(&release, index)?;
+            release_report = Some(json!({
+                "id": release.id,
+                "artist": release.artist,
+                "title": release.title,
+                "image": index,
+            }));
+            Some(lookup::fetch_image(app, source, &url).await?)
+        }
+        None => None,
+    };
+    let state = app.state::<AppState>().inner().clone();
+    let prepared = SESSION_QUEUE
+        .run(move || tools::prepare_cover_proposal(&state, args, cover))
+        .await?;
+    let mut answer = prepared.report.clone();
+    if let Some(release) = release_report {
+        answer["release"] = release;
+    }
+    if prepared.plan.changes.is_empty() {
+        answer["staged"] = json!(false);
+        answer["reason"] = json!("nothing would change; the notes may say why");
+        return Ok(answer);
+    }
+    let payload = json!({
+        "kind": "cover",
+        "assistant": assistant_name(&client.kind),
+        "summary": prepared.summary,
+        "plan": prepared.plan,
     });
     stage(app, client, answer, payload).await
 }

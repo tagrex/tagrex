@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- An AI assistant connected over MCP can propose cover changes: a release
+  image as the front cover, the image from each file's folder, the covers
+  shrunk to the cover settings, or the covers removed. They are staged in the
+  preview like its other proposals, and the user applies or discards them
+  ([#1033](https://github.com/tagrex/tagrex/issues/1033)).
+
 ### Changed
 
 - A tag or cover write to an MKA file with no room for it now makes room

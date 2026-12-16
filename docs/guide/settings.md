@@ -233,6 +233,14 @@ the tags exactly as the **Import** button on the ONLINE panel does, following
 the import settings here, cover included. Files it could not pair with a track
 of that release are left out, and the assistant is told which.
 
+The assistant can also propose cover changes, built by the same code as the
+cover panel's own actions: an image of a release as the front cover, the image
+from each file's own folder, the covers shrunk to the cover settings here, or
+the covers removed. A release image comes through TagRex's online sources, and
+new images are shrunk as in the cover panel. The staged images show in the
+cover well. An assistant cannot embed an image from a web address or from a
+file you did not choose: to use such an image, drop it on the cover yourself.
+
 A proposal is refused while the table already shows unapplied changes, your own
 or an earlier proposal, so it never mixes into work you have staged. Values a
 field cannot hold, locked fields and files outside the library are left out,

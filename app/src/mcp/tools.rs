@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use tagrex_commands::{App, ErrorDto, PlanDto, ReleaseDto, TagEditDto, TrackDto};
+use tagrex_commands::{App, CoverArtDto, ErrorDto, PlanDto, ReleaseDto, TagEditDto, TrackDto};
 use tagrex_core::model::TagField;
 
 use super::lookup::{FORMATS, MAX_PER_PAGE, SOURCES};
@@ -30,6 +30,8 @@ const MAX_VALUE: usize = 10_000;
 /// The longest rename mask, and how many renames a rename proposal's answer
 /// lists as examples.
 const MAX_MASK: usize = 1000;
+/// What `propose_cover` can do (#1033).
+const COVER_ACTIONS: [&str; 4] = ["release", "folder", "shrink", "remove"];
 const RENAME_EXAMPLES: usize = 20;
 
 /// Every tool, in the shape MCP's `tools/list` answers with.
@@ -216,9 +218,33 @@ pub fn definitions() -> Value {
             }
         },
         {
+            "name": "propose_cover",
+            "title": "Propose cover changes",
+            "description": "Stage cover changes in TagRex's preview for the user to review, built by the same code as the cover panel's own actions. action \"release\" embeds an image of a release as the front cover: take source and release_id from search_releases, and `image` is the 0-based index in the images read_release lists (default 0, the primary image). action \"folder\" gives each file the image from its own folder. action \"shrink\" brings the images already in the files to the user's cover settings (size, format, file size). action \"remove\" removes the embedded covers. New images are shrunk to the cover settings, as in the cover panel. There is no way to embed an image from a web address or a local path: if the user wants that, tell them to drop the image on the cover in TagRex. Refused while other changes are staged. The answer lists files it left out and a `proposal` id for proposal_status.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "summary": { "type": "string", "maxLength": MAX_SUMMARY, "description": "One line the user sees next to the changes." },
+                    "paths": { "type": "array", "minItems": 1, "maxItems": MAX_EDITS, "items": { "type": "string" } },
+                    "action": { "type": "string", "enum": COVER_ACTIONS },
+                    "source": { "type": "string", "enum": SOURCES, "description": "With action release." },
+                    "release_id": { "type": "string", "description": "With action release." },
+                    "image": { "type": "integer", "minimum": 0, "default": 0, "description": "With action release." }
+                },
+                "required": ["summary", "paths", "action"],
+                "additionalProperties": false
+            },
+            "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": false,
+                "openWorldHint": true
+            }
+        },
+        {
             "name": "proposal_status",
             "title": "Proposal status",
-            "description": "What happened to a proposal from propose_tag_edits, propose_rename or propose_import: still staged, applied (to how many files) or discarded.",
+            "description": "What happened to a proposal from propose_tag_edits, propose_rename, propose_import or propose_cover: still staged, applied (to how many files) or discarded.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "proposal": { "type": "string" } },
@@ -991,6 +1017,182 @@ fn prepare_folder_rename(
     })
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CoverArgs {
+    summary: String,
+    paths: Vec<String>,
+    action: String,
+    #[serde(default)]
+    source: Option<String>,
+    #[serde(default)]
+    release_id: Option<String>,
+    #[serde(default)]
+    image: Option<usize>,
+}
+
+impl CoverArgs {
+    /// The source, release id and image index of action `release`.
+    pub fn release(&self) -> Option<(&str, &str, usize)> {
+        if self.action != "release" {
+            return None;
+        }
+        Some((
+            self.source.as_deref()?,
+            self.release_id.as_deref()?,
+            self.image.unwrap_or(0),
+        ))
+    }
+}
+
+/// Check the arguments of a cover proposal (#1033) before anything is
+/// fetched.
+pub fn parse_cover(arguments: Value) -> Result<CoverArgs, ErrorDto> {
+    let mut args: CoverArgs = parse(arguments)?;
+    args.summary = args.summary.trim().chars().take(MAX_SUMMARY).collect();
+    if args.summary.is_empty() {
+        return Err(ErrorDto::plain("a summary is required"));
+    }
+    if !COVER_ACTIONS.contains(&args.action.as_str()) {
+        return Err(ErrorDto::plain(format!(
+            "unknown action {:?}; use one of {}",
+            args.action,
+            COVER_ACTIONS.join(", ")
+        )));
+    }
+    if args.paths.is_empty() || args.paths.len() > MAX_EDITS {
+        return Err(ErrorDto::plain(format!(
+            "between 1 and {MAX_EDITS} files per proposal; got {}",
+            args.paths.len()
+        )));
+    }
+    let release_fields = args.source.is_some() || args.release_id.is_some() || args.image.is_some();
+    if args.action == "release" {
+        let id = args.release_id.as_deref().map(str::trim).unwrap_or("");
+        if args.source.is_none() || id.is_empty() {
+            return Err(ErrorDto::plain(
+                "action release needs a source and a release_id from search_releases",
+            ));
+        }
+        args.release_id = Some(id.to_string());
+    } else if release_fields {
+        return Err(ErrorDto::plain(
+            "source, release_id and image go only with action release",
+        ));
+    }
+    Ok(args)
+}
+
+/// The address of image `index` of `release`, as read_release lists them.
+pub fn release_image(release: &ReleaseDto, index: usize) -> Result<String, ErrorDto> {
+    let url = match release.images.get(index) {
+        Some(image) => Some(image.url.clone()),
+        // A source that states only the primary image.
+        None if index == 0 && release.images.is_empty() => release.cover_image_url.clone(),
+        None => None,
+    };
+    url.filter(|url| !url.is_empty()).ok_or_else(|| {
+        let count = release
+            .images
+            .len()
+            .max(usize::from(release.cover_image_url.is_some()));
+        ErrorDto::plain(if count == 0 {
+            "this release has no image".to_string()
+        } else {
+            format!("this release has {count} image(s); image {index} is not one of them")
+        })
+    })
+}
+
+/// A cover proposal checked against the open library (#1033): the plan the
+/// cover panel would stage, and what was left out.
+pub struct PreparedCover {
+    pub summary: String,
+    pub plan: PlanDto,
+    pub report: Value,
+}
+
+/// Check a cover proposal (#1033). `cover` is the release image of action
+/// release. Blocking: run on the session queue.
+pub fn prepare_cover_proposal(
+    state: &AppState,
+    args: CoverArgs,
+    cover: Option<CoverArtDto>,
+) -> Result<PreparedCover, ErrorDto> {
+    let guard = state.lock().map_err(shell_error)?;
+    let app = guard
+        .as_ref()
+        .ok_or_else(|| ErrorDto::from(tagrex_commands::AppError::NoLibraryOpen))?;
+    prepare_cover(app, args, cover)
+}
+
+fn prepare_cover(
+    app: &App,
+    args: CoverArgs,
+    cover: Option<CoverArtDto>,
+) -> Result<PreparedCover, ErrorDto> {
+    let listed: HashMap<String, bool> = app
+        .list_tracks()
+        .into_iter()
+        .map(|track| (track.path, track.unreadable))
+        .collect();
+    let mut outside = Vec::new();
+    let mut unreadable = Vec::new();
+    let mut paths: Vec<PathBuf> = Vec::new();
+    let mut seen = HashSet::new();
+    for path in args.paths {
+        match listed.get(&path) {
+            None => outside.push(path),
+            Some(true) => unreadable.push(path),
+            Some(false) => {
+                if seen.insert(path.clone()) {
+                    paths.push(PathBuf::from(path));
+                }
+            }
+        }
+    }
+    // The cover panel's own plans.
+    let plan = if paths.is_empty() {
+        None
+    } else {
+        Some(
+            match args.action.as_str() {
+                "release" => {
+                    let cover =
+                        cover.ok_or_else(|| ErrorDto::plain("the release image did not load"))?;
+                    app.preview_cover_embed(&paths, &cover)
+                }
+                "folder" => app.preview_folder_covers(&paths),
+                "shrink" => app.preview_shrink_covers(&paths),
+                _ => app.preview_cover_remove(&paths),
+            }
+            .map_err(ErrorDto::from)?,
+        )
+    };
+    let plan = plan.unwrap_or_else(|| PlanDto {
+        description: String::new(),
+        message: None,
+        notes: Vec::new(),
+        changes: Vec::new(),
+        prune_empty_dirs: false,
+        locked_skipped: Vec::new(),
+        unrendered: Vec::new(),
+        folder_rename: None,
+    });
+    let unchanged = paths.len().saturating_sub(plan.changes.len());
+    Ok(PreparedCover {
+        summary: args.summary,
+        report: json!({
+            "action": args.action,
+            "unchanged": unchanged,
+            "notes": plan.notes,
+            "not_in_library": outside,
+            "unreadable": unreadable,
+        }),
+        plan,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1314,6 +1516,183 @@ mod tests {
     }
 
     // #835: a rename proposal is the RENAMER's plan, scoped to the library.
+    #[test]
+    fn cover_arguments_are_checked_before_anything_is_fetched() {
+        let parsed = |value: Value| parse_cover(value).map_err(|e| e.text);
+        let release = parsed(json!({
+            "summary": " Release cover ",
+            "paths": ["/l/a"],
+            "action": "release",
+            "source": "discogs",
+            "release_id": " 12 "
+        }))
+        .unwrap();
+        assert_eq!(release.summary, "Release cover");
+        assert_eq!(release.release(), Some(("discogs", "12", 0)));
+        let folder = parsed(json!({ "summary": "s", "paths": ["/l/a"], "action": "folder" }));
+        assert_eq!(folder.unwrap().release(), None);
+
+        for (value, why) in [
+            (
+                json!({ "summary": "s", "paths": ["/l/a"], "action": "url" }),
+                "unknown action",
+            ),
+            (
+                json!({ "summary": " ", "paths": ["/l/a"], "action": "shrink" }),
+                "summary",
+            ),
+            (
+                json!({ "summary": "s", "paths": [], "action": "shrink" }),
+                "between 1",
+            ),
+            (
+                json!({ "summary": "s", "paths": ["/l/a"], "action": "release", "source": "discogs" }),
+                "needs a source and a release_id",
+            ),
+            (
+                json!({ "summary": "s", "paths": ["/l/a"], "action": "folder", "image": 1 }),
+                "only with action release",
+            ),
+            (
+                json!({ "summary": "s", "paths": ["/l/a"], "action": "remove", "url": "https://x/y.jpg" }),
+                "invalid arguments",
+            ),
+        ] {
+            let err = parsed(value).unwrap_err();
+            assert!(err.contains(why), "{err}");
+        }
+    }
+
+    #[test]
+    fn a_release_image_is_picked_by_its_index() {
+        let image = |url: &str| tagrex_commands::ReleaseImageDto {
+            url: url.into(),
+            width: 600,
+            height: 600,
+        };
+        let mut release = ReleaseDto {
+            id: "1".into(),
+            artist: "Artist".into(),
+            title: "Release".into(),
+            year: None,
+            genres: vec![],
+            styles: vec![],
+            tracks: vec![],
+            labels: vec![],
+            country: None,
+            format: None,
+            disc_total: None,
+            url: None,
+            cover_image_url: None,
+            images: vec![],
+            original_date: None,
+            release_types: vec![],
+            compilation: false,
+            master_id: None,
+        };
+        let err = release_image(&release, 0).unwrap_err().text;
+        assert!(err.contains("no image"), "{err}");
+        // A source that states only the primary image.
+        release.cover_image_url = Some("https://i/primary.jpg".into());
+        assert_eq!(release_image(&release, 0).unwrap(), "https://i/primary.jpg");
+        assert!(release_image(&release, 1).is_err());
+        release.images = vec![image("https://i/primary.jpg"), image("https://i/back.jpg")];
+        assert_eq!(release_image(&release, 1).unwrap(), "https://i/back.jpg");
+        let err = release_image(&release, 2).unwrap_err().text;
+        assert!(err.contains("2 image(s)"), "{err}");
+    }
+
+    #[test]
+    fn a_cover_proposal_builds_the_cover_panels_plan() {
+        let base = std::env::temp_dir().join(format!("tagrex-mcp-cover-{}", std::process::id()));
+        let root = base.join("library");
+        std::fs::create_dir_all(root.join("with")).unwrap();
+        std::fs::create_dir_all(root.join("without")).unwrap();
+        std::fs::write(
+            root.join("with").join("a.wav"),
+            tagged_wav(&[(b"INAM", "A")]),
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("without").join("b.wav"),
+            tagged_wav(&[(b"INAM", "B")]),
+        )
+        .unwrap();
+        // A JPEG start the cover code takes as an image it cannot shrink.
+        let folder_image = [0xFF, 0xD8, 0xFF, 0xE0, 1];
+        std::fs::write(root.join("with").join("cover.jpg"), folder_image).unwrap();
+        let app = App::open(&root, &base.join("journal.sqlite")).unwrap();
+        let a = root
+            .join("with")
+            .join("a.wav")
+            .to_string_lossy()
+            .into_owned();
+        let b = root
+            .join("without")
+            .join("b.wav")
+            .to_string_lossy()
+            .into_owned();
+        let args = |action: &str| {
+            let mut value = json!({
+                "summary": "Covers",
+                "paths": [a, b, a, "/elsewhere/c.wav"],
+                "action": action
+            });
+            if action == "release" {
+                value["source"] = json!("discogs");
+                value["release_id"] = json!("1");
+            }
+            parse_cover(value).unwrap()
+        };
+        // The front image of `path`'s change, as base64.
+        let front = |plan: &PlanDto, path: &str| -> Option<String> {
+            let change = plan.changes.iter().find(|c| c.path == path)?;
+            let new = &change.cover_change.as_ref()?.new;
+            new.first().map(|cover| cover.data_base64.clone())
+        };
+
+        // From the files' folders: only the file whose folder has an image.
+        let folder = prepare_cover(&app, args("folder"), None).unwrap();
+        assert_eq!(folder.plan.changes.len(), 1);
+        assert_eq!(front(&folder.plan, &a).as_deref(), Some("/9j/4AE="));
+        assert_eq!(folder.report["not_in_library"], json!(["/elsewhere/c.wav"]));
+        assert_eq!(folder.report["unchanged"], 1);
+        assert_eq!(folder.report["action"], "folder");
+
+        // A release image goes onto every file in the library.
+        let cover = CoverArtDto {
+            mime: "image/jpeg".into(),
+            data_base64: "/9j/4AI=".into(),
+            ..CoverArtDto::default()
+        };
+        let release = prepare_cover(&app, args("release"), Some(cover)).unwrap();
+        assert_eq!(release.plan.changes.len(), 2);
+        assert_eq!(front(&release.plan, &a).as_deref(), Some("/9j/4AI="));
+        assert_eq!(front(&release.plan, &b).as_deref(), Some("/9j/4AI="));
+        assert!(prepare_cover(&app, args("release"), None).is_err());
+
+        // Nothing to remove or shrink in files without a cover.
+        for action in ["remove", "shrink"] {
+            let prepared = prepare_cover(&app, args(action), None).unwrap();
+            assert!(prepared.plan.changes.is_empty(), "{action}");
+            assert_eq!(prepared.report["unchanged"], 2, "{action}");
+        }
+        // Nothing in the library at all: no plan, nothing read.
+        let outside = parse_cover(json!({
+            "summary": "s",
+            "paths": ["/elsewhere/c.wav"],
+            "action": "remove"
+        }))
+        .unwrap();
+        let prepared = prepare_cover(&app, outside, None).unwrap();
+        assert!(prepared.plan.changes.is_empty());
+        assert_eq!(
+            prepared.report["not_in_library"],
+            json!(["/elsewhere/c.wav"])
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn a_rename_proposal_builds_the_renamers_plan() {
         let base = std::env::temp_dir().join(format!("tagrex-mcp-rename-{}", std::process::id()));
