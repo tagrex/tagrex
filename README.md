@@ -408,6 +408,8 @@ heavy lifting:
 - [rodio](https://github.com/RustAudio/rodio) with
   [Symphonia](https://github.com/pdeljanov/Symphonia) — the preview player and
   the waveform.
+- [opus-pure](https://github.com/stephenberry/opus-pure): the Opus decoder
+  of the player, under the BSD 3-Clause License.
 - ["Beat This!"](https://github.com/CPJKU/beat_this) through
   [beat-this-rs](https://github.com/danigb/beat-this-rs) on the
   [rten](https://github.com/robertknight/rten) runtime: BPM detection. The

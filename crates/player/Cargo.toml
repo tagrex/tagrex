@@ -24,6 +24,10 @@ serde = { version = "1", features = ["derive"] }
 # Every codec, but only the format readers of the formats the app handles
 # (#956): the Matroska and CAF readers would still take a file of a listed type
 # whose content is theirs, and the Matroska one allocates what the file states.
+# Opus audio (#1027): rodio's decoder has no Opus codec and takes none of
+# ours, so Ogg Opus files decode through this one, written in Rust with no
+# dependencies and no C library to install on any target.
+opus-pure = "0.2.6"
 rodio = { version = "0.23", default-features = false, features = [
   "playback",
   "symphonia-aac",

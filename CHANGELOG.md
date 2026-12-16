@@ -31,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   where no picture name starts with `cover`, the front cover is now the first
   picture whose name says no type
   ([#1025](https://github.com/tagrex/tagrex/issues/1025)).
+- The player plays Opus files: it plays them, seeks in them and draws their
+  waveform. Mono, stereo and surround streams of up to 8 channels decode, with
+  the pre-skip and the output gain of the file applied. The decoder is
+  written in Rust, so no system library is needed
+  ([#1027](https://github.com/tagrex/tagrex/issues/1027)).
 
 ### Fixed
 

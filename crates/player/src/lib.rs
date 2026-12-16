@@ -23,8 +23,8 @@ pub mod acoustic;
 mod aiff;
 pub mod digest;
 mod mp4;
+mod opus;
 pub mod tempo;
-
 use std::collections::VecDeque;
 use std::io::BufReader;
 use std::path::PathBuf;
@@ -527,9 +527,15 @@ fn enqueue(sink: &Sink, queue: &mut VecDeque<Track>, path: PathBuf) -> bool {
 /// An MP4 whose sample tables state more entries than the file holds is
 /// refused before the decoder sees it: the decoder would reserve room for all
 /// of them first, and an allocation that large can abort the app (#727).
-fn open_decoder(
-    path: &std::path::Path,
-) -> Result<PanicSafe<Decoder<BufReader<aiff::AudioFile>>>, String> {
+///
+/// An Ogg file whose stream is Opus goes to [`opus::OpusSource`]: the
+/// decoder behind rodio has no Opus codec (#1027).
+fn open_decoder(path: &std::path::Path) -> Result<PanicSafe<Opened>, String> {
+    if opus::is_ogg_opus(path) {
+        return std::panic::catch_unwind(|| opus::OpusSource::open(path))
+            .map_err(|_| "the file is damaged: the decoder failed on it".to_string())?
+            .map(|source| PanicSafe::new(Opened::Opus(Box::new(source))));
+    }
     mp4::check_sample_tables(path)?;
     let file = aiff::AudioFile::open(path).map_err(|err| err.to_string())?;
     let len = file.len();
@@ -541,8 +547,63 @@ fn open_decoder(
             .build()
     }))
     .map_err(|_| "the file is damaged: the decoder failed on it".to_string())?
-    .map(PanicSafe::new)
+    .map(|decoder| PanicSafe::new(Opened::Decoder(decoder)))
     .map_err(|err| err.to_string())
+}
+
+/// A file opened for decoding: through rodio's decoder, or through the
+/// Opus one of this crate.
+enum Opened {
+    Decoder(Decoder<BufReader<aiff::AudioFile>>),
+    Opus(Box<opus::OpusSource>),
+}
+
+impl Iterator for Opened {
+    type Item = rodio::Sample;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Opened::Decoder(decoder) => decoder.next(),
+            Opened::Opus(source) => source.next(),
+        }
+    }
+}
+
+impl rodio::Source for Opened {
+    fn current_span_len(&self) -> Option<usize> {
+        match self {
+            Opened::Decoder(decoder) => decoder.current_span_len(),
+            Opened::Opus(source) => source.current_span_len(),
+        }
+    }
+
+    fn channels(&self) -> rodio::ChannelCount {
+        match self {
+            Opened::Decoder(decoder) => decoder.channels(),
+            Opened::Opus(source) => source.channels(),
+        }
+    }
+
+    fn sample_rate(&self) -> rodio::SampleRate {
+        match self {
+            Opened::Decoder(decoder) => decoder.sample_rate(),
+            Opened::Opus(source) => source.sample_rate(),
+        }
+    }
+
+    fn total_duration(&self) -> Option<Duration> {
+        match self {
+            Opened::Decoder(decoder) => decoder.total_duration(),
+            Opened::Opus(source) => source.total_duration(),
+        }
+    }
+
+    fn try_seek(&mut self, pos: Duration) -> Result<(), rodio::source::SeekError> {
+        match self {
+            Opened::Decoder(decoder) => decoder.try_seek(pos),
+            Opened::Opus(source) => source.try_seek(pos),
+        }
+    }
 }
 
 /// A source whose panics end it instead of unwinding out (#725).
