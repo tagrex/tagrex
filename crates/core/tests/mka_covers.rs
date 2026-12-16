@@ -796,7 +796,7 @@ fn a_cover_write_keeps_everything_else() {
 }
 
 /// The places the attachments can grow into without moving a cluster
-/// (#1024: the writer never moves the audio; #1028 will): the end of the
+/// (#1024; the audio moves only when there is no room, #1028): the end of the
 /// segment behind a `SeekHead` with room, the end where they are already, a
 /// big `Void` before the first cluster.
 #[test]
@@ -1206,12 +1206,24 @@ fn a_file_with_two_attachments_elements_is_not_written() {
     assert_refused("the same set", &original, &same);
 }
 
-/// The "no room" rules of #1024 (#1028): the attachments would have to move
-/// past the clusters with no `SeekHead` to point at them; a new
-/// `Attachments` needs a `SeekHead` entry the `SeekHead` has no room for; the
-/// segment would outgrow its size field.
+/// A cover write to a file without room goes through (#1028): the covers
+/// read back and everything else stays.
+fn assert_written_without_room(label: &str, original: &[u8], set: &[CoverArt]) {
+    let file = Temp::new("no-room.mka", original);
+    put(file.path(), set, label);
+    assert_same_set(&covers(file.path()), set, label);
+    assert_cover_write_kept(original, &file.bytes(), label);
+}
+
+/// The "no room" cases that #1024 refused, which #1028 replaced: a cover
+/// write goes through when the attachments would have to move past the
+/// clusters with no `SeekHead` to point at them, when a new `Attachments`
+/// needs a `SeekHead` entry the `SeekHead` has no room for, and when the
+/// segment would outgrow its size field. The covers read back and "What
+/// stays" holds. What else a write without room must do is in
+/// `mka_make_room.rs`.
 #[test]
-fn covers_without_room_are_refused() {
+fn covers_without_room_are_written() {
     let head = || vec![info_with_crc(Some("Song Title")), tracks_with_crc()];
     let old_attachments = || {
         master_with_crc(
@@ -1238,7 +1250,7 @@ fn covers_without_room_are_refused() {
     children.extend(two_clusters());
     children.push(cues_of_two());
     let no_seek_head = mka(&segment_children(&children, &[], &CUE_TIMES));
-    assert_refused("no seek head", &no_seek_head, &big);
+    assert_written_without_room("no seek head", &no_seek_head, &big);
 
     // The same with a Void before the clusters that is too small.
     let mut children = head();
@@ -1248,7 +1260,7 @@ fn covers_without_room_are_refused() {
     children.extend(two_clusters());
     children.push(cues_of_two());
     let small_void = mka(&segment_children(&children, &[], &CUE_TIMES));
-    assert_refused("a small void", &small_void, &big);
+    assert_written_without_room("a small void", &small_void, &big);
 
     // A new Attachments, a SeekHead with no room after it and none before
     // the clusters.
@@ -1261,7 +1273,7 @@ fn covers_without_room_are_refused() {
         &[id::INFO, id::TRACKS, id::TAGS, id::CUES],
         &CUE_TIMES,
     ));
-    assert_refused("no room in the seek head", &full_seek_head, &big);
+    assert_written_without_room("no room in the seek head", &full_seek_head, &big);
 
     // A segment size in two bytes states 16382 bytes at most (RFC 8794).
     let mut children = vec![void_of_total_len(96)];
@@ -1277,7 +1289,7 @@ fn covers_without_room_are_refused() {
     );
     let two_byte_size = mka_with_segment_size_len(&children, 2);
     assert!(two_byte_size.len() < 16_000);
-    assert_refused("a two-byte segment size", &two_byte_size, &big);
+    assert_written_without_room("a two-byte segment size", &two_byte_size, &big);
 }
 
 /// "This is the rule of #1024": a file whose structure the reader does not
@@ -1683,6 +1695,41 @@ enum Place {
     BeforeTheClusters,
     /// Anywhere, with the `SeekHead`'s `Attachments` entry pointing at it.
     WhereTheSeekHeadPoints,
+    /// Where a reader that stops at the first cluster finds it (#1028): before
+    /// the first cluster, or named by a `SeekHead` before the first cluster.
+    FoundBeforeTheFirstCluster,
+}
+
+/// Whether the file has exactly one `Attachments` element, and it starts
+/// before the first cluster or a `SeekHead` that starts before the first
+/// cluster has an entry that points at it.
+fn attachments_found_before_the_first_cluster(file: &[u8], label: &str) -> bool {
+    let (_, segment) = header_and_segment(file, label);
+    let attachments = segment.all(id::ATTACHMENTS);
+    let first_cluster = segment
+        .first(id::CLUSTER)
+        .unwrap_or_else(|| panic!("{label}: no cluster"))
+        .start;
+    if attachments.len() != 1 {
+        return false;
+    }
+    if attachments[0].start < first_cluster {
+        return true;
+    }
+    let at = (attachments[0].start - segment.data) as u64;
+    segment
+        .all(id::SEEK_HEAD)
+        .iter()
+        .filter(|head| head.start < first_cluster)
+        .any(|head| {
+            head.all(id::SEEK).iter().any(|seek| {
+                seek.first(id::SEEK_ID)
+                    .is_some_and(|n| n.uint(file) == u64::from(id::ATTACHMENTS))
+                    && seek
+                        .first(id::SEEK_POSITION)
+                        .is_some_and(|n| n.uint(file) == at)
+            })
+        })
 }
 
 /// Whether the file has exactly one `Attachments` element and a `SeekHead`
@@ -1734,6 +1781,11 @@ fn apply_and_undo(original: &[u8], new: Vec<CoverArt>, place: Place, label: &str
             seek_head_points_at_the_attachments(&undone, &label),
             "{label}: not one Attachments element with a SeekHead entry at it"
         ),
+        Place::FoundBeforeTheFirstCluster => assert!(
+            attachments_found_before_the_first_cluster(&undone, &label),
+            "{label}: not one Attachments element that a reader stopping at the \
+             first cluster finds"
+        ),
     }
     assert_cover_write_kept(original, &undone, &label);
 }
@@ -1755,17 +1807,21 @@ fn undo_after_a_smaller_cover_gives_back_attachments_the_seek_head_points_at() {
     );
 }
 
-/// Review 2: the same file without a `SeekHead`. With no room after the
-/// `Attachments` an undo could not put the old set back before the audio,
-/// so the write is refused. With a `Void` of 200 bytes after them, room for
-/// the old set rebuilt with new names, the write and the undo go through.
+/// Review 2: the same file without a `SeekHead`. #1025 refused the write
+/// with no room after the `Attachments`, as an undo could not put the old
+/// set back before the audio; #1028 replaced that decision: the write and
+/// the undo go through, and the undone `Attachments` are found by a reader
+/// that stops at the first cluster. With a `Void` of 200 bytes after them,
+/// room for the old set rebuilt with new names, the write and the undo go
+/// through too.
 #[test]
-fn without_a_seek_head_a_cover_write_needs_room_for_its_undo() {
+fn without_a_seek_head_a_cover_write_and_its_undo_go_through() {
     let smaller = vec![art(CoverKind::Front, "image/jpeg", jpeg_of_len(1, 500), "")];
-    assert_refused(
-        "no seek head, no room",
+    apply_and_undo(
         &tight_attachments_file(false, None),
-        &smaller,
+        smaller.clone(),
+        Place::FoundBeforeTheFirstCluster,
+        "no seek head, no room",
     );
     let original = tight_attachments_file(false, Some(200));
     assert!(attachments_before_the_clusters(&original, "fixture"));

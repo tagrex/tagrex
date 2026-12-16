@@ -255,8 +255,8 @@ fn assert_all_kept(before: &[u8], after: &[u8], kept: &[Vec<u8>], label: &str) {
 }
 
 /// Room for the tags to grow in place: a `Void` before the first cluster.
-/// The writer does not move clusters, and refuses a write that would have to
-/// (#1024, decided during implementation; moving the audio is #1028).
+/// With it, the writer does not move clusters (#1024). Without room, it
+/// moves them to make some (#1028).
 const ROOM: usize = 1024;
 
 /// A file in the common encoder layout: the title in `Info`, the rest in one
@@ -1565,50 +1565,54 @@ fn tags_that_grow_past_their_space_keep_everything_else() {
     }
 }
 
-/// A write the file has no room for fails with a message and leaves the file
-/// byte for byte as it was (#1024, decided during implementation: the writer
-/// never moves clusters; #1028 will).
-fn assert_refused(label: &str, original: &[u8], change: impl FnOnce(&mut TagMap)) {
-    let file = Temp::new("refused.mka", original);
+/// A write the file has no room for goes through since #1028, which
+/// replaced the decision of #1024 (the writer never moves the audio, and
+/// refuses such a write): the fields read back, and "What stays" holds, the
+/// clusters byte for byte and in their order and the `Cues` pointing at the
+/// same clusters. What else a write without room must do is in
+/// `mka_make_room.rs`.
+fn assert_written_without_room(label: &str, original: &[u8], change: impl FnOnce(&mut TagMap)) {
+    let file = Temp::new("no-room.mka", original);
     let mut tags = read(file.path());
     change(&mut tags);
-    let result = write(file.path(), &tags);
-    let after = file.bytes();
-    let error = match result {
-        Ok(()) => panic!("{label}: the write went through"),
-        Err(error) => error.to_string(),
-    };
-    assert!(!error.trim().is_empty(), "{label}: no message");
-    assert!(after == original, "{label}: the file changed");
+    write(file.path(), &tags).unwrap_or_else(|error| panic!("{label}: the write failed: {error}"));
+    assert_eq!(
+        read(file.path()),
+        tags,
+        "{label}: the fields do not read back"
+    );
+    assert_structure_kept(original, &file.bytes(), label);
 }
 
-/// Decision (1): the tags would have to move past the first cluster, and no
-/// `SeekHead` could point at them there.
+/// Case (1) of #1028, which replaced decision (1) of #1024: the tags would
+/// have to move past the first cluster, and no `SeekHead` could point at
+/// them there. The write goes through.
 #[test]
-fn tags_that_must_move_past_the_clusters_without_a_seek_head_are_refused() {
+fn tags_that_must_move_past_the_clusters_without_a_seek_head_are_written() {
     let original = mka(&segment_children(
         &tags_before_clusters(None),
         &[],
         &CUE_TIMES,
     ));
-    assert_refused("no seek head", &original, |tags| {
+    assert_written_without_room("no seek head", &original, |tags| {
         tags.insert(TagField::Comment, "grown ".repeat(4000));
     });
-    // A Void before the clusters that is too small changes nothing.
+    // A Void before the clusters that is too small.
     let original = mka(&segment_children(
         &tags_before_clusters(Some(64)),
         &[],
         &CUE_TIMES,
     ));
-    assert_refused("a small void", &original, |tags| {
+    assert_written_without_room("a small void", &original, |tags| {
         tags.insert(TagField::Comment, "grown ".repeat(4000));
     });
 }
 
-/// Decision (2): new tags need an entry in a `SeekHead` that has no room for
-/// one: no `Void` after it, and none before the first cluster either.
+/// Case (2) of #1028, which replaced decision (2) of #1024: new tags need an
+/// entry in a `SeekHead` that has no room for one: no `Void` after it, and
+/// none before the first cluster either. The write goes through.
 #[test]
-fn a_new_seek_head_entry_without_room_is_refused() {
+fn a_new_seek_head_entry_without_room_is_written() {
     let mut children = vec![info_with_crc(None), tracks_with_crc()];
     children.extend(two_clusters());
     children.push(cues_of_two());
@@ -1617,21 +1621,22 @@ fn a_new_seek_head_entry_without_room_is_refused() {
         &[id::INFO, id::TRACKS, id::CUES],
         &CUE_TIMES,
     ));
-    assert_refused("no room in the seek head", &original, |tags| {
+    assert_written_without_room("no room in the seek head", &original, |tags| {
         tags.insert(TagField::Artist, "Artist".to_string());
         tags.insert(TagField::Comment, "c".repeat(3000));
     });
 }
 
-/// Decision (3): a segment whose size field is two bytes long can state
-/// 16382 bytes at most (RFC 8794). Tags that would make it bigger are
-/// refused.
+/// Case (3) of #1028, which replaced decision (3) of #1024: a segment whose
+/// size field is two bytes long can state 16382 bytes at most (RFC 8794).
+/// Tags that make it bigger go through: the size field is made wider, and
+/// the segment size is right.
 #[test]
-fn a_segment_that_outgrows_its_size_field_is_refused() {
+fn a_segment_that_outgrows_its_size_field_is_written() {
     let children = with_seek_room(&tags_at_the_end(), &SEEK_ALL, 64);
     let original = mka_with_segment_size_len(&children, 2);
     assert!(original.len() < 16_000);
-    assert_refused("a two-byte segment size", &original, |tags| {
+    assert_written_without_room("a two-byte segment size", &original, |tags| {
         tags.insert(TagField::Comment, "y".repeat(20_000));
     });
 }

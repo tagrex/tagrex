@@ -64,11 +64,12 @@ Some files of these formats have a layout that TagRex does not read or write:
   to it. A write would break its audio.
 - An MP4 that keeps its tags as QuickTime keys opens, but TagRex refuses to
   write to it. A write would lose those tags.
-- An MKA file opens, but TagRex refuses to write to it when its tags do not fit
-  without moving the audio. This can happen when the file has no seek index or
-  no free space before its audio. Common encoders leave that space.
-
 To tag such a file, convert it to a normal file of its format first.
+
+When the tags or covers of an MKA file do not fit in its free space, TagRex
+makes more space. It moves the audio as a whole and leaves room for later
+edits. The audio does not change. A crash or power loss during this move can
+damage the file, so keep a backup of files you cannot replace.
 
 A FLAC file with more than one comment block shows the comments of all blocks.
 The next save writes them as one block.

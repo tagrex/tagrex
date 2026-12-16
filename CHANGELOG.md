@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- A tag or cover write to an MKA file with no room for it now makes room
+  instead of refusing: the audio moves as a whole, and every seek entry, cue
+  point and cluster position follows it. This also covers a file without a
+  seek index and a segment whose size field is too short. The write leaves
+  free space, so later edits do not move the audio again, and undo works as
+  before ([#1028](https://github.com/tagrex/tagrex/issues/1028)).
+
 ## [1.17.0] - 2026-12-16
 
 TagRex 1.17.0 adds Matroska audio: MKA files are listed, their tags and covers
