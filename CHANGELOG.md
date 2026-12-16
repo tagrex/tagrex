@@ -79,6 +79,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   only in the other tags, so software that reads only ID3v1 lost them. The
   same goes for the rollback of a failed or cancelled batch
   ([#1030](https://github.com/tagrex/tagrex/issues/1030)).
+- The ID3v1 undo test renames its file to a long name that fits the 255-byte
+  file name limit of Linux, so the Linux CI job passes again. Test-only;
+  nothing shipped changes
+  ([#1031](https://github.com/tagrex/tagrex/issues/1031)).
 
 ## [1.16.0] - 2026-12-13
 

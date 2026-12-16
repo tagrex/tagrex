@@ -823,7 +823,12 @@ fn c1_undoing_a_later_batch_and_then_the_clear_puts_the_id3v1_tag_back() {
 fn c2_the_undo_of_a_write_with_a_rename_or_move_puts_the_id3v1_tag_back() {
     let _turn = Preferences::take();
     let mut failed = Vec::new();
-    let long_name = format!("{}.mp3", "Длинное имя ".repeat(16).trim_end());
+    // 245 bytes in UTF-8: long, but inside the 255-byte limit of ext4 on Linux.
+    let long_name = format!("{}.mp3", "Длинное имя ".repeat(11).trim_end());
+    assert!(
+        long_name.len() <= 255,
+        "the long name must fit in 255 bytes"
+    );
     let targets: [(&str, Vec<&str>); 4] = [
         ("rename to a non-ASCII name", vec!["Ёлка - Песня ÄÖ.mp3"]),
         (
