@@ -282,6 +282,7 @@ fn c2_a_folder_or_a_dead_link_named_like_the_lrc_file_gives_way_to_the_txt_file(
     let folder = library.song("Folder.flac", None);
     std::fs::create_dir(library.dir.join("Folder.lrc")).unwrap();
     library.file("Folder.txt", b"from txt");
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut files = vec![folder];
     #[cfg(unix)]
     {
