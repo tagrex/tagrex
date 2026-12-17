@@ -178,7 +178,8 @@ fn comments_lyrics_and_custom_text_are_read_too() {
         Some("Кино")
     );
     assert_eq!(
-        tags.get(&TagField::Custom("USLT".to_string()))
+        // The lyrics, under their portable name (#1034).
+        tags.get(&TagField::Custom("LYRICS".to_string()))
             .map(String::as_str),
         Some("Кино"),
         "{tags:?}"

@@ -16,12 +16,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
 use crate::journal::{
-    AppliedBatch, AppliedCovers, AppliedValue, BatchId, CopyStamp, FileId3v1, FileRevision,
-    JournalError, StoredItems, UndoJournal,
+    AppliedBatch, AppliedCovers, AppliedValue, BatchId, CopyStamp, FileId3v1, FileLyricsFrame,
+    FileRevision, JournalError, StoredItems, UndoJournal,
 };
 use crate::model::{
-    is_storable_custom_name_at, CoverArt, Id3v2Revision, TagBlockContent, TagBlockKind, TagEngine,
-    TagField, TagIoError, TrackFile,
+    former_custom_field_at, is_storable_custom_name_at, CoverArt, Id3v2Revision, TagBlockContent,
+    TagBlockKind, TagEngine, TagField, TagIoError, TrackFile, LYRICS,
 };
 
 /// A change to a single tag field: `old` is what preview shows as "current",
@@ -340,6 +340,8 @@ impl Executor {
             id3v2_revisions: id3v2_revisions(plan),
             stored_items: stored_items(plan),
             id3v1_tags: id3v1_tags(plan),
+            lyrics_frames: lyrics_frames(plan),
+            portable_lyrics: true,
         };
         batch.id = journal.record(&batch)?;
 
@@ -347,6 +349,7 @@ impl Executor {
         written.revisions.clone_from(&batch.id3v2_revisions);
         written.stored_items.clone_from(&batch.stored_items);
         written.id3v1_tags.clone_from(&batch.id3v1_tags);
+        written.lyrics_frames.clone_from(&batch.lyrics_frames);
         let mut steps = Steps::new(total, progress, cancel);
         steps.done = plan.changes.len();
         let removed_dirs = match Self::write_phase(plan, &roots, &mut written, &mut steps) {
@@ -451,6 +454,8 @@ impl Executor {
             id3v2_revisions: Vec::new(),
             stored_items: Vec::new(),
             id3v1_tags: Vec::new(),
+            lyrics_frames: Vec::new(),
+            portable_lyrics: true,
         };
         batch.id = journal.record(&batch)?;
         if let Err(error) = std::fs::rename(&folder.from, &folder.to) {
@@ -636,6 +641,7 @@ impl Executor {
         let batch = journal
             .batch(batch_id)?
             .ok_or(PlanError::Journal(JournalError::UnknownBatch(batch_id)))?;
+        let batch = with_portable_lyrics(batch);
 
         let mut roots = canonical_roots(allowed_roots)?;
         for root in &batch.allowed_roots {
@@ -747,6 +753,7 @@ impl Executor {
             // restoring writes land on the same block they were taken from.
             write_blocks(&change.path, change, Direction::Undo)?;
             let restorable = without_kept_fields(change, index, &changed.fields, mode);
+            put_back_lyrics_frame(&change.path, &restorable, &batch.lyrics_frames)?;
             write_tag_changes(&change.path, &restorable, Direction::Undo)?;
             restore_stored_items(&change.path, &restorable, &batch.stored_items)?;
             // Images changed since are kept like fields (#922).
@@ -936,6 +943,8 @@ struct Written {
     stored_items: Vec<StoredItems>,
     /// The ID3v1 tag of each file before the batch, as journaled (#1030).
     id3v1_tags: Vec<FileId3v1>,
+    /// The `USLT` frame of each file's lyrics before the batch (#1034).
+    lyrics_frames: Vec<FileLyricsFrame>,
 }
 
 impl Written {
@@ -948,6 +957,7 @@ impl Written {
             revisions: Vec::new(),
             stored_items: Vec::new(),
             id3v1_tags: Vec::new(),
+            lyrics_frames: Vec::new(),
         }
     }
 
@@ -1011,6 +1021,7 @@ impl Written {
             if steps >= 3 {
                 let _ = write_blocks(&change.path, change, Direction::Undo);
             }
+            let _ = put_back_lyrics_frame(&change.path, change, &self.lyrics_frames);
             let _ = write_tag_changes(&change.path, change, Direction::Undo);
             let _ = restore_stored_items(&change.path, change, &self.stored_items);
             if steps >= 2 {
@@ -1201,6 +1212,84 @@ fn restore_stored_items(
             })
     }) {
         TagEngine::write_stored_items(path, &stored.field, &stored.items)?;
+    }
+    Ok(())
+}
+
+/// `batch`, when it was journaled before #1034, with its custom fields under
+/// the names they read as now ([`former_custom_field_at`]). It names the
+/// lyrics `USLT`, `©lyr` or `Lyrics`, which read as `LYRICS` now: its undo
+/// found the field changed since, or wrote the old value under the name that
+/// no longer wins over the new one. And its `LYRICS` on an MP3 was a `TXXX`,
+/// which undo would otherwise have written over the `USLT` lyrics.
+pub fn with_portable_lyrics(mut batch: AppliedBatch) -> AppliedBatch {
+    if batch.portable_lyrics {
+        return batch;
+    }
+    let portable = |path: &Path, field: &mut TagField| {
+        if let TagField::Custom(name) = field {
+            if let Some(now) = former_custom_field_at(path, name) {
+                *field = TagField::Custom(now);
+            }
+        }
+    };
+    for change in &mut batch.plan.changes {
+        for field_change in &mut change.tag_changes {
+            portable(&change.path, &mut field_change.field);
+        }
+    }
+    for applied in &mut batch.applied_values {
+        portable(&applied.path, &mut applied.field);
+    }
+    batch
+}
+
+/// The old lyrics a change writes, when it changes them and they were there
+/// (#1034).
+fn old_lyrics(change: &FileChange) -> Option<&str> {
+    change
+        .tag_changes
+        .iter()
+        .find(|field_change| {
+            matches!(&field_change.field, TagField::Custom(name) if name.eq_ignore_ascii_case(LYRICS))
+        })
+        .and_then(|field_change| field_change.old.as_deref())
+        .filter(|old| !old.is_empty())
+}
+
+/// The `USLT` frame of every file `plan` writes in place whose lyrics it
+/// changes, as it is before the write (#1034): its language and description,
+/// which the model has no room for. Files with no such frame get nothing.
+fn lyrics_frames(plan: &ChangePlan) -> Vec<FileLyricsFrame> {
+    plan.changes
+        .iter()
+        .filter(|change| !change.copy && writes_in_place(change) && old_lyrics(change).is_some())
+        .filter_map(|change| {
+            let (language, description) = TagEngine::lyrics_frame(&change.path).ok()??;
+            Some(FileLyricsFrame {
+                path: change.path.clone(),
+                language,
+                description,
+            })
+        })
+        .collect()
+}
+
+/// Put the journaled `USLT` frame of `path` back with the old lyrics of
+/// `change`, before the write that restores the old values (#1034). That write
+/// fills the frame the lyrics field shows, which is then this one again. A
+/// change [`UndoMode::KeepChanged`] left the lyrics alone in has no old lyrics
+/// here and is left as it is.
+fn put_back_lyrics_frame(
+    path: &Path,
+    change: &FileChange,
+    frames: &[FileLyricsFrame],
+) -> Result<(), PlanError> {
+    let Some(old) = old_lyrics(change) else {
+        return Ok(());
+    };
+    if let Some(frame) = frames.iter().find(|frame| frame.path == path) {
+        TagEngine::put_lyrics_frame(path, frame.language, &frame.description, old)?;
     }
     Ok(())
 }

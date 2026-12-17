@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The lyrics of a file are one field, `LYRICS`, in every format: `USLT` in
+  MP3, AAC, AIFF and WAV, `©lyr` in M4A and `Lyrics` in APE files no longer
+  show as fields of their own names. Line breaks, the `USLT` language and
+  other languages' lyrics stay as they were. A `TXXX:LYRICS` frame or a
+  freeform `LYRICS` atom is not the standard lyrics, and its text can differ,
+  so it shows as a field of its own, `TXXX:LYRICS` or `----:LYRICS`. A saved
+  custom column or preset that names one of the old names no longer matches
+  ([#1034](https://github.com/tagrex/tagrex/issues/1034)).
 - A tag or cover write to an MKA file with no room for it now makes room
   instead of refusing: the audio moves as a whole, and every seek entry, cue
   point and cluster position follows it. This also covers a file without a

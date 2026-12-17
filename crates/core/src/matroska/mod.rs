@@ -1133,6 +1133,13 @@ impl Matroska {
         for name in names {
             let values = self.values(custom_level, &name);
             if !values.is_empty() {
+                // The lyrics under their portable name in any case, as in
+                // the other formats (#1034).
+                let name = if name.eq_ignore_ascii_case(crate::model::LYRICS) {
+                    crate::model::LYRICS.to_string()
+                } else {
+                    name
+                };
                 push(
                     TagField::Custom(name),
                     vec![values.join(multi_value_separator().as_str())],

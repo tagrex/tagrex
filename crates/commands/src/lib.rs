@@ -6870,11 +6870,13 @@ impl App {
     ) -> Result<UndoReportDto, AppError> {
         let roots = self.allowed_roots();
         self.read_cache.borrow_mut().clear();
-        // Taken before the rollback removes it from the journal (#775).
+        // Taken before the rollback removes it from the journal (#775), with
+        // its fields under the names the undo writes them back as (#1034), so
+        // a redo of a batch journaled before then writes the same places.
         let plan = self
             .journal
             .batch(BatchId(batch_id))?
-            .map(|batch| batch.plan);
+            .map(|batch| tagrex_core::plan::with_portable_lyrics(batch).plan);
         let report =
             Executor::undo_with_mode(&mut self.journal, BatchId(batch_id), &roots, mode, progress)?;
         if let Some(plan) = &plan {
@@ -9440,6 +9442,8 @@ mod tests {
             id3v2_revisions: Vec::new(),
             stored_items: Vec::new(),
             id3v1_tags: Vec::new(),
+            lyrics_frames: Vec::new(),
+            portable_lyrics: true,
         };
         assert_eq!(BatchDto::from(&batch).notes.len(), 1);
 

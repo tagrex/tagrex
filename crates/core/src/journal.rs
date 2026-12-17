@@ -96,6 +96,26 @@ pub struct AppliedBatch {
     /// and the writes that restore the old values never add one, so undo puts
     /// it back from here first. Empty for a batch recorded before this existed.
     pub id3v1_tags: Vec<FileId3v1>,
+    /// The language and description of the `USLT` frame each file's lyrics
+    /// were in before the write (#1034), for the files whose lyrics it
+    /// changes. The model holds the text alone, so undo of a clear put the
+    /// lyrics back in a new frame of no language, or in the frame of another
+    /// language the clear left. Empty for a batch recorded before this existed.
+    pub lyrics_frames: Vec<FileLyricsFrame>,
+    /// Journaled with the lyrics under their portable name (#1034). A batch
+    /// recorded before then names them `USLT`, `©lyr` or `Lyrics`, and its
+    /// `LYRICS` on an MP3 or an M4A was a `TXXX` or a freeform atom; undo
+    /// reads its fields under the names they have now.
+    pub portable_lyrics: bool,
+}
+
+/// The `USLT` frame one file's lyrics were in before a batch wrote them
+/// (#1034).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileLyricsFrame {
+    pub path: PathBuf,
+    pub language: [u8; 3],
+    pub description: String,
 }
 
 /// The ID3v1 tag one file had before a batch wrote it (#1030): its 128 bytes.
@@ -567,6 +587,13 @@ impl SqliteJournal {
                  path     TEXT NOT NULL,
                  tag      BLOB NOT NULL
              );
+             CREATE TABLE IF NOT EXISTS lyrics_frames (
+                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                 batch_id    INTEGER NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
+                 path        TEXT NOT NULL,
+                 language    BLOB NOT NULL,
+                 description TEXT NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS folder_renames (
                  id        INTEGER PRIMARY KEY AUTOINCREMENT,
                  batch_id  INTEGER NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
@@ -604,6 +631,13 @@ impl SqliteJournal {
                 "ALTER TABLE block_changes ADD COLUMN text_to_unicode INTEGER NOT NULL DEFAULT 0",
             )?;
         }
+        // Whether a batch names the lyrics by their portable name (#1034),
+        // added the same way. Every existing row was recorded before.
+        if !column_exists(&conn, "batches", "portable_lyrics")? {
+            conn.execute_batch(
+                "ALTER TABLE batches ADD COLUMN portable_lyrics INTEGER NOT NULL DEFAULT 0",
+            )?;
+        }
         // Every child table is read and deleted by its parent's id, and SQLite
         // does not index a foreign key by itself. Without these, each of the
         // lookups below — one per file, several per file — scanned its whole
@@ -631,6 +665,7 @@ impl SqliteJournal {
              CREATE INDEX IF NOT EXISTS idx_id3v2_revisions_batch ON id3v2_revisions(batch_id);
              CREATE INDEX IF NOT EXISTS idx_stored_items_batch ON stored_items(batch_id);
              CREATE INDEX IF NOT EXISTS idx_id3v1_tags_batch ON id3v1_tags(batch_id);
+             CREATE INDEX IF NOT EXISTS idx_lyrics_frames_batch ON lyrics_frames(batch_id);
              CREATE INDEX IF NOT EXISTS idx_folder_renames_batch ON folder_renames(batch_id);",
         )?;
         Ok(Self { conn })
@@ -641,13 +676,14 @@ impl UndoJournal for SqliteJournal {
     fn record(&mut self, batch: &AppliedBatch) -> Result<BatchId, JournalError> {
         let tx = self.conn.transaction()?;
         tx.execute(
-            "INSERT INTO batches (description, message, applied_at, interrupted) \
-             VALUES (?1, ?2, ?3, ?4)",
+            "INSERT INTO batches (description, message, applied_at, interrupted, portable_lyrics) \
+             VALUES (?1, ?2, ?3, ?4, ?5)",
             rusqlite::params![
                 batch.description,
                 batch.message,
                 batch.applied_at,
-                batch.interrupted
+                batch.interrupted,
+                batch.portable_lyrics
             ],
         )?;
         let batch_id = tx.last_insert_rowid();
@@ -800,6 +836,18 @@ impl UndoJournal for SqliteJournal {
             tx.execute(
                 "INSERT INTO id3v1_tags (batch_id, path, tag) VALUES (?1, ?2, ?3)",
                 rusqlite::params![batch_id, file.path.to_string_lossy(), file.tag],
+            )?;
+        }
+        for file in &batch.lyrics_frames {
+            tx.execute(
+                "INSERT INTO lyrics_frames (batch_id, path, language, description) \
+                     VALUES (?1, ?2, ?3, ?4)",
+                rusqlite::params![
+                    batch_id,
+                    file.path.to_string_lossy(),
+                    file.language.as_slice(),
+                    file.description
+                ],
             )?;
         }
 
@@ -1101,6 +1149,12 @@ impl SqliteJournal {
             id3v2_revisions: self.load_id3v2_revisions(id)?,
             stored_items: self.load_stored_items(id)?,
             id3v1_tags: self.load_id3v1_tags(id)?,
+            lyrics_frames: self.load_lyrics_frames(id)?,
+            portable_lyrics: self.conn.query_row(
+                "SELECT portable_lyrics FROM batches WHERE id = ?1",
+                rusqlite::params![id],
+                |row| row.get::<_, bool>(0),
+            )?,
             // Set by the caller, which read the batch row.
             interrupted: false,
         })
@@ -1186,6 +1240,21 @@ impl SqliteJournal {
             }
         }
         Ok(revisions)
+    }
+
+    fn load_lyrics_frames(&self, batch_id: i64) -> Result<Vec<FileLyricsFrame>, JournalError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT path, language, description FROM lyrics_frames WHERE batch_id = ?1 \
+                 ORDER BY id",
+        )?;
+        let rows = stmt.query_map(rusqlite::params![batch_id], |row| {
+            Ok(FileLyricsFrame {
+                path: PathBuf::from(row.get::<_, String>(0)?),
+                language: row.get::<_, Vec<u8>>(1)?.try_into().unwrap_or(*b"XXX"),
+                description: row.get::<_, String>(2)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
     fn load_id3v1_tags(&self, batch_id: i64) -> Result<Vec<FileId3v1>, JournalError> {

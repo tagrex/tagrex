@@ -16,7 +16,7 @@ use lofty::flac::FlacFile;
 use lofty::id3::v1::Id3v1Tag;
 use lofty::id3::v2::{
     BinaryFrame, CommentFrame, ExtendedTextFrame, ExtendedUrlFrame, Frame, FrameId, FrameList,
-    Id3v2Tag, Id3v2Version, TextInformationFrame,
+    Id3v2Tag, Id3v2Version, TextInformationFrame, UnsynchronizedTextFrame,
 };
 use lofty::iff::aiff::{AiffFile, AiffTextChunks};
 use lofty::iff::wav::{RiffInfoList, WavFile};
@@ -2643,6 +2643,14 @@ fn item_key_for_custom_name(tag_type: TagType, name: &str) -> Option<ItemKey> {
     if let Some(key) = portable_credit_key(name).filter(|key| key.map_key(tag_type).is_some()) {
         return Some(key);
     }
+    // The unsynchronised lyrics the same way (#1034): `USLT` in ID3v2,
+    // `©lyr` in MP4, `Lyrics` in APE, one portable name. The backend knows
+    // `USLT` only as the lyrics that are sure to have no timestamps.
+    if name.eq_ignore_ascii_case(LYRICS) {
+        if let Some(key) = lyrics_key(tag_type) {
+            return Some(key);
+        }
+    }
     // And the release fields (#1003): `TDOR`, `TXXX:MusicBrainz Album Type`,
     // `TCMP` and `TSST` in ID3v2, under one portable name each.
     if let Some(key) = portable_release_key(name).filter(|key| key.map_key(tag_type).is_some()) {
@@ -2838,7 +2846,7 @@ fn raw_custom_fields(tags: &TagMap, tag_type: TagType) -> impl Iterator<Item = (
     tags.iter().filter_map(move |(field, value)| match field {
         TagField::Custom(name) => item_key_for_custom_name(tag_type, name)
             .is_none()
-            .then_some((name.as_str(), value.as_str())),
+            .then_some((stored_custom_name(name, tag_type), value.as_str())),
         other => field_name_on_tag(other, tag_type).map(|name| (name, value.as_str())),
     })
 }
@@ -2886,9 +2894,13 @@ fn insert_concrete_items(
                 continue;
             }
         }
-        let (field, from_alias) = match field_for_name_on_tag(&name, tag_type) {
-            Some(field) => (field, false),
-            None => field_for_custom_name(&name),
+        let (field, from_alias) = if let Some(own) = text_item_lyrics_name(&name, tag_type) {
+            (TagField::Custom(own), false)
+        } else {
+            match field_for_name_on_tag(&name, tag_type) {
+                Some(field) => (field, false),
+                None => field_for_custom_name(&name),
+            }
         };
         // A date that is no year stays the field it was (#705): as the year it
         // would refuse every later write of the file.
@@ -3039,6 +3051,41 @@ fn put_back_on_error<T>(
         }
     }
     result
+}
+
+/// [`TagEngine::put_lyrics_frame`] once it knows the frame is missing (#1034):
+/// the file's own ID3v2 tag with the frame added, saved in the revision the
+/// file is in, so a 2.3 file is not a 2.4 one until the undo step that puts
+/// the revision back.
+fn add_lyrics_frame(
+    path: &Path,
+    container: FileType,
+    language: Lang,
+    description: &str,
+    text: &str,
+) -> Result<(), TagIoError> {
+    ensure_audio_after_tags(path)?;
+    ensure_mp4_layout_the_writer_keeps(path)?;
+    ensure_nothing_before_id3v2(path)?;
+    ensure_ape_tag_header_where_the_write_expects_it(path)?;
+    ensure_ape_tag_clear_of_wavpack_blocks(path)?;
+    ensure_no_id3v1_inside_an_ape_marker(path)?;
+    pad_ape_tag_misread_as_id3v1(path)?;
+    drop_id3v2_extended_header(path)?;
+    // With the pictures, as for a revision switch (#607).
+    let read = read_id3v2(path, container, tag_only_options())?;
+    let options = match &read {
+        Some(tag) => write_options().use_id3v23(tag.original_version() == Id3v2Version::V3),
+        None => write_options(),
+    };
+    let mut tag = read.unwrap_or_default();
+    tag.insert(Frame::UnsynchronizedText(UnsynchronizedTextFrame::new(
+        TextEncoding::UTF8,
+        language,
+        description.to_string(),
+        text.to_string(),
+    )));
+    save_id3v2_tag_with(path, container, &tag, options)
 }
 
 /// Run `body`, a write to the file at `path`, and when that file is Ogg
@@ -3996,6 +4043,81 @@ impl TagEngine {
                 backend_tag_type(kind)?.remove_from(&mut handle, write_options())?;
                 Ok(())
             })
+        })
+    }
+
+    /// The language and description of the `USLT` frame the file's lyrics
+    /// field shows (#1034), or `None` when the file has no such frame or no
+    /// ID3v2 tag. The model holds the text alone, so a batch that changes the
+    /// lyrics takes these before its write, and undo puts the text back in
+    /// that frame with [`put_lyrics_frame`](Self::put_lyrics_frame).
+    pub fn lyrics_frame(path: &Path) -> Result<Option<(Lang, String)>, TagIoError> {
+        guarded(path, || {
+            if is_matroska(path)? {
+                return Ok(None);
+            }
+            let Some(container) = container_of(path)? else {
+                return Ok(None);
+            };
+            let Some(mut tag) = parse_id3v2(path, container, custom_item_options())? else {
+                return Ok(None);
+            };
+            // A Latin-1 description as the model reads it, in the chosen code
+            // page (#698): undo writes it back in Unicode.
+            if let Some(page) = legacy_code_page() {
+                decode_latin1_frames(&mut tag, page, false);
+            }
+            Ok(tag
+                .unsync_text()
+                .last()
+                .map(|lyrics| (lyrics.language, lyrics.description.to_string())))
+        })
+    }
+
+    /// Put `text` back in a `USLT` frame of `language` and `description`, as
+    /// [`lyrics_frame`](Self::lyrics_frame) gave them, when the file has no
+    /// such frame now (#1034). Undo of a write that cleared the lyrics calls
+    /// this before it restores the old value: the restoring write puts the
+    /// text in the frame the field shows, which is this one again, and not in
+    /// the frame of another language that the clear left. Nothing is written
+    /// when the frame is there, which the restoring write then fills.
+    ///
+    /// Only [`Executor`](crate::plan::Executor) should call this.
+    pub fn put_lyrics_frame(
+        path: &Path,
+        language: Lang,
+        description: &str,
+        text: &str,
+    ) -> Result<bool, TagIoError> {
+        guarded(path, || {
+            if is_matroska(path)? {
+                return Ok(false);
+            }
+            let Some(container) = container_of(path)? else {
+                return Ok(false);
+            };
+            // Three zero bytes and the like are read but not written (#952):
+            // every write states them as `XXX`, and so does this one.
+            let language = if language.iter().all(u8::is_ascii_alphabetic) {
+                language
+            } else {
+                *b"XXX"
+            };
+            if let Some(mut tag) = parse_id3v2(path, container, custom_item_options())? {
+                if let Some(page) = legacy_code_page() {
+                    decode_latin1_frames(&mut tag, page, false);
+                }
+                if tag
+                    .unsync_text()
+                    .any(|lyrics| lyrics.language == language && lyrics.description == description)
+                {
+                    return Ok(false);
+                }
+            }
+            put_back_on_error(path, || {
+                add_lyrics_frame(path, container, language, description, text)
+            })?;
+            Ok(true)
         })
     }
 
@@ -5484,7 +5606,7 @@ fn write_languages_the_writer_accepts(updated: &mut Id3v2Tag) {
     });
 }
 
-/// Give every text, user-text, comment and timestamp frame of `updated` whose
+/// Give every text, user-text, comment, lyrics and timestamp frame of `updated` whose
 /// value is the one `original` holds the encoding `original` wrote it in.
 ///
 /// Every frame is rebuilt from the model on a save, in the backend's own
@@ -5535,6 +5657,22 @@ fn keep_unedited_encodings(updated: &mut Id3v2Tag, original: &Id3v2Tag) {
                     _ => None,
                 }) {
                     comment.encoding = encoding;
+                }
+            }
+            // The lyrics the same way (#1034): a `USLT` frame is a comment
+            // frame under another id.
+            Frame::UnsynchronizedText(lyrics) => {
+                if let Some(encoding) = original.into_iter().find_map(|own| match own {
+                    Frame::UnsynchronizedText(own_lyrics)
+                        if own_lyrics.language == lyrics.language
+                            && own_lyrics.description == lyrics.description
+                            && own_lyrics.content == lyrics.content =>
+                    {
+                        Some(own_lyrics.encoding)
+                    }
+                    _ => None,
+                }) {
+                    lyrics.encoding = encoding;
                 }
             }
             // A date (TDRC and the like) too: in another encoding it no longer
@@ -7950,6 +8088,84 @@ const RELEASE_COUNTRY: &str = "RELEASECOUNTRY";
 pub const LYRICIST: &str = "LYRICIST";
 pub const REMIXER: &str = "REMIXER";
 
+/// The unsynchronised lyrics' field name (#1034): one portable spelling for
+/// `USLT`, `LYRICS`, `©lyr` and `Lyrics`.
+pub const LYRICS: &str = "LYRICS";
+
+/// What the field name of a `TXXX` or a freeform atom called `LYRICS`
+/// starts with (#1034). Such an item is not the standard lyrics (`USLT`,
+/// `©lyr`), and its text can differ from them, so it is a field of its own
+/// beside the `LYRICS` field instead of a second value for it.
+const TEXT_ITEM_LYRICS_PREFIXES: [(TagType, &str); 2] =
+    [(TagType::Id3v2, "TXXX:"), (TagType::Mp4Ilst, "----:")];
+
+/// The field name of the custom item `name` of a `tag_type` tag, when it is a
+/// `TXXX` or a freeform atom called `LYRICS` in any case (#1034):
+/// `TXXX:LYRICS`, `----:Lyrics`.
+fn text_item_lyrics_name(name: &str, tag_type: TagType) -> Option<String> {
+    if !name.eq_ignore_ascii_case(LYRICS) {
+        return None;
+    }
+    TEXT_ITEM_LYRICS_PREFIXES
+        .iter()
+        .find(|(own, _)| *own == tag_type)
+        .map(|(_, prefix)| format!("{prefix}{name}"))
+}
+
+/// The name a custom field is stored under on a `tag_type` tag: its own,
+/// but for the field [`text_item_lyrics_name`] made of a `TXXX` or a
+/// freeform atom, which goes back under the item's name.
+fn stored_custom_name(name: &str, tag_type: TagType) -> &str {
+    TEXT_ITEM_LYRICS_PREFIXES
+        .iter()
+        .find(|(own, _)| *own == tag_type)
+        .and_then(|(_, prefix)| name.strip_prefix(prefix))
+        .filter(|rest| rest.eq_ignore_ascii_case(LYRICS))
+        .unwrap_or(name)
+}
+
+/// The field a custom field journaled before #1034 for the file at `path` is
+/// now, when it has another name: `USLT` on an MP3, `©lyr` on an M4A,
+/// `Lyrics` on an APE file and `lyrics` on an MKA are `LYRICS`; `LYRICS` on
+/// an MP3 or an M4A was a `TXXX` or a freeform atom, which is
+/// `TXXX:LYRICS` or `----:LYRICS` now. Undo of an older batch has to find
+/// its fields under these names, and write them back where they were.
+pub fn former_custom_field_at(path: &Path, name: &str) -> Option<String> {
+    let extension = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .unwrap_or_default();
+    if ["mka", "mkv", "webm"]
+        .iter()
+        .any(|own| own.eq_ignore_ascii_case(extension))
+    {
+        return (name != LYRICS && name.eq_ignore_ascii_case(LYRICS)).then(|| LYRICS.to_string());
+    }
+    let tag_type = FileType::from_path(path)?.primary_tag_type();
+    if let Some(own) = text_item_lyrics_name(name, tag_type) {
+        return Some(own);
+    }
+    if name == LYRICS {
+        return None;
+    }
+    item_key_for_custom_name(tag_type, name)
+        .filter(|key| item_key_to_tag_field(*key, tag_type) == TagField::Custom(LYRICS.to_string()))
+        .map(|_| LYRICS.to_string())
+}
+
+/// The generic key of the lyrics field on `tag_type` (#1034). ID3v2 has only
+/// `USLT`, which the backend calls the unsynchronised lyrics; the other
+/// formats call their standard item the lyrics, and keep the unsynchronised
+/// one (`UNSYNCEDLYRICS`) as a name of its own.
+fn lyrics_key(tag_type: TagType) -> Option<ItemKey> {
+    let key = if tag_type == TagType::Id3v2 {
+        ItemKey::UnsyncLyrics
+    } else {
+        ItemKey::Lyrics
+    };
+    key.map_key(tag_type).is_some().then_some(key)
+}
+
 /// The generic key a portable credit name stands for, in any spelling of it.
 fn portable_credit_key(name: &str) -> Option<ItemKey> {
     if name.eq_ignore_ascii_case(LYRICIST) {
@@ -8159,6 +8375,10 @@ fn item_key_to_tag_field(key: ItemKey, tag_type: TagType) -> TagField {
         // One field each, not `TEXT` on an MP3 and `Lyricist` on an APE (#965).
         ItemKey::Lyricist => TagField::Custom(LYRICIST.to_string()),
         ItemKey::Remixer => TagField::Custom(REMIXER.to_string()),
+        // The lyrics too (#1034): `USLT` on an MP3 and `©lyr` on an M4A are
+        // one field.
+        ItemKey::Lyrics => TagField::Custom(LYRICS.to_string()),
+        ItemKey::UnsyncLyrics if tag_type == TagType::Id3v2 => TagField::Custom(LYRICS.to_string()),
         // The release fields the same way (#1003): `TDOR` on an MP3 and
         // `ORIGINALYEAR` on an APE are one original date.
         ItemKey::OriginalReleaseDate => TagField::Custom(ORIGINAL_DATE.to_string()),
@@ -9831,6 +10051,9 @@ mod tests {
             ("a.m4a", "ISRC"),
             ("a.wv", "Artist"),
             ("a.wv", "WWW"),
+            // The lyrics read as their portable name (#1034).
+            ("a.mp3", "USLT"),
+            ("a.m4a", "\u{a9}lyr"),
         ] {
             assert!(
                 !is_storable_custom_name_at(Path::new(path), name),
@@ -9846,7 +10069,9 @@ mod tests {
         for (path, name) in [
             ("a.mp3", "TITLE"),
             ("a.mp3", "TXXX"),
-            ("a.mp3", "USLT"),
+            ("a.mp3", "LYRICS"),
+            ("a.m4a", "LYRICS"),
+            ("a.flac", "UNSYNCEDLYRICS"),
             ("a.mp3", "TIT1"),
             ("a.mp3", "BPM"),
             ("a.flac", "COMM"),

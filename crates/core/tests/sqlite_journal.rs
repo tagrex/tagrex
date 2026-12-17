@@ -593,6 +593,8 @@ fn an_interrupted_batch_can_be_undone_after_a_restart() {
             id3v2_revisions: Vec::new(),
             stored_items: Vec::new(),
             id3v1_tags: Vec::new(),
+            lyrics_frames: Vec::new(),
+            portable_lyrics: true,
         })
         .unwrap();
 
@@ -657,6 +659,8 @@ fn the_id3v2_revisions_survive_a_restart() {
         id3v2_revisions: revisions.clone(),
         stored_items: items.clone(),
         id3v1_tags: Vec::new(),
+        lyrics_frames: Vec::new(),
+        portable_lyrics: true,
     };
     let mut journal = SqliteJournal::open(&dir.db()).unwrap();
     batch.id = journal.record(&batch).unwrap();

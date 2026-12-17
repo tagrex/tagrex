@@ -208,6 +208,8 @@ fn record_as_old(change: FileChange, dir: &TempDir, journal: &mut dyn UndoJourna
     let old = AppliedBatch {
         id: BatchId(0),
         id3v1_tags: Vec::new(),
+        lyrics_frames: Vec::new(),
+        portable_lyrics: true,
         interrupted: true,
         ..applied
     };

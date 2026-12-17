@@ -2652,16 +2652,17 @@ fn writing_an_unrelated_field_leaves_the_lyrics_frame_alone() {
 
 #[test]
 fn edited_lyrics_reach_the_file_in_the_frame_it_had() {
+    // The field is `LYRICS` since #1034; the frame is still the `USLT` it had.
     let path = mp3_with_lyrics("edited", "line one\nline two");
 
     let mut file = TagEngine::read(&path).unwrap();
     assert_eq!(
-        file.tags.get(&TagField::Custom("USLT".to_string())),
+        file.tags.get(&TagField::Custom("LYRICS".to_string())),
         Some(&"line one\nline two".to_string()),
         "lyrics should read into the model as a custom field"
     );
     file.tags.insert(
-        TagField::Custom("USLT".to_string()),
+        TagField::Custom("LYRICS".to_string()),
         "edited\nlyrics".into(),
     );
     TagEngine::write(&file).unwrap();
@@ -2679,7 +2680,7 @@ fn edited_lyrics_reach_the_file_in_the_frame_it_had() {
         TagEngine::read(&path)
             .unwrap()
             .tags
-            .get(&TagField::Custom("USLT".to_string())),
+            .get(&TagField::Custom("LYRICS".to_string())),
         Some(&"edited\nlyrics".to_string())
     );
     let _ = std::fs::remove_file(&path);
@@ -2723,11 +2724,11 @@ fn lyrics_in_another_language_are_left_where_they_are() {
     // take the other down with it.
     let mut file = TagEngine::read(&path).unwrap();
     assert_eq!(
-        file.tags.get(&TagField::Custom("USLT".to_string())),
+        file.tags.get(&TagField::Custom("LYRICS".to_string())),
         Some(&"line one".to_string())
     );
     file.tags
-        .insert(TagField::Custom("USLT".to_string()), "line two".into());
+        .insert(TagField::Custom("LYRICS".to_string()), "line two".into());
     TagEngine::write(&file).unwrap();
 
     let mut frames = lyrics_frames(&path);
