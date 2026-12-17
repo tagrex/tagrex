@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The website names the lyrics and lists the supported formats
+  ([#1041](https://github.com/tagrex/tagrex/issues/1041)).
+
+### Fixed
+
+- The user guide said that the player plays every supported format. It now says
+  that it does not play Speex, Musepack, Monkey's Audio and WavPack
+  ([#1041](https://github.com/tagrex/tagrex/issues/1041)).
+
 ## [1.18.0] - 2026-12-17
 
 TagRex 1.18.0 adds lyrics. EDITOR and the file table show the lyrics of every

@@ -320,8 +320,14 @@ gates it, and it is undoable afterwards.
 The player is for confirming that a file is what its tags claim, not for
 listening to a collection.
 
-It plays every supported format. An MKA file plays when its audio is FLAC,
-Vorbis, Opus, AAC, MP3 or PCM. A damaged MKA file does not play.
+It plays MP3, FLAC, Ogg Vorbis, Opus, M4A/MP4, AAC, AIFF, WAV and MKA. An MKA file
+plays when its audio is FLAC, Vorbis, Opus, AAC, MP3 or PCM. A damaged MKA file
+does not play.
+
+It does not play Speex, Musepack, Monkey's Audio and WavPack. **Detect BPM** uses
+the same decoder, so it does not measure these files. For the same reason
+**Identical audio** and **Likely the same recording** in DEDUPLICATOR do not
+compare them. TagRex reads and writes their tags and covers as usual.
 
 It is always on screen, under the table. With nothing loaded it reads *No track
 loaded*, and Play starts the selected track. Playback is
