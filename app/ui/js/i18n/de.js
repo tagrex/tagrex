@@ -503,6 +503,7 @@ export const de = {
   "activity.undoFailed": "Rückgängig machen fehlgeschlagen",
   "activity.redoFailed": "Wiederholen fehlgeschlagen",
   "activity.bpm": "BPM wird ermittelt…",
+  "activity.lyrics": "Liedtexte werden exportiert…",
   "activity.countOf": "{done} von {total}",
   "listing.finding": "Suche Audiodateien in {folder}…",
   "listing.found": { one: "{n} Datei bisher gefunden", other: "{n} Dateien bisher gefunden" },

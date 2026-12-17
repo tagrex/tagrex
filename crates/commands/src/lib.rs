@@ -1398,6 +1398,11 @@ pub struct LyricsExportDto {
     /// other lyrics (`Song.flac` beside `Song.mp3`).
     pub same_name: Vec<String>,
     pub failed: Vec<LyricsExportFailureDto>,
+    /// The export was stopped (#1039). The files in `written` stay.
+    pub cancelled: bool,
+    /// The `.txt` files there were to write, so a stopped export can say how
+    /// far it got.
+    pub total: usize,
 }
 
 /// A file whose lyrics could not be exported, and why.
@@ -6577,6 +6582,20 @@ impl App {
         paths: &[PathBuf],
         overwrite: bool,
     ) -> Result<LyricsExportDto, AppError> {
+        self.export_lyrics_with(paths, overwrite, &mut |_, _| {}, &AtomicBool::new(false))
+    }
+
+    /// [`App::export_lyrics`] that tells `progress` the files done and the
+    /// files to write, before each file and at the end, and stops before the
+    /// next one once `cancel` is set (#1039). Nothing is reported when there
+    /// are conflicts, as nothing is written then.
+    pub fn export_lyrics_with(
+        &self,
+        paths: &[PathBuf],
+        overwrite: bool,
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: &AtomicBool,
+    ) -> Result<LyricsExportDto, AppError> {
         let field = TagField::Custom(tagrex_core::model::LYRICS.to_string());
         let name = |path: &Path| path.to_string_lossy().into_owned();
         let mut result = LyricsExportDto::default();
@@ -6637,7 +6656,13 @@ impl App {
                 return Ok(result);
             }
         }
-        for (path, target, text) in planned {
+        result.total = planned.len();
+        for (done, (path, target, text)) in planned.into_iter().enumerate() {
+            if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                result.cancelled = true;
+                return Ok(result);
+            }
+            progress(done, result.total);
             let output = [(target.clone(), text.into_bytes())];
             match output::write_batch(&self.library_root, &output, overwrite) {
                 Ok(()) => result.written.push(name(&target)),
@@ -6647,6 +6672,7 @@ impl App {
                 }),
             }
         }
+        progress(result.total, result.total);
         Ok(result)
     }
 

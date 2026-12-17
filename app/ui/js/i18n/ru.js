@@ -507,6 +507,7 @@ export const ru = {
   "activity.undoFailed": "Не удалось отменить",
   "activity.redoFailed": "Не удалось повторить",
   "activity.bpm": "Определяю BPM…",
+  "activity.lyrics": "Экспорт текстов песен…",
   "activity.countOf": "{done} из {total}",
   "listing.finding": "Ищу аудиофайлы в {folder}…",
   "listing.found": { one: "Найден {n} файл", few: "Найдено {n} файла", many: "Найдено {n} файлов" },

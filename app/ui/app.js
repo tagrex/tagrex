@@ -127,6 +127,7 @@ import { initTooltips } from "./js/tooltip.js";
 import { initHoverCard } from "./js/hovercard.js";
 import { comboOf, formatCombo, initShortcuts } from "./js/shortcuts.js";
 import { bpmRunning, retranslateBpm, stopBpm } from "./js/bpm.js";
+import { lyricsExportStoppable, stopLyricsExport } from "./js/lyrics.js";
 import { isFieldLocked, loadFieldLocks, pushFieldLocks } from "./js/locks.js";
 import {
   cellSuggestKey,
@@ -3986,10 +3987,11 @@ window.addEventListener(
     const detecting = bpmRunning();
     const listing = listingStoppable();
     const deduping = duplicateScanStoppable();
+    const exporting = lyricsExportStoppable();
     // A report or error waiting to be dismissed closes first (#562), so the
     // plan it describes isn't thrown away under it.
     const sticky = !el("toast").hidden && !el("toast-close").hidden;
-    if (!diffByPath && !detecting && !sticky && !listing && !deduping) return;
+    if (!diffByPath && !detecting && !sticky && !listing && !deduping && !exporting) return;
     const active = document.activeElement;
     const typing =
       active && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName));
@@ -4014,6 +4016,11 @@ window.addEventListener(
     if (detecting) {
       e.preventDefault();
       stopBpm();
+      return;
+    }
+    if (exporting) {
+      e.preventDefault();
+      stopLyricsExport();
       return;
     }
     // A duplicate scan stops as a listing does (#985).

@@ -509,6 +509,7 @@ export const en = {
   "activity.undoFailed": "Could not undo",
   "activity.redoFailed": "Could not redo",
   "activity.bpm": "Detecting BPM…",
+  "activity.lyrics": "Exporting lyrics…",
   "activity.countOf": "{done} of {total}",
   "listing.finding": "Looking for audio files in {folder}…",
   "listing.found": { one: "{n} file found so far", other: "{n} files found so far" },

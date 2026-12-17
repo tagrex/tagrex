@@ -7,6 +7,8 @@ mod lyrics_harness;
 #[path = "../../core/tests/mka_fixture/mod.rs"]
 mod mka_fixture;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use lyrics_harness::*;
 
 const UNREAD: &str = "plan.lyricsFileUnread";
@@ -90,4 +92,82 @@ fn a_locked_field_has_no_note_on_removed_times() {
     let plan = library.app.preview_import_lyrics(&[path]).unwrap();
     assert!(plan.changes.is_empty());
     assert_eq!(notes(&plan).get(TIMES_REMOVED), None);
+}
+
+/// Three files with lyrics, for an export with progress (#1039).
+fn three_songs(library: &Library) -> Vec<std::path::PathBuf> {
+    ["a.flac", "b.mp3", "c.m4a"]
+        .iter()
+        .map(|name| library.song(name, Some(name)))
+        .collect()
+}
+
+#[test]
+fn an_export_says_how_far_it_is() {
+    let library = Library::open("export-progress");
+    let files = three_songs(&library);
+    let mut steps = Vec::new();
+    let report = library
+        .app
+        .export_lyrics_with(
+            &files,
+            false,
+            &mut |done, total| steps.push((done, total)),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    assert_eq!(steps, [(0, 3), (1, 3), (2, 3), (3, 3)]);
+    assert!(!report.cancelled);
+    assert_eq!((report.written.len(), report.total), (3, 3));
+}
+
+#[test]
+fn a_stopped_export_keeps_what_is_written_and_says_how_much() {
+    let library = Library::open("export-stopped");
+    let files = three_songs(&library);
+    let cancel = AtomicBool::new(false);
+    let report = library
+        .app
+        .export_lyrics_with(
+            &files,
+            false,
+            // Asked to stop while the second file is written.
+            &mut |done, _| cancel.store(done == 1, Ordering::Relaxed),
+            &cancel,
+        )
+        .unwrap();
+    assert!(report.cancelled);
+    assert_eq!(report.total, 3);
+    assert_eq!(
+        report.written,
+        [
+            key(&files[0].with_extension("txt")),
+            key(&files[1].with_extension("txt"))
+        ]
+    );
+    let there: Vec<bool> = files
+        .iter()
+        .map(|file| file.with_extension("txt").exists())
+        .collect();
+    assert_eq!(there, [true, true, false]);
+}
+
+#[test]
+fn an_export_with_conflicts_reports_no_progress() {
+    let library = Library::open("export-conflict");
+    let files = three_songs(&library);
+    library.file("b.txt", b"mine");
+    let mut steps = 0;
+    let report = library
+        .app
+        .export_lyrics_with(
+            &files,
+            false,
+            &mut |_, _| steps += 1,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    assert_eq!(report.conflicts, [key(&library.dir.join("b.txt"))]);
+    assert_eq!(steps, 0);
+    assert!(!library.dir.join("a.txt").exists());
 }

@@ -16,6 +16,7 @@ import { fileName, plural } from "./dom.js";
 // the backend, so it has to hand over both or the browser path would exercise
 // only the fallback.
 let mockBpmCancel = false;
+let mockLyricsCancel = false;
 let mockApplyCancel = false;
 
 // The native event bus is absent here: progress goes out as a document event,
@@ -769,12 +770,28 @@ function mockInvoke(cmd, args) {
     case "export_lyrics": {
       const withText = args.paths.map(findTrack).filter((t) => t && t.tags["custom:LYRICS"]);
       const targets = withText.map((t) => t.path.replace(/\.[^.]+$/, ".txt"));
-      const result = { written: [], conflicts: [], skipped_no_lyrics: [], same_name: [], failed: [] };
+      const result = { written: [], conflicts: [], skipped_no_lyrics: [], same_name: [], failed: [], cancelled: false, total: 0 };
       result.skipped_no_lyrics = args.paths.filter((p) => !withText.some((t) => t.path === p));
-      if (args.overwrite) result.written = targets;
-      else result.conflicts = targets;
-      return Promise.resolve(result);
+      if (!args.overwrite) {
+        result.conflicts = targets;
+        return Promise.resolve(result);
+      }
+      // A pause per file, so the card and its Stop can be watched (#1039).
+      mockLyricsCancel = false;
+      result.total = targets.length;
+      return (async () => {
+        for (const [done, target] of targets.entries()) {
+          if (mockLyricsCancel) return { ...result, cancelled: true };
+          emitMockEvent("tagrex://lyrics-progress", { done, total: targets.length });
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          result.written.push(target);
+        }
+        return result;
+      })();
     }
+    case "cancel_export_lyrics":
+      mockLyricsCancel = true;
+      return Promise.resolve();
     case "preview_tags_from_text": {
       const tracks = args.text
         .split(/\r?\n/)

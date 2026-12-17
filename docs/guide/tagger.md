@@ -45,8 +45,9 @@ Two buttons under the field work with files next to the audio:
   appears once for each of them. The preview says how many files have no lyrics
   file. An empty file does not clear the lyrics.
 - **Export to .txt** writes the lyrics of each selected file to a `.txt` file next
-  to it. It asks before it replaces a file. The export is not in the undo
-  journal.
+  to it. It asks before it replaces a file. A card shows how many files are done.
+  **Stop** on the card, or Esc, ends the export before the next file. The files
+  already written stay. The export is not in the undo journal.
 
 A lyrics file that is not UTF-8 is read in the code page chosen in
 **Settings › Tags and covers › Read Latin-1 text as**. A file that is unreadable or

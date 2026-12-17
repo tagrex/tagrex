@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   tags of an `.lrc` file are left out. They can also be exported to `.txt`
   files, and TagRex asks before it replaces one
   ([#1036](https://github.com/tagrex/tagrex/issues/1036)).
+- A lyrics export of several files shows the activity card with the number of
+  files done. Stop on the card, or Esc, ends the export before the next file.
+  The files already written stay, and the report says how many there are
+  ([#1039](https://github.com/tagrex/tagrex/issues/1039)).
 
 ### Changed
 

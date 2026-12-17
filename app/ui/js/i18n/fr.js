@@ -507,6 +507,7 @@ export const fr = {
   "activity.undoFailed": "Impossible d’annuler",
   "activity.redoFailed": "Impossible de rétablir",
   "activity.bpm": "Détection du BPM…",
+  "activity.lyrics": "Export des paroles…",
   "activity.countOf": "{done} sur {total}",
   "listing.finding": "Recherche des fichiers audio dans {folder}…",
   "listing.found": { one: "{n} fichier trouvé pour l’instant", other: "{n} fichiers trouvés pour l’instant" },

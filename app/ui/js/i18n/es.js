@@ -505,6 +505,7 @@ export const es = {
   "activity.undoFailed": "No se pudo deshacer",
   "activity.redoFailed": "No se pudo rehacer",
   "activity.bpm": "Detectando BPM…",
+  "activity.lyrics": "Exportando letras…",
   "activity.countOf": "{done} de {total}",
   "listing.finding": "Buscando archivos de audio en {folder}…",
   "listing.found": { one: "{n} archivo encontrado hasta ahora", other: "{n} archivos encontrados hasta ahora" },

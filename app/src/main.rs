@@ -115,6 +115,9 @@ const APPLY_PROGRESS_INTERVAL: std::time::Duration = std::time::Duration::from_m
 /// Emitted while BPM detection runs (#536): `{ done, total, path }`, before each
 /// file and once at the end.
 const BPM_PROGRESS_EVENT: &str = "tagrex://bpm-progress";
+/// Emitted while lyrics are exported (#1039): `{ done, total }`, at most every
+/// [`APPLY_PROGRESS_INTERVAL`].
+const LYRICS_PROGRESS_EVENT: &str = "tagrex://lyrics-progress";
 /// Emitted while the identical-audio scan decodes files (#821):
 /// `{ stage, done, total }`, `stage` being `"quick"` or `"full"`.
 const DUPLICATE_PROGRESS_EVENT: &str = "tagrex://duplicate-progress";
@@ -1165,22 +1168,56 @@ async fn preview_import_lyrics(
         .await
 }
 
+/// Asks the running lyrics export to stop (#1039). Outside [`AppState`] for the
+/// reason [`ApplyControl`] is.
+#[derive(Default)]
+struct LyricsControl(Arc<AtomicBool>);
+
+#[derive(serde::Serialize, Clone)]
+struct LyricsProgressDto {
+    done: usize,
+    total: usize,
+}
+
 /// Lyrics to a `.txt` file next to each track (#1036).
 #[tauri::command]
 async fn export_lyrics(
+    app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
+    control: State<'_, LyricsControl>,
     paths: Vec<String>,
     overwrite: bool,
 ) -> Result<LyricsExportDto, ErrorDto> {
     let state = state.inner().clone();
+    let cancel = control.0.clone();
+    cancel.store(false, Ordering::SeqCst);
     SESSION_QUEUE
         .run(move || {
             let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+            let mut last: Option<std::time::Instant> = None;
+            let mut report = |done, total| {
+                let recent = last.is_some_and(|at| at.elapsed() < APPLY_PROGRESS_INTERVAL);
+                if done != total && recent {
+                    return;
+                }
+                last = Some(std::time::Instant::now());
+                let _ = tauri::Emitter::emit(
+                    &app_handle,
+                    LYRICS_PROGRESS_EVENT,
+                    LyricsProgressDto { done, total },
+                );
+            };
             with_app(&state, |app| {
-                app.export_lyrics(&paths, overwrite).map_err(ErrorDto::from)
+                app.export_lyrics_with(&paths, overwrite, &mut report, &cancel)
+                    .map_err(ErrorDto::from)
             })
         })
         .await
+}
+
+#[tauri::command]
+fn cancel_export_lyrics(control: State<LyricsControl>) {
+    control.0.store(true, Ordering::SeqCst);
 }
 
 /// Tags from a text list (#61): one line per selected file, in order.
@@ -3236,6 +3273,7 @@ fn main() {
         .manage(ProviderState::default())
         .manage(ApplyControl::default())
         .manage(BpmControl::default())
+        .manage(LyricsControl::default())
         .manage(DuplicateControl::default())
         .manage(ListingControl::default())
         .manage(update::PendingUpdate::default())
@@ -3309,6 +3347,7 @@ fn main() {
             preview_tags_from_text,
             preview_import_lyrics,
             export_lyrics,
+            cancel_export_lyrics,
             probe_tags_from_text,
             read_text_list,
             suggest_text_list_mask,

@@ -508,6 +508,7 @@ export const uk = {
   "activity.undoFailed": "Не вдалося скасувати",
   "activity.redoFailed": "Не вдалося повторити",
   "activity.bpm": "Визначаю BPM…",
+  "activity.lyrics": "Експорт текстів пісень…",
   "activity.countOf": "{done} з {total}",
   "listing.finding": "Шукаю аудіофайли в {folder}…",
   "listing.found": { one: "Знайдено {n} файл", few: "Знайдено {n} файли", many: "Знайдено {n} файлів" },
