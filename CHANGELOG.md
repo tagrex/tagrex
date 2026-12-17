@@ -51,6 +51,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   seek index and a segment whose size field is too short. The write leaves
   free space, so later edits do not move the audio again, and undo works as
   before ([#1028](https://github.com/tagrex/tagrex/issues/1028)).
+- The user guide, the README and the architecture document describe the app as
+  it is now. The guide gains field locks, tag blocks, several images in a file,
+  copy and paste with a spreadsheet, Redo, the CUE export and a playlist per
+  folder or album. Its Settings page follows the groups of the Settings window
+  ([#1040](https://github.com/tagrex/tagrex/issues/1040)).
 
 ### Fixed
 

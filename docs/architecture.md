@@ -48,9 +48,11 @@ How the pieces depend on each other (an arrow means "uses"):
 flowchart TB
   UI["Interface: app/ui<br/>static HTML, CSS, ES modules"]
   Shell["Tauri shell: app<br/>window, dialogs, clipboard, update check"]
+  Agent["AI assistant<br/>Claude Code, Claude Desktop"]
+  Mcp["MCP host: app/src/mcp<br/>read tools and proposals"]
   Cmd["commands<br/>the App type: session state,<br/>the plan gate, the undo journal handle"]
   subgraph Core["core"]
-    Tag["Tag engine (lofty)"]
+    Tag["Tag engine (lofty, own Matroska code)"]
     Mask["Mask engine"]
     Tr["Transforms"]
     Scan["Scanner"]
@@ -68,6 +70,9 @@ flowchart TB
   end
   Player["player<br/>rodio and Symphonia"]
   UI -->|invoke| Shell
+  Agent -->|"tagrex --mcp-stdio"| Mcp
+  Mcp -->|reads| Cmd
+  Mcp -->|proposals for the preview| UI
   Shell --> Cmd
   Cmd --> Core
   Cmd --> Prov
@@ -80,14 +85,23 @@ flowchart TB
 
 | Module | Responsibility | Notes |
 | --- | --- | --- |
-| Tag engine | Read/write ID3v2.3/2.4, ID3v1, APE, Vorbis Comments, MP4 atoms | Backed by [lofty](https://github.com/Serial-ATA/lofty-rs); no hand-written parsers. Writes go through the concrete tag type, so frames the app has no field for — cue points, ratings, ReplayGain — survive a round-trip. A file can carry several blocks; which one is read and written is reported, and tags can be converted from one kind to another |
+| Tag engine | Read/write ID3v2.3/2.4, ID3v1, APE, Vorbis Comments, MP4 atoms, Matroska tags | Backed by [lofty](https://github.com/Serial-ATA/lofty-rs). The one exception is Matroska audio, which lofty does not support: `crates/core/src/matroska` reads and writes it. Writes go through the concrete tag type, so frames the app has no field for — cue points, ratings, ReplayGain — survive a round-trip. A file can carry several blocks; which one is read and written is reported, and tags can be converted from one kind to another |
 | Scanner and table model | Async directory scan, virtualized list, multi-select | Must stay responsive at 50k+ files |
 | Mask engine | One grammar, two directions: generate (tags → filename) and parse (filename → tags), plus a function library over both | A single implementation for both directions is mandatory — divergent placeholder behavior between rename and import is the worst class of bug this tool can have. The one deliberate exception: **a mask that calls a function is render-only**, because substitution is invertible and `$upper` is not |
 | Transform pipeline | Case conversion, find/replace, regex, trimming | Composable chain of steps over fields; used by masks, manual edits, and provider post-processing (e.g. stripping Discogs `Artist (3)` disambiguation) |
 | Transaction pipeline | Compile plans, render previews, apply, journal | See "Undo journal" below. Every plan the backend builds returns through **one gate** (`App::plan`), which is where field locks are enforced — an operation written later is covered without its author having to know the gate exists, and the preview cannot promise a change that apply will not make |
 | Matching | Score a release candidate against the files in hand | Content-based, plus exact ISRC matching; shared by every provider so a new source inherits it |
-| Cover art | Fetch, embed, export, resize, `folder.jpg` | A cover change is a change in the plan like any other, so it previews and undoes like one |
-| Export | Playlists, CSV, HTML, XML, mask-based reports | Read-only by construction: writes go into the opened folder, never into the audio files |
+| Cover art | Fetch, embed, export, resize, convert, `folder.jpg` | A cover change is a change in the plan like any other, so it previews and undoes like one |
+| Export | Playlists, CUE sheets, CSV, HTML, XML, mask-based reports | Read-only by construction: writes go into the opened folder, never into the audio files |
+
+### Modules outside core
+
+| Module | Responsibility | Notes |
+| --- | --- | --- |
+| Lyrics (`crates/commands/src/lyrics.rs`) | Import from `.lrc` and `.txt` files, export to `.txt` | The import is a producer of plans like any other. The export makes new files and does not touch the audio |
+| Stores (`listing_store.rs`, `analysis_store.rs`) | Keep what a listing read and what a sound scan decoded | For speed only. Each write and each staleness check reads the file itself. TagRex makes a damaged store again |
+| Player (`crates/player`) | Playback, loudness envelope, BPM detection, audio digests, acoustic fingerprints | Decodes audio and never writes it |
+| MCP host (`app/src/mcp`) | Lets an AI assistant read the open library and propose changes | A proposal is a producer of plans. It goes to the preview, and only the user can apply it |
 
 ### Plugins (module boundary now, dynamic loading maybe later)
 
@@ -112,16 +126,20 @@ isolated crates, a dead API kills one crate — the core is untouched, and the
 community can add or fix sources through ordinary pull requests independent of
 the core release cycle.
 
-Planned plugin families:
+Plugin families:
 
 - **Metadata sources.** Discogs first (personal user token, 60 req/min is
   plenty for tagging), MusicBrainz second (no token, better for non-electronic
   music), Beatport third (digital electronic releases, where it carries the
-  catalogue, key and BPM the others do not). Each is its own workspace member
+  catalogue, key and BPM the others do not). Bandcamp and Soundeo followed, for
+  underground and self-released music. They have no API for this use, so their
+  crates read the public pages. A weekly workflow (`canary.yml`) looks up known
+  releases in all five sources and opens an issue when a mapped field stops
+  coming back. Each source is its own workspace member
   behind the trait; adding one touches no core code, which is the whole point of
   the boundary. Others can follow as contributions.
 - **Cover sources.** Fetch, embed, export.
-- **Exporters.** Playlists, CSV, text reports.
+- **Exporters.** Playlists, CUE sheets, CSV, HTML, XML, text reports.
 
 ### Deferred (deliberately out of scope for now)
 
@@ -132,7 +150,9 @@ Planned plugin families:
   collection AcoustID named about 30% correctly, 50–90% of CD-era mainstream
   but 3–10% of the untagged rips, vinyl and masters a fingerprint lookup is for,
   and a few wrong answers came back at near-certain scores. Deferred on those
-  numbers, to be re-measured rather than re-argued.
+  numbers, to be re-measured rather than re-argued. This is about a lookup in an
+  online service. The duplicate finder does use an acoustic fingerprint, but it
+  makes it and compares it on the user's machine.
 - **ReplayGain.** Audio analysis, not metadata editing. Different world.
 - **Scripting / actions**, as the established taggers offer them. This is the
   one on this list that has largely happened, and along the predicted line: the
@@ -231,7 +251,8 @@ alone do not establish those behaviours on either platform.
 - **Core:** Rust. Batch operations over tens of thousands of files are the hot
   path; native speed is not optional.
 - **Tag I/O:** lofty. Writing ID3/Vorbis/MP4 parsers by hand is years of work
-  already done elsewhere.
+  already done elsewhere. Matroska is the exception, because lofty has no support
+  for it.
 - **Shell:** Tauri. One codebase for Windows, macOS (including Apple Silicon),
   and Linux; small binaries; the Rust core runs in-process.
 - **Frontend:** static HTML, CSS and ES modules under `app/ui`, served straight
@@ -241,9 +262,11 @@ alone do not establish those behaviours on either platform.
   The one npm use is a CI check in `tools/lint` that fails on a name a module
   uses but neither declares nor imports (#764). Run it locally with
   `npm ci --prefix tools/lint` once, then `node tools/lint/check.js`.
-- **Audio:** rodio over symphonia, for the preview player. Decoding earns its
-  place twice: playback, and the loudness envelope the seek bar draws. Analysis
-  beyond that — ReplayGain — is still out of scope.
+- **Audio:** rodio over symphonia, for the preview player, with opus-pure as the
+  Opus decoder. The decoded audio has four uses: playback, the loudness envelope
+  that the seek bar draws, BPM detection (a neural beat tracker on the rten
+  runtime), and the sound comparison of the duplicate finder. ReplayGain is still
+  out of scope.
 
 ## Implementation order
 

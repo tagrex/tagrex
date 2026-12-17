@@ -104,12 +104,17 @@ audio files are not touched.
 | Format | Output |
 | --- | --- |
 | Playlist | An `.m3u` playlist of the selected tracks, in table order |
+| CUE | A `.cue` sheet with one `FILE` entry for each track, numbered in table order |
 | CSV | One row per track with the tag columns — opens in any spreadsheet |
 | HTML | A self-contained HTML table — opens in any browser |
 | XML | One element per tag, for scripts and other tools |
 | Report | Each track rendered through a [mask](masks.md), one line apiece |
 
 Set the **File name** and press **Export**.
+
+For a playlist, **One per** sets how many files to write. **Selection** makes one
+playlist. **Folder** and **Album** make one for each folder or album, and the
+**Name mask** gives each its file name.
 
 Playlist entries are written relative to the playlist when the track sits inside
 the library, and absolute otherwise — so a playlist exported next to its music

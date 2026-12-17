@@ -20,9 +20,9 @@ read nothing else, read [Change plans, Apply and Undo](change-plans.md).
 ## Contents
 
 1. [Getting started](getting-started.md) — open a folder, make one edit, undo it
-2. [The file table](file-table.md) — columns, grouping, filtering, selection, the player
+2. [The file table](file-table.md) — columns, grouping, filtering, selection, copy and paste, the player
 3. [Change plans, Apply and Undo](change-plans.md) — the preview gate and the undo journal
-4. [TAGGER](tagger.md) — edit tags by hand, or pull them from an online source
+4. [TAGGER](tagger.md) — edit tags, lyrics and covers by hand, or pull tags from an online source
 5. [RENAMER](renamer.md) — rename files and reorganize them into folders
 6. [Mask reference](masks.md) — the placeholder language, in both directions
 7. [GENERATOR](generator.md) — transform presets, track numbering

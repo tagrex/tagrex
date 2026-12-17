@@ -37,18 +37,19 @@ only where the file has no value in it. This works for the presets, Number
 tracks and Vinyl sides. With it on, Number tracks numbers only the files that
 have no track number. See [Fill only empty fields](tagger.md#fill-only-empty-fields).
 
-### Scope — what the rules act on
+### Target: what a rule acts on
 
-**Apply to** decides what the chain sees:
+Each rule has its own target, so one preset can upper-case the catalog number and
+title-case the titles:
 
-| Scope | Acts on |
+| Target | Acts on |
 | --- | --- |
-| All tag fields | Every text field the file carries |
-| A single field | Artist, Title, Album, Album Artist, Genre, Comment or Key alone |
+| All tags | Every text field the file carries, except the lyrics |
+| A single field | That field alone. The list has every field that TagRex knows |
 | File name | The file name's stem — the extension is untouched |
 | File extension | The extension alone — the stem is untouched |
 
-The two name scopes produce a rename plan; the tag scopes produce an edit. Either
+The two name targets produce a rename plan; the tag targets produce an edit. Either
 way it applies and undoes through the normal path.
 
 `File extension` refuses a result containing a separator or a dot — that would
@@ -153,7 +154,7 @@ aim a rule at **Lyrics**.
 
 ### The shipped presets
 
-| Preset | Scope | What it does |
+| Preset | Target | What it does |
 | --- | --- | --- |
 | Standard values | all tags | Collapse runs of whitespace and trim the ends |
 | Discogs cleanup | all tags; artists | Drop the numeric disambiguator: `Sunbeam (2)` → `Sunbeam`; on the artist and album artist, also the name-variation asterisk a release page shows: `NBG*` → `NBG` |

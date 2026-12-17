@@ -4,24 +4,24 @@ Opened from the sliders icon at the top right.
 
 **Save commits, Cancel discards** — and Escape is Cancel. That applies to
 everything on this page except the controls that are deliberately live, because
-their whole point is seeing the effect: **Theme**, **Accent colour**, **Value font** and the two font
-**size sliders** change the interface the moment you touch them, and are kept
-whether or not you press Save. **Shortcuts** apply at once too.
+their whole point is seeing the effect: **Language**, **Theme**, **Accent
+colour**, **Tabs** and everything in **Lab** change the interface the moment you
+touch them, and are kept whether or not you press Save. **Shortcuts** apply at
+once too.
 
 **Search** — the box at the top narrows the page to the settings that match, by
 what they are called, in the language the interface is in, across every group.
 Several words must all be there; a group whose name matches shows in full.
 Escape empties the box (a second Escape closes Settings).
 
-**Reset to defaults** — a group whose settings differ from how TagRex ships shows
-a *Reset to defaults* link at its top right, and only then. It covers Network,
-Tag defaults, Cover art, Online import, Files, Display and LAB. The first five
-go back in the form and are kept when you Save, like any other edit; Display and
-LAB are live controls, so theirs applies at once. Display's also narrows the
-side panel back to its minimum width, and shows while the panel has been
-dragged wider than that. The Discogs token and the
-Beatport account have no default and no reset, and Shortcuts keep their own
-*Reset all*.
+**Reset to defaults**: a group whose settings differ from how TagRex ships shows
+a *Reset to defaults* link at its top right, and only then. General, Network,
+Tags and covers, Online import, Files and Lab have it. Network, Tags and covers,
+Online import and Files go back in the form and are kept when you Save, like any
+other edit. The live controls of General and Lab go back at once. The link of
+General also sets the side panel to its minimum width, and shows while the panel
+is wider than that. The Discogs token and the Beatport account have no default
+and no reset. Shortcuts keep their own *Reset all*.
 
 Everything here is stored on this machine, in the app's own config directory:
 none of it travels with your music or syncs anywhere.
@@ -32,31 +32,53 @@ top left does (on macOS, so does *About TagRex* in the app menu). The dialog
 links to the source code, this guide, the releases and what changed in them,
 the acknowledgements and the license.
 
-## Discogs
+## General
 
-**Personal token** — required for Discogs search, release lookups and cover
-fetches. Generate one in your Discogs account settings; it is stored locally in
-the app's own config directory and never leaves your machine except in requests
-to Discogs.
+**Language**: the language of the interface. **Auto** follows your system
+language. A language that TagRex does not have falls back to English.
 
-MusicBrainz needs no token.
+**Theme** — Auto follows your system appearance; Light and Dark force one.
 
-## Network
+**Accent colour** — the colour of buttons, selections, links and the focus ring.
+Pick one of the nine swatches (the first is the brand green, the default) or use
+the rainbow swatch for any colour you like; **Reset** returns to the brand green.
+Text on the accent is kept readable: a colour that would be too light for white
+labels is darkened a little, and as text it is lightened or darkened for the
+current theme. The green of confirmed states and the red of errors do not change.
 
-**Proxy** — `http://host:port`, or blank for none.
+**Tabs**: how the mode switcher in the top bar and the tabs of the side panel
+look: **Segmented** or **Underlined tabs**.
 
-**Rate limit** — requests per minute; `0` means no limit. This throttles *your*
-side. A `429` response with `Retry-After` from the provider is always honoured
-regardless of what you set here, so lowering this is about being a good citizen,
-not about avoiding errors.
+**Selection checkbox column** — adds a checkbox column to the file table, and a
+select-all checkbox in its header. Off by default, since rows select on click.
+It takes effect on **Save**.
+
+**Shade every second row** — stripes in the file table and in a release card's
+tracklist, for following a long row across a wide window. The rows have no grid
+lines, so this is the aid if you want one. The count starts again under each
+folder heading and each tracklist section, so a group's first row is never
+shaded. Off by default; takes effect on **Save**.
+
+**Reopen the last folder**: on by default. At launch TagRex opens the folder that
+was open last time, in the same mode and tab, with its sort, filter, selection
+and scroll position. Staged changes that you did not apply do not come back.
+Nor does a set of dropped files or of several folders. If you switch this off,
+TagRex also forgets what it saved.
+
+**Audio output** — the device the player plays through. **System default** is
+the output chosen in the system's sound settings. The list shows the devices
+connected when Settings opens. A track that plays when you save goes on from
+the same place on the new device. If the chosen device is not connected, or does
+not open within 3 seconds, the player keeps the output it has. The choice stays,
+and the player tries the device again at the next start.
 
 **Check for updates** — on by default. When TagRex starts it makes one request
 to GitHub's public Releases API for the latest published release and compares
 its version with the one you are running. If a newer one exists, a quiet note
 appears in the top bar, and the cross beside it stops the note for that version.
 The request carries nothing about you or your files beyond what any HTTPS
-request does: your address and a user agent naming the TagRex version. The proxy
-above applies to it. Switched off, the app makes no such request. **Check now**
+request does: your address and a user agent naming the TagRex version. The
+[proxy](#network) applies to it. Switched off, the app makes no such request. **Check now**
 asks once regardless and tells you what it found.
 
 When the release can be installed from inside the app, the note reads **Update
@@ -72,7 +94,35 @@ finish, before updating. Where there is nothing to install (a release without
 update bundles, or a Linux copy that came neither from a package nor as an
 AppImage), the note opens the release page instead.
 
-## Tag defaults
+## Sources
+
+### Discogs
+
+**Personal token** — required for Discogs search, release lookups and cover
+fetches. Generate one in your Discogs account settings; it is stored locally in
+the app's own config directory and never leaves your machine except in requests
+to Discogs.
+
+### Beatport
+
+**Account**: a Beatport search needs your own Beatport account. **Sign in…** opens
+the Beatport page in a separate window, so TagRex never sees your password. It
+keeps the session in its own config directory. **Sign out** removes it. Beatport
+gives API access to partners only, so this access is unofficial and can stop
+without notice.
+
+MusicBrainz, Bandcamp and Soundeo need no account.
+
+## Network
+
+**Proxy** — `http://host:port`, or blank for none.
+
+**Rate limit** — requests per minute; `0` means no limit. This throttles *your*
+side. A `429` response with `Retry-After` from the provider is always honoured
+regardless of what you set here, so lowering this is about being a good citizen,
+not about avoiding errors.
+
+## Tags and covers
 
 **ID3 version** — which ID3v2 revision to write for MP3, AIFF and WAV. v2.4 is
 the modern default; v2.3 is worth choosing if you use older software that never
@@ -83,20 +133,40 @@ APE), values are read from the highest one present. Drag to reorder; there is a
 Reset. Most files carry a single block, so this rarely matters — it exists for
 the files where it does.
 
-## Cover art
+**Multi-value separator**: a track can have several artists or genres. TagRex
+shows them as one value with this text between them, and writes them back as
+separate values. This applies to Artist, Album Artist, Genre and Composer only.
+An empty box means a semicolon and a space.
+
+**Read Latin-1 text as**: the code page of old text. Older files often keep
+Cyrillic, Greek or East Asian text in a local code page under a Latin-1 label.
+Such text shows as `Êèíî`. Choose the code page in which the text was
+written. The setting applies to ID3v1 tags and to ID3v2 frames marked Latin-1.
+Text that really is Latin-1 reads wrongly while another code page is chosen.
+Text that you do not edit keeps its bytes. To rewrite old text in Unicode, see
+[Tag blocks](tagger.md#tag-blocks).
+
+### Cover art
 
 **Max size** — pixels on the longest side. A larger fetched or chosen cover is
 downscaled before embedding, so a 3000px sleeve doesn't get baked into every
 track. `0` disables resizing.
 
-**JPEG quality** — 1–100, used when a cover is resized.
+**Format**: **As is** (the default) keeps the format of the image. **JPEG** and
+**PNG** convert every cover to that format. A transparent image that becomes a
+JPEG is laid on white.
+
+**Max file size**: the limit for one image in KB, `0` for no limit. An image over
+the limit gets a lower JPEG quality first, and then a smaller size.
+
+**JPEG quality** — 1–100, used when a cover is re-encoded.
 
 **Square** — makes every cover TagRex embeds square, for players that stretch
 art that is not. **Crop to a square** cuts the middle square out of the image.
 **Pad to a square** lays the whole image on white. **Optimize** in the EDITOR
 cover panel does the same to covers already in the files.
 
-## BPM detection
+### BPM detection
 
 **Detect BPM**: on by default. Off hides the metronome on the table toolbar,
 and its shortcut does nothing.
@@ -113,7 +183,7 @@ beats fall. Choose **70-140** if your library writes a 174 BPM track as 87;
 
 ## Online import
 
-**Fields**: which tags an import from Discogs or MusicBrainz may write, one
+**Fields**: which tags an import may write, one
 checkbox each, all on by default. A field switched off is left exactly as the
 file has it; see [Import, then fix](tagger.md#import-then-fix).
 
@@ -163,34 +233,6 @@ work on Windows and on USB sticks and SD cards: `:` becomes ` -`, `?` and `*`
 are left out, `" < > |` become `_`, and a trailing dot or space is dropped. Off
 keeps these characters where your system allows them; on Windows they are
 always replaced. See [RENAMER](renamer.md#reorganize-into-folders).
-
-## Display
-
-**Theme** — Auto follows your system appearance; Light and Dark force one.
-
-**Accent colour** — the colour of buttons, selections, links and the focus ring.
-Pick one of the nine swatches (the first is the brand green, the default) or use
-the rainbow swatch for any colour you like; **Reset** returns to the brand green.
-Text on the accent is kept readable: a colour that would be too light for white
-labels is darkened a little, and as text it is lightened or darkened for the
-current theme. The green of confirmed states and the red of errors do not change.
-
-**Selection checkbox column** — adds a checkbox column to the file table, and a
-select-all checkbox in its header. Off by default, since rows select on click.
-Unlike the two controls above it, this one takes effect on **Save**.
-
-**Shade every second row** — stripes in the file table and in a release card's
-tracklist, for following a long row across a wide window. The rows have no grid
-lines, so this is the aid if you want one. The count starts again under each
-folder heading and each tracklist section, so a group's first row is never
-shaded. Off by default; takes effect on **Save**.
-
-**Audio output** — the device the player plays through. **System default** is
-the output chosen in the system's sound settings. The list shows the devices
-connected when Settings opens. A track that plays when you save goes on from
-the same place on the new device. If the chosen device is not connected, or does
-not open within 3 seconds, the player keeps the output it has. The choice stays,
-and the player tries the device again at the next start.
 
 ## AI assistants
 
@@ -283,6 +325,7 @@ has a shortcut shows it after its own text.
 | Apply the staged changes | ⌘↩ | Ctrl+Enter |
 | Discard the staged changes | ⌘⌫ | Ctrl+Backspace |
 | Undo the last applied batch | ⌘Z | Ctrl+Z |
+| Redo the last undone batch | ⇧⌘Z | Ctrl+Shift+Z |
 | Clear the selected files' tags | ⇧⌘X | Ctrl+Shift+X |
 | Detect the selected files' BPM | ⇧⌘B | Ctrl+Shift+B |
 | Move the selected files to the Trash | ⌦ (fn+⌫) | Del |
@@ -303,7 +346,7 @@ and Settings work from anywhere. No shortcut acts while Settings or a dialog is
 open, and one whose button is unavailable — Apply with nothing staged — does
 nothing.
 
-## LAB
+## Lab
 
 Typography still being evaluated. These may change or be dropped in a later
 release, which is why they are grouped apart from the settled Display options
@@ -315,6 +358,11 @@ rest of the interface; **Condensed** fits more text before a value truncates.
 
 **Table font size** and **Tracklist font size** — sliders, with a live preview as
 you drag.
+
+**Release badge font**: the face of the catalogue number and the track count on a
+release card, **Mono** or **Sans**.
+
+**Media glyphs**: the icon family of the media type on a release card.
 
 ## Where things are stored
 
@@ -331,13 +379,18 @@ platform, under `com.tagrex.desktop`:
 | --- | --- |
 | `settings.json` | Everything on this page that lives in the backend |
 | `journal.sqlite` | The undo journal — every applied batch, across libraries |
+| `listing.sqlite` | What the last reads of your files found, so that the next open reads only changed files |
+| `analysis.sqlite` | What the sound scans of DEDUPLICATOR decoded, for the same reason |
 | `discogs_token` | Your saved Discogs token |
+| `beatport_session.json` | Your Beatport session |
 | `mcp/` | AI assistant connections: their keys (hashed), the credential files and where the running window listens |
 
-A few purely visual preferences — theme, accent colour, column layout and widths, filter flags,
-grouping key, volume, audio output, keyboard shortcuts, the LAB fonts — are stored by the
-interface itself rather than in `settings.json`.
+The interface itself stores a few preferences, not `settings.json`: the language,
+the theme, the accent colour, the tabs, the column layout and widths, the filter
+flags, the grouping key, the volume, the audio output, the keyboard shortcuts,
+the last open folder and the Lab settings.
 
-**Nothing is stored inside your music folders**, and no database of your
-collection is kept. Delete the directory above and TagRex forgets your settings
-and your undo history; your music is untouched.
+**Nothing is stored inside your music folders.** `listing.sqlite` and
+`analysis.sqlite` only save time: TagRex makes them again when they are missing.
+Delete the directory above and TagRex forgets your settings and your undo
+history. Your music is untouched.

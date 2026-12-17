@@ -64,6 +64,7 @@ Some files of these formats have a layout that TagRex does not read or write:
   to it. A write would break its audio.
 - An MP4 that keeps its tags as QuickTime keys opens, but TagRex refuses to
   write to it. A write would lose those tags.
+
 To tag such a file, convert it to a normal file of its format first.
 
 When the tags or covers of an MKA file do not fit in its free space, TagRex
@@ -101,7 +102,8 @@ is not written: the cell goes back to what the file says, and a message says why
 
 ## 4. Undo it
 
-Press the undo arrow at the start of the table's toolbar, or ⌘Z. The edit is rolled back.
+Press the undo arrow at the start of the table's toolbar, or ⌘Z. The edit is
+rolled back. The arrow beside it, or ⇧⌘Z, brings it back.
 
 The undo journal is a database on disk, not a list in memory: close TagRex,
 reopen it, open the same library, and the undo is still there waiting. That is

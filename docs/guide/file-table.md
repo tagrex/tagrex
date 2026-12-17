@@ -41,7 +41,7 @@ the job panel collapsed it adds the job's main button as well (Preview changes,
 Preview rename, Export and so on), so the action stays in reach without opening
 the panel again.
 
-**A checkbox column** can be turned on in **Settings › Display** if you prefer
+**A checkbox column** can be turned on in **Settings › General** if you prefer
 ticking to clicking. It is off by default, and it brings a select-all checkbox in
 the table header with it. In the same place, **Shade every second row** stripes
 the table (and a release card's tracklist) for anyone who finds a long row easy
@@ -286,6 +286,24 @@ A cell is the one edit without a preview, because what you typed is already on
 screen. Edits across a selection go through **TAGGER › EDITOR**, which shows the
 plan first like every other operation. See
 [Change plans, Apply and Undo](change-plans.md).
+
+## Copying and pasting values
+
+Values can go to a spreadsheet and back. They travel as tab-separated text, one
+line for each file and one column for each visible column.
+
+- **Copy**: select the files and press ⌘C (Ctrl+C), or choose **Copy values** in
+  the row menu.
+- **Paste**: right-click the first cell and choose **Paste here**. TagRex puts the
+  values over the table from that cell, down and to the right. If you paste
+  several values while you edit a cell, it does the same.
+- **Fill**: select several files, right-click a tag cell and choose
+  **Copy <field> to <n> files**. Each selected file gets that value.
+
+A paste and a fill are staged in the preview, and one undo takes them back. TagRex
+skips cells that have no tag to write, such as **Length**, and values that a field
+cannot hold. It also skips lines that do not fit in the table. A message gives the
+number of skipped values.
 
 ## Clearing tags
 

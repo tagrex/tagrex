@@ -40,8 +40,8 @@
 
 > **Status: 1.17.x.** Stable for day-to-day use: table editing, rename masks
 > with a function language, tags read back out of file names and text lists,
-> text transforms, online lookups, BPM detection from the audio, cover art, tag
-> block conversion, duplicate detection, exports, a preview player, a
+> text transforms, online lookups, BPM detection from the audio, cover art,
+> lyrics, tag block conversion, duplicate detection, exports, a preview player, a
 > transactional undo journal, and an interface that speaks English, German,
 > Spanish, French, Italian, Ukrainian and Russian. Bug reports and feedback are
 > welcome. How to use it is in the
@@ -92,7 +92,7 @@ it and restarts. On Linux the system asks for your password to install a new
 `.deb` or `.rpm`, while an AppImage replaces its own file without asking; on
 Windows, administrator rights are asked for only when TagRex sits in a folder
 you cannot write to, such as `Program Files`. See
-[Settings](docs/guide/settings.md#network) to switch the check off.
+[Settings](docs/guide/settings.md#general) to switch the check off.
 
 Each AppImage also carries its update information, with a `.zsync` file next to
 it on the release page. AppImage managers and AppImageUpdate use them to find a
@@ -109,8 +109,8 @@ stopped part-way, and what was read is kept between launches, so the next open
 reads only the files that changed.
 
 **The table is the subject.** Files load into a spreadsheet-style table with
-configurable tag columns (one of them flags the files without cover art, and
-Track/Total shows `3/12` in one cell), grouping by any modeled field, filtering
+configurable tag columns (one of them flags the files without cover art, another
+shows the lyrics, and Track/Total shows `3/12` in one cell), grouping by any modeled field, filtering
 (substring or regex, field-scoped as `artist:aphex`, a whole value as
 `genre:=Trance`, empty fields as `genre:""`, number ranges as `year:1995-1999`,
 several such terms at once shown as removable chips, with the open files'
@@ -196,7 +196,7 @@ with a count; choosing one narrows the table to the files it flags.
   **FROM TEXT** does the same with a pasted or opened tracklist, one line per
   selected file, skipping the headings and side labels the mask doesn't fit.
   **EDITOR** also holds the lyrics, with a bulk import from `.lrc` and `.txt`
-  files next to the audio.
+  files next to the audio and an export to `.txt`.
 - **RENAMER** — rename files and sort them into folders from one mask
   (`%artist% - %title%`; a `/` in it makes subfolders), with conditional `[...]`
   sections, zero-padding, `%field:width%` and the function language below. What
@@ -219,16 +219,6 @@ with a count; choosing one narrows the table to the files it flags.
   merge or dedupe the values of a multi-value field. Track numbering (with the total) and vinyl side numbering sit beside
   them, each with a switch: the switched-on blocks preview as one plan, so
   numbering a set and title-casing it is one Apply.
-
-**Cleanup is part of the job, not a second step.** Tick presets in the dialog
-behind the wand and they run as part of importing a release, reading tags out
-of a file name, staging values typed into EDITOR and renaming — inside that
-panel's own button: one press, one
-plan, one undo entry. Each job keeps its own ticked set and takes only the
-rules aimed at what it produces: tag rules for imports, FROM NAME and EDITOR,
-file-name rules for RENAMER. So the underscore RENAMER wants never reaches the
-tags FROM NAME reads. EDITOR's set starts empty, so a value typed by hand comes
-out as typed until you tick a preset there.
 - **DEDUPLICATOR** — scan for likely duplicates by a chosen criterion:
   matching tags, length, size, identical bytes, identical decoded audio
   whatever the tags and covers, or likely the same recording by an acoustic
@@ -240,6 +230,16 @@ out as typed until you tick a preset there.
 - **EXPORTER** — M3U playlists, CUE sheets, CSV, HTML, XML, and mask-based
   reports. A playlist can come out as one list, or one per folder or album with
   the file names rendered from a mask.
+
+**Cleanup is part of the job, not a second step.** Tick presets in the dialog
+behind the wand and they run as part of importing a release, reading tags out
+of a file name, staging values typed into EDITOR and renaming — inside that
+panel's own button: one press, one
+plan, one undo entry. Each job keeps its own ticked set and takes only the
+rules aimed at what it produces: tag rules for imports, FROM NAME and EDITOR,
+file-name rules for RENAMER. So the underscore RENAMER wants never reaches the
+tags FROM NAME reads. EDITOR's set starts empty, so a value typed by hand comes
+out as typed until you tick a preset there.
 
 **A mask is a small expression language.** Placeholders are only the start:
 `$name(arg,arg)` calls wrap them, arguments are patterns in their own right so
@@ -292,9 +292,9 @@ Claude Code or Claude Desktop over MCP: an assistant can list tracks and tags,
 filter for missing fields, preview what a mask renders to and look for
 duplicates in the library open in TagRex, look releases up through TagRex's
 online sources without ever seeing your tokens, and read the settings your
-imports follow. It never writes a file itself: the tag changes, release imports
-and renames it proposes land in the ordinary preview, and nothing is written
-until you click Apply.
+imports follow. It never writes a file itself: the tag changes, release imports,
+cover changes and renames it proposes land in the ordinary preview, and nothing is
+written until you click Apply.
 
 **A preview player** — gapless playback with prev/next, a three-state repeat and
 volume, for checking that a file is what its tags claim. The seek bar draws the
@@ -322,7 +322,7 @@ frames survive a round-trip.
 light/dark/auto themes with an accent colour of your choice, keyboard
 shortcuts for the main actions that you can rebind, a bundled IBM Plex type set
 so text renders identically on every OS, adjustable table density, and a
-Settings › LAB section for typography still being trialled.
+Settings › Lab section for typography still being trialled.
 
 ## Motivation
 
@@ -348,7 +348,7 @@ and Linux.
   and control every change. For fully automatic DJ-library tagging, see the
   excellent [One Tagger](https://onetagger.github.io/).
 - **Not a library manager.** The built-in player is there to check a file, not
-  to listen to a collection; TagRex keeps no database of your music and no
+  to listen to a collection; TagRex keeps no catalogue of your music and no
   playback history.
 - **Not an audio processor.** No format conversion, no ReplayGain analysis
   (at least initially — see the architecture doc for what is deferred).
@@ -406,7 +406,8 @@ interface — no frontend framework and no Node toolchain. The libraries doing t
 heavy lifting:
 
 - [lofty](https://github.com/Serial-ATA/lofty-rs) — reading and writing tags in
-  the supported formats.
+  the supported formats. Matroska audio (MKA) is the exception: TagRex reads and
+  writes it with its own code.
 - [rodio](https://github.com/RustAudio/rodio) with
   [Symphonia](https://github.com/pdeljanov/Symphonia) — the preview player and
   the waveform.

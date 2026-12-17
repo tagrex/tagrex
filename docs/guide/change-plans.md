@@ -17,10 +17,10 @@ everything.
 Steps 2–4 look identical no matter which mode produced the plan. A rename, a tag
 edit and a cover embed are all just plans.
 
-The one edit that skips the plan is a single cell typed in the table: it is
-written when you press Enter or leave the cell, because what you typed is
-already on screen. It still lands in the undo journal as a batch of its own, so
-**Undo** takes it back like anything else.
+Two edits skip the plan, because what you typed is already on screen: a single
+cell typed in the table, and **Write and next** in EDITOR. TagRex writes a cell
+when you press Enter or leave it. Each one still lands in the undo journal as a
+batch of its own, so **Undo** takes it back like anything else.
 
 ## Reading the diff
 
@@ -69,8 +69,10 @@ current library.
 - **It is a stack, not a single step.** Each undo takes the newest remaining
   batch and removes it from the journal, so pressing it repeatedly walks back
   through your session.
-- **There is no redo.** An undone batch is gone from the journal. If you undo one
-  step too far, you have to make the change again.
+- **Redo applies the undone batch again.** Use the arrow beside Undo, or ⇧⌘Z
+  (Ctrl+Shift+Z). The batch becomes a new one, and you can undo it like any other.
+  Redo refuses a file that changed after the undo. The batches to redo are kept
+  only until you make a new change, open another folder or close TagRex.
 - **It survives restarts.** The journal is a SQLite database on disk, so closing
   TagRex and reopening the same library leaves the history intact.
 - **It is scoped to the library you have open.** The journal is shared across
@@ -96,15 +98,24 @@ The journal lives with the rest of the app's data — see
 
 ## What the gate does not cover
 
-Two operations write immediately, without staging a plan, because neither
-touches your audio files:
+These operations write immediately, without a plan, because they do not touch
+your audio files:
 
-- **Export** in [EXPORTER](duplicates-and-export.md) writes a playlist, CSV,
-  HTML, XML or report into the library folder.
+- **Export** in [EXPORTER](duplicates-and-export.md) writes a playlist, a CUE
+  sheet, CSV, HTML, XML or a report into the library folder.
 - **Export** in the cover-art well writes the embedded cover next to each file
   as an image.
+- The artwork button on a release card saves the images of the release next to
+  the tracks.
+- **Export to .txt** in EDITOR writes the [lyrics](tagger.md#lyrics) next to each
+  file.
 
-Both create new files and modify nothing, which is why they skip the preview.
-They are also not in the undo journal — delete the files if you don't want them.
+They make new files and modify no audio file, which is why they skip the preview.
+They are also not in the undo journal: delete the files if you don't want them.
+TagRex asks before it replaces an image or a lyrics file that exists.
 
-Everything that modifies an audio file or its name goes through the gate.
+**Move to Trash** and **Move marked to Trash** are not in the journal either.
+TagRex asks first, and you can get the files back from the system Trash.
+
+Every other change to an audio file or its name goes through the gate, apart from
+the two typed edits at the top of this page.

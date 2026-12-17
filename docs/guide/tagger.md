@@ -24,10 +24,27 @@ Two rules govern it:
 else, nothing is written until you Apply it — see
 [Change plans, Apply and Undo](change-plans.md).
 
+**Write and next** is for tagging files one at a time. Select one file, type the
+values, and click the button or press ⌘↩ (Ctrl+Enter) in a field. TagRex writes
+the fields at once, as an undo step of their own. Then it selects the next file
+in the list and puts the cursor in the same field.
+
+The presets that are ticked for EDITOR behind the wand clean the values you typed
+before TagRex stages or writes them. None is ticked at first. See
+[GENERATOR](generator.md#transform).
+
+### Field locks
+
+The padlock beside a field locks it. No operation changes a locked field: not an
+import, a transform, a rename or **Clear tags**. Its cells in the table do not
+open for editing. When a lock keeps a change out, the preview
+says which field and how many files. Click the padlock again to unlock the field.
+Locks last until you close TagRex.
+
 ### Adding a field
 
 **+ Add field** expands into one compact row: a field name and a value. The name
-box suggests fields already present in the loaded library, so you don't invent
+box suggests fields already present in the selected files, so you don't invent
 `ALBUMARTIST` when the rest of the collection says `AlbumArtist`.
 
 ### Lyrics
@@ -52,6 +69,23 @@ Two buttons under the field work with files next to the audio:
 A lyrics file that is not UTF-8 is read in the code page chosen in
 **Settings › Tags and covers › Read Latin-1 text as**. A file that is unreadable or
 over 1 MB is skipped, and the preview says so.
+
+### Tag blocks
+
+A file can carry its tags in more than one block, for example ID3v2 and ID3v1 in
+an MP3. A line under the heading of the field editor says which block TagRex
+reads, and which others the files carry.
+
+- **Remove** beside a block drops that block and leaves the rest of the file as it
+  is. Undo makes the block again from its text and pictures. Other data in it,
+  such as cue points and ratings, does not come back.
+- **Convert…** writes the tags as another kind of block, or changes an ID3v2 tag
+  between 2.3 and 2.4. TagRex asks first. The question names the values that the
+  new block cannot hold, and says if undo can bring the old block back.
+- **Fix encoding** rewrites old text in Unicode. It shows when a code page is
+  chosen in [Settings › Tags and covers](settings.md#tags-and-covers).
+
+All three go through the preview.
 
 ### Clear tags
 
@@ -113,8 +147,22 @@ You can also **drag an image onto the window** from your file manager: a single
 dropped image can only mean one thing, so it is embedded as the cover of the
 selection.
 
+**Use folder image** gives each selected track the image from its own folder. It
+takes an image named like the track, `cover.jpg` or `folder.jpg`, an image named
+like the album, or the only image in the folder.
+
+**Optimize** brings the images already in the files to the
+[cover settings](settings.md#cover-art): size, format, file size and square shape.
+The button shows when a selected file has an image that does not meet them.
+
 **Export** writes the embedded cover next to each file as an image. It is
 read-only for your audio, so it writes immediately rather than staging a plan.
+
+A file can hold several images. The list under the cover shows each one with its
+kind, such as **Front cover**, **Back cover** or **Disc / media**. Change the kind
+in the list, drag an image to a new place, rotate it by a quarter turn, or remove
+it. **Add image…** embeds one more image beside the cover. Click a thumbnail to
+see the image at full size.
 
 Embedding goes through the preview like any other change, and respects the size
 and quality limits in [Settings › Cover art](settings.md#cover-art).
@@ -125,7 +173,8 @@ Pick a **Source** — Discogs, MusicBrainz, Beatport, Bandcamp or Soundeo — an
 search. Discogs needs a personal token; see
 [Settings › Discogs](settings.md#discogs). If you search Discogs without one,
 a dialog asks for it, links to the Discogs page that gives it out, and runs
-the search when you save it. The rest need none.
+the search when you save it. Beatport needs a sign-in to your own account; see
+[Settings › Beatport](settings.md#beatport). The other sources need none.
 
 > This application uses Discogs' API but is not affiliated with, sponsored or
 > endorsed by Discogs. "Discogs" is a trademark of Zink Media, LLC.
@@ -187,6 +236,8 @@ into the search box:
 | Discogs | the release number, such as `537768` or `[r537768]` | `discogs.com/release/...` |
 | MusicBrainz | the release MBID | `musicbrainz.org/release/...` |
 | Beatport | the release number | `beatport.com/release/...` |
+| Bandcamp | | the address of an album or a track page |
+| Soundeo | | `soundeo.com/release/...` |
 
 The result is that release only. A number that is not a release of the source
 is searched as text, so a catalog number made of digits still works.
