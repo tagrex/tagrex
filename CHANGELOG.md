@@ -42,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   field longer than one byte, as live and streaming tools write it. It refused
   such a file as damaged
   ([#1032](https://github.com/tagrex/tagrex/issues/1032)).
+- A Soundeo release has its genres again. The site renamed the row that holds
+  them from Styles to Genres
+  ([#1038](https://github.com/tagrex/tagrex/issues/1038)).
 
 ## [1.17.0] - 2026-12-16
 

@@ -9,7 +9,7 @@
 //!   releases, and one release can list several tracks).
 //! - **Release** reads the album page. The release's own facts live in a small
 //!   two-column table (`<tr><td>key</td><td>value</td></tr>`) keyed by label —
-//!   Release, Artists, Label, Styles, Date, Catalog # — which is the steady
+//!   Release, Artists, Label, Genres, Date, Catalog # — which is the steady
 //!   part; the cover and canonical URL come from the OpenGraph tags, and the
 //!   tracklist from the page's `.trackitem` rows that point back at this
 //!   release.
@@ -307,7 +307,9 @@ fn parse_release(html: &str, url: &str) -> Result<Release, ProviderError> {
         return Err(ProviderError::NotFound);
     }
     let label = get("Label").or(og_label);
-    let genres = get("Styles")
+    // `Genres` since the site renamed the row (#1038); `Styles` before.
+    let genres = get("Genres")
+        .or_else(|| get("Styles"))
         .map(|styles| {
             styles
                 .split(',')
@@ -710,6 +712,39 @@ mod tests {
         // The "Gianesini - " prefix is stripped; the mix is kept.
         assert_eq!(release.tracks[0].title, "Nothing (Original Mix)");
         assert_eq!(release.tracks[0].duration_secs, Some(302)); // 5:02
+    }
+
+    /// The genres row as the site names it now, `Genres`, and as it did,
+    /// `Styles` (#1038); a page with neither gives no genre.
+    #[test]
+    fn the_genres_come_from_the_genres_or_the_styles_row() {
+        let page = |row: &str| {
+            format!(
+                r#"<html><head>
+                <meta property="og:url" content="https://soundeo.com/release/a-b-1.html">
+                </head><body><table>
+                  <tr><td>Release</td><td>Untrue</td></tr>
+                  <tr><td>Artists</td><td><a href="/list/x">Burial</a></td></tr>
+                  {row}
+                </table></body></html>"#
+            )
+        };
+        let genres = |row: &str| {
+            parse_release(&page(row), "https://soundeo.com/release/a-b-1.html")
+                .unwrap()
+                .genres
+        };
+        assert_eq!(
+            genres(
+                r#"<tr><td>Genres</td><td><a href="/list/a">Electronica</a>, <a href="/list/b">Dubstep</a></td></tr>"#
+            ),
+            vec!["Electronica", "Dubstep"]
+        );
+        assert_eq!(
+            genres(r#"<tr><td>Styles</td><td><a href="/list/z">Indie Dance</a></td></tr>"#),
+            vec!["Indie Dance"]
+        );
+        assert!(genres("").is_empty());
     }
 
     #[test]
