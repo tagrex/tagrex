@@ -7,6 +7,8 @@ mod lyrics_harness;
 #[path = "../../core/tests/mka_fixture/mod.rs"]
 mod mka_fixture;
 
+use std::path::Path;
+
 use lyrics_harness::*;
 
 const LRC: &[u8] = b"[ti:Seed Title]\r\n[00:01.00]Line\r\n";
@@ -61,8 +63,16 @@ fn a_move_into_folders_carries_the_lrc_and_the_txt_file() {
         .unwrap();
     let batch = library.apply(&plan);
     let after = library.tree();
-    assert_eq!(after["Sorted/Seed Title.lrc"], Entry::File(LRC.to_vec()));
-    assert_eq!(after["Sorted/Seed Title.txt"], Entry::File(TXT.to_vec()));
+    for (name, bytes) in [("Seed Title.lrc", LRC), ("Seed Title.txt", TXT)] {
+        // The tree names a file with the path separator of the system.
+        let name = key(&Path::new("Sorted").join(name));
+        assert_eq!(
+            after.get(&name),
+            Some(&Entry::File(bytes.to_vec())),
+            "{name} is not as it was, the library has {:?}",
+            after.keys()
+        );
+    }
     assert!(!after.contains_key("Song.lrc") && !after.contains_key("Song.txt"));
     library.app.undo(batch.id).unwrap();
     let mut undone = library.tree();
