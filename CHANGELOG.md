@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-12-17
+
+TagRex 1.18.0 adds lyrics. EDITOR and the file table show the lyrics of every
+format as one field, and you can import them from `.lrc` and `.txt` files and
+export them to `.txt`. An AI assistant can now propose cover changes, which you
+review in the preview. A tag or cover that does not fit in an MKA file is now
+written, where TagRex refused it before.
+
 ### Added
 
 - An AI assistant connected over MCP can propose cover changes: a release
