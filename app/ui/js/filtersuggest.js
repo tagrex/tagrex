@@ -118,7 +118,7 @@ function rowsFor(term) {
       const to = options.formatNumber(term.key, stats.max);
       hint = t("filter.suggest.range", { from, to });
     }
-  } else {
+  } else if (options.offersValues(term.key)) {
     rows = narrow(stats.values, typed, (entry) => entry.value).map((entry) => ({ kind: "value", ...entry }));
   }
   // The empty row stays while nothing of a value has been typed: it is the
@@ -258,11 +258,12 @@ export function filterSuggestKey(e) {
 /// knows: `columns()` ([{ key, label }]), `isKey(key)`, `valueOf(track, key)`
 /// (what the column shows), `isRangeColumn(key)`, `numberOf(track, key,
 /// text)`, `formatNumber(key, n)`, `literal(value)` (the value as the current
-/// filter mode reads it) and `finish()` (turn the finished terms into chips).
+/// filter mode reads it), `finish()` (turn the finished terms into chips) and
+/// `offersValues(key)`, false for a field whose values are too long to list.
 export function initFilterSuggest(input, field, opts) {
   box = input;
   anchor = field;
-  options = { numberOf: (_track, _key, text) => leadingNumber(text), ...opts };
+  options = { numberOf: (_track, _key, text) => leadingNumber(text), offersValues: () => true, ...opts };
   box.addEventListener("input", refresh);
   box.addEventListener("click", refresh);
   box.addEventListener("blur", closeFilterSuggest);

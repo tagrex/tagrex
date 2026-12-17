@@ -46,6 +46,7 @@ const KNOWN_CUSTOM_LABELS = {
   ENCODEDBY: "Encoded by",
   CONDUCTOR: "Conductor",
   LYRICIST: "Lyricist",
+  LYRICS: "Lyrics",
   REMIXER: "Remixer",
   // The release fields an import writes (#1003).
   ORIGINALDATE: "Original date",
@@ -58,6 +59,12 @@ const KNOWN_CUSTOM_LABELS = {
   MOOD: "Mood",
   LANGUAGE: "Language",
 };
+
+// The portable lyrics field (#1034) and its table column (#1035). The column has
+// a key of its own because it shows one line of the field and is not typed in;
+// the text is edited in EDITOR.
+const LYRICS_FIELD = "custom:LYRICS";
+const LYRICS_COLUMN = "lyrics";
 
 // Virtual (derived, read-only) columns that aren't tag fields (#106). "position"
 // reconstructs the vinyl side notation (A1/B2) from media + disc + track.
@@ -74,6 +81,8 @@ const VIRTUAL_COLUMNS = [
   // Whether the file carries embedded cover art (#730), from the same probe as
   // the tags (#447): embedded, missing, or not known for a file that was not read.
   ["cover", "Cover"],
+  // The first line of the lyrics (#1035).
+  [LYRICS_COLUMN, "Lyrics"],
 ];
 
 // Columns that show a number and its total together, "3/12" (#972). Editable,
@@ -92,6 +101,7 @@ const PAIRED_COLUMNS = [
 // editor all rename together with the interface. An unknown key answers itself,
 // which is what a raw custom frame should show.
 function fieldLabel(key) {
+  if (key === LYRICS_COLUMN || key === LYRICS_FIELD) return customLabel("LYRICS");
   const catalogued = t(`field.${key}`);
   if (catalogued !== `field.${key}`) return catalogued;
   const known =
@@ -114,4 +124,14 @@ function customLabel(name) {
 // file, #127). Not a valid absolute path, so it can't collide with a folder key.
 const DROP_LOOSE_KEY = "::loose::";
 
-export { EXTENDED_FIELDS, KNOWN_CUSTOM_LABELS, PAIRED_COLUMNS, VIRTUAL_COLUMNS, DROP_LOOSE_KEY, fieldLabel, customLabel };
+export {
+  EXTENDED_FIELDS,
+  KNOWN_CUSTOM_LABELS,
+  LYRICS_COLUMN,
+  LYRICS_FIELD,
+  PAIRED_COLUMNS,
+  VIRTUAL_COLUMNS,
+  DROP_LOOSE_KEY,
+  fieldLabel,
+  customLabel,
+};

@@ -3683,6 +3683,31 @@ td.unreadable-note {
   display: none;
 }
 
+/* A text of several lines, the lyrics (#1035): the label and the × stay at the
+   first line, the area can be dragged taller, and the actions on the files next
+   to the audio (#1036) stand under it. */
+.fe-row.multiline {
+  align-items: start;
+}
+.fe-row.multiline .fe-label {
+  padding-top: 4px;
+}
+.fe-row.multiline .field-input {
+  display: block;
+  min-height: 60px;
+  resize: vertical;
+  line-height: var(--lh-snug);
+}
+.fe-row.multiline .fe-clear {
+  top: 4px;
+}
+.fe-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+}
+
 /* combined number/total pair (#136): two narrow numeric inputs joined by a "/",
    e.g. "Track [n] / [total]". */
 .fe-pair {

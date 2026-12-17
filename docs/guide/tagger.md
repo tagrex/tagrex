@@ -30,6 +30,28 @@ else, nothing is written until you Apply it — see
 box suggests fields already present in the loaded library, so you don't invent
 `ALBUMARTIST` when the rest of the collection says `AlbumArtist`.
 
+### Lyrics
+
+**Lyrics** is the last field of **Standard**. It takes several lines: Enter
+starts a new line. Drag its lower edge to make it taller. TagRex stores the
+lyrics in the standard place of each format, such as `USLT` in an MP3.
+
+Two buttons under the field work with files next to the audio:
+
+- **Import from files** reads `Song.lrc` or `Song.txt` for `Song.flac`, for each
+  selected file, and stages the text. When both files are there, the `.lrc` file
+  is used. The tag holds plain lyrics, so the timestamps and the ID tags of an
+  `.lrc` file (`[ar:…]`, `[ti:…]`) are left out. A line with several timestamps
+  appears once for each of them. The preview says how many files have no lyrics
+  file. An empty file does not clear the lyrics.
+- **Export to .txt** writes the lyrics of each selected file to a `.txt` file next
+  to it. It asks before it replaces a file. The export is not in the undo
+  journal.
+
+A lyrics file that is not UTF-8 is read in the code page chosen in
+**Settings › Tags and covers › Read Latin-1 text as**. A file that is unreadable or
+over 1 MB is skipped, and the preview says so.
+
 ### Clear tags
 
 The eraser on the table toolbar, **Clear tags** in the file menu, or ⇧⌘X

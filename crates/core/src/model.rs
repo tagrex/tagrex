@@ -1648,6 +1648,26 @@ fn looks_like_cp1251(bytes: &[u8]) -> bool {
     total > 0 && paired * 2 >= total
 }
 
+/// The text of a file next to the audio, lyrics for one (#1036). A byte order
+/// mark says what it is; without one it is UTF-8, and bytes that are not UTF-8
+/// are in the chosen legacy code page (#698), or Western when none is chosen.
+pub fn decode_text_file(bytes: &[u8]) -> String {
+    if let Some((encoding, mark)) = Encoding::for_bom(bytes) {
+        return encoding
+            .decode_without_bom_handling(&bytes[mark..])
+            .0
+            .into_owned();
+    }
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_string(),
+        Err(_) => legacy_code_page()
+            .unwrap_or(encoding_rs::WINDOWS_1252)
+            .decode_without_bom_handling(bytes)
+            .0
+            .into_owned(),
+    }
+}
+
 /// `text`, read from a block that spells it in Latin-1, as `page` reads the same
 /// bytes (#698). `None` when that changes nothing: text in plain ASCII, or bytes
 /// that are no text in that code page, which stay what the standard says they

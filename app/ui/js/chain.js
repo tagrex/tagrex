@@ -14,7 +14,7 @@ import { el, ico, toast } from "./dom.js";
 import { t, tn, tOr } from "./i18n.js";
 import { invoke } from "./invoke.js";
 import { enablePointerReorder } from "./reorder.js";
-import { EXTENDED_FIELDS, fieldLabel } from "./fields.js";
+import { EXTENDED_FIELDS, LYRICS_FIELD, fieldLabel } from "./fields.js";
 import {
   actionGroups,
   builtinGroups,
@@ -228,6 +228,8 @@ function scopeOptions() {
   return [
     ["tags", t("chain.scopeAll")],
     ...EXTENDED_FIELDS.map(([key]) => [key, fieldLabel(key)]),
+    // "All tags" leaves the lyrics alone, so they are a target by name (#1035).
+    [LYRICS_FIELD, fieldLabel(LYRICS_FIELD)],
     ["filename", t("chain.scopeFile")],
     ["fileext", t("chain.scopeExt")],
   ];
@@ -429,11 +431,16 @@ function createRuleChain({ ids }) {
       scope.title = t("chain.scopeTitle");
       // A field rule takes the one field it writes (#850), and the value rules
       // only the fields written as several values (#852).
-      const customTarget = rule.kind === "format" && String(rule.scope || "").startsWith("custom:");
+      const customTarget =
+        rule.kind === "format" && rule.scope !== LYRICS_FIELD && String(rule.scope || "").startsWith("custom:");
       const targets = VALUE_RULE_KINDS.includes(rule.kind)
         ? MULTI_VALUE_FIELDS.map((key) => [key, fieldLabel(key)])
         : rule.kind === "format"
-          ? [...EXTENDED_FIELDS.map(([key]) => [key, fieldLabel(key)]), [CUSTOM_TARGET, t("chain.customField")]]
+          ? [
+              ...EXTENDED_FIELDS.map(([key]) => [key, fieldLabel(key)]),
+              [LYRICS_FIELD, fieldLabel(LYRICS_FIELD)],
+              [CUSTOM_TARGET, t("chain.customField")],
+            ]
           : scopeOptions();
       for (const [value, label] of targets) {
         const opt = document.createElement("option");

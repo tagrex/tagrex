@@ -23,9 +23,9 @@ use tagrex_commands::{
     ActionGroupDto, AddFolderDto, AlignMatchDto, App, AppError, BatchDto, BlockTargetsDto,
     CandidateDto, CoverArtDto, CoverExportDto, CoverSummaryDto, DropResultDto, DuplicateFileDto,
     DuplicateGroupDto, ErrorDto, FileDetailsDto, ImportFieldDto, ImportSelectionDto,
-    ImportTrackDto, ListProgress, ListingDto, NameProbeDto, NameProbesDto, PairingDto,
-    PlaceholderDto, PlanDto, ProviderHub, ReleaseDto, SaveImagesDto, SearchQueryDto, SettingsDto,
-    TagEditDto, TextLinesDto, TextProbeDto, TrackDto, TransformRuleDto, UndoReportDto,
+    ImportTrackDto, ListProgress, ListingDto, LyricsExportDto, NameProbeDto, NameProbesDto,
+    PairingDto, PlaceholderDto, PlanDto, ProviderHub, ReleaseDto, SaveImagesDto, SearchQueryDto,
+    SettingsDto, TagEditDto, TextLinesDto, TextProbeDto, TrackDto, TransformRuleDto, UndoReportDto,
 };
 use tagrex_core::plan::UndoMode;
 use tagrex_player::{Player, PlayerStatus};
@@ -1143,6 +1143,41 @@ async fn probe_tags_from_names(
             with_app(&state, |app| {
                 app.probe_tags_from_names(&mask, &paths)
                     .map_err(ErrorDto::from)
+            })
+        })
+        .await
+}
+
+/// Lyrics from the `.lrc` or `.txt` file next to each track (#1036).
+#[tauri::command]
+async fn preview_import_lyrics(
+    state: State<'_, AppState>,
+    paths: Vec<String>,
+) -> Result<PlanDto, ErrorDto> {
+    let state = state.inner().clone();
+    SESSION_QUEUE
+        .run(move || {
+            let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+            with_app(&state, |app| {
+                app.preview_import_lyrics(&paths).map_err(ErrorDto::from)
+            })
+        })
+        .await
+}
+
+/// Lyrics to a `.txt` file next to each track (#1036).
+#[tauri::command]
+async fn export_lyrics(
+    state: State<'_, AppState>,
+    paths: Vec<String>,
+    overwrite: bool,
+) -> Result<LyricsExportDto, ErrorDto> {
+    let state = state.inner().clone();
+    SESSION_QUEUE
+        .run(move || {
+            let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+            with_app(&state, |app| {
+                app.export_lyrics(&paths, overwrite).map_err(ErrorDto::from)
             })
         })
         .await
@@ -3272,6 +3307,8 @@ fn main() {
             probe_tags_from_names,
             probe_text_lines,
             preview_tags_from_text,
+            preview_import_lyrics,
+            export_lyrics,
             probe_tags_from_text,
             read_text_list,
             suggest_text_list_mask,

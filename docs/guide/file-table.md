@@ -211,6 +211,10 @@ for a file with embedded cover art and a struck-through one, in red, for a file
 without; sorting by it puts the files without a cover first. A file whose tags
 could not be read is never counted as missing a cover.
 
+**Lyrics** shows the first line of the lyrics, and its tooltip shows the whole
+text. The filter searches the whole text. Edit the lyrics in
+[EDITOR](tagger.md#lyrics), not in the cell.
+
 ### A column of your own
 
 **Add column…** at the bottom of the columns menu defines a column whose value is

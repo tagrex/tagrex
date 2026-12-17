@@ -147,6 +147,10 @@ Presets run in list order as a single plan, each seeing what the previous one
 did — so one that lower-cases the file name and one that rewrites the extension
 compose into one rename instead of the second discarding the first.
 
+**All tags** does not include the lyrics. Such rules are for names and numbers:
+**Standard values** would put a whole song on one line. To change the lyrics,
+aim a rule at **Lyrics**.
+
 ### The shipped presets
 
 | Preset | Scope | What it does |

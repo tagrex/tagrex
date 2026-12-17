@@ -18,6 +18,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   MusicBrainz, Beatport, Bandcamp and Soundeo through the provider crates,
   and opens an issue when a field that TagRex maps stops coming back
   ([#1037](https://github.com/tagrex/tagrex/issues/1037)).
+- EDITOR has a Lyrics field of several lines, and the file table has a Lyrics
+  column, off by default, that shows the first line. The filter searches the
+  whole text with `lyrics:`, and a rule of a preset can be aimed at Lyrics
+  ([#1035](https://github.com/tagrex/tagrex/issues/1035)).
+- Lyrics can be imported for all selected files from the `.lrc` or `.txt` file
+  of the same name next to each, through the preview. The timestamps and ID
+  tags of an `.lrc` file are left out. They can also be exported to `.txt`
+  files, and TagRex asks before it replaces one
+  ([#1036](https://github.com/tagrex/tagrex/issues/1036)).
 
 ### Changed
 
@@ -29,6 +38,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   so it shows as a field of its own, `TXXX:LYRICS` or `----:LYRICS`. A saved
   custom column or preset that names one of the old names no longer matches
   ([#1034](https://github.com/tagrex/tagrex/issues/1034)).
+- A rule on all tags leaves the lyrics alone. "Standard values", for example,
+  put a whole song on one line. A rule aimed at Lyrics still changes them
+  ([#1035](https://github.com/tagrex/tagrex/issues/1035)).
 - A tag or cover write to an MKA file with no room for it now makes room
   instead of refusing: the audio moves as a whole, and every seek entry, cue
   point and cluster position follows it. This also covers a file without a

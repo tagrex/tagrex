@@ -195,6 +195,8 @@ with a count; choosing one narrows the table to the files it flags.
   that maps to nothing and a live read-out of what the pattern is pulling out.
   **FROM TEXT** does the same with a pasted or opened tracklist, one line per
   selected file, skipping the headings and side labels the mask doesn't fit.
+  **EDITOR** also holds the lyrics, with a bulk import from `.lrc` and `.txt`
+  files next to the audio.
 - **RENAMER** — rename files and sort them into folders from one mask
   (`%artist% - %title%`; a `/` in it makes subfolders), with conditional `[...]`
   sections, zero-padding, `%field:width%` and the function language below. What
@@ -350,9 +352,9 @@ and Linux.
   playback history.
 - **Not an audio processor.** No format conversion, no ReplayGain analysis
   (at least initially — see the architecture doc for what is deferred).
-- **Not a lyrics editor.** Lyrics a file already carries read and write like any
-  other tag field, but there is no multi-line editor for them and no batch
-  import — that is a listening feature, and this is a tool for metadata in bulk.
+- **Not a lyrics finder.** Lyrics can be edited, imported from `.lrc` and `.txt`
+  files next to the audio, and exported to them. TagRex does not look them up
+  online and does not write synchronised lyrics.
 - **Not a CUE splitter.** Importing a CUE sheet only pays off if the continuous
   mix it describes is cut into tracks, which is an audio operation rather than a
   metadata one. Writing a CUE *out* of a file list is a different matter.

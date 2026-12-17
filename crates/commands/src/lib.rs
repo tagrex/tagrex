@@ -15,6 +15,7 @@
 mod analysis_store;
 mod field_rules;
 mod listing_store;
+mod lyrics;
 mod output;
 mod read_cache;
 pub use analysis_store::{AnalysisRow, AnalysisStore};
@@ -735,6 +736,22 @@ pub enum PlanMessage {
     NoFolderImage {
         files: usize,
     },
+    /// Each file's lyrics from the `.lrc` or `.txt` next to it (#1036).
+    ImportLyrics,
+    /// A note: files with no lyrics file next to them (#1036).
+    NoLyricsFile {
+        files: usize,
+    },
+    /// A note: files whose lyrics file was not read, too large to be lyrics or
+    /// refused by the system (#1036).
+    LyricsFileUnread {
+        files: usize,
+    },
+    /// A note: files whose lyrics came without the timestamps the `.lrc` had
+    /// (#1036).
+    LyricsTimesRemoved {
+        files: usize,
+    },
     /// A note: files a rule's extraction mask did not fit (#851).
     NotExtracted {
         files: usize,
@@ -790,6 +807,10 @@ impl PlanMessage {
             Self::CoverNotShrunk { .. } => "plan.coverNotShrunk",
             Self::CoverNotFitted { .. } => "plan.coverNotFitted",
             Self::NoFolderImage { .. } => "plan.noFolderImage",
+            Self::ImportLyrics => "plan.importLyrics",
+            Self::NoLyricsFile { .. } => "plan.noLyricsFile",
+            Self::LyricsFileUnread { .. } => "plan.lyricsFileUnread",
+            Self::LyricsTimesRemoved { .. } => "plan.lyricsTimesRemoved",
             Self::NotExtracted { .. } => "plan.notExtracted",
             Self::ImagesSize { .. } => "plan.imagesSize",
             Self::Interrupted => "plan.interrupted",
@@ -840,6 +861,9 @@ impl PlanMessage {
             Self::EditTagsWithCover { files }
             | Self::CarryingExtras { files }
             | Self::NoFolderImage { files }
+            | Self::NoLyricsFile { files }
+            | Self::LyricsFileUnread { files }
+            | Self::LyricsTimesRemoved { files }
             | Self::NotExtracted { files } => Some(*files as u64),
             Self::SetCoverImages { images }
             | Self::CoverNotShrunk { images }
@@ -904,6 +928,19 @@ impl PlanMessage {
             Self::NoFolderImage { files } => match files {
                 1 => "1 file has no image in its folder".to_string(),
                 n => format!("{n} files have no image in their folder"),
+            },
+            Self::ImportLyrics => "Import lyrics from files".to_string(),
+            Self::NoLyricsFile { files } => match files {
+                1 => "1 file has no lyrics file next to it".to_string(),
+                n => format!("{n} files have no lyrics file next to them"),
+            },
+            Self::LyricsFileUnread { files } => match files {
+                1 => "the lyrics file of 1 file is unreadable or over 1 MB".to_string(),
+                n => format!("the lyrics files of {n} files are unreadable or over 1 MB"),
+            },
+            Self::LyricsTimesRemoved { files } => match files {
+                1 => "timestamps removed from the lyrics of 1 file".to_string(),
+                n => format!("timestamps removed from the lyrics of {n} files"),
             },
             Self::NotExtracted { files } => match files {
                 1 => "1 file the extraction mask does not fit".to_string(),
@@ -1346,6 +1383,28 @@ pub struct TagEditDto {
 pub struct CoverExportDto {
     pub written: Vec<String>,
     pub skipped_no_cover: Vec<String>,
+}
+
+/// Result of exporting lyrics to `.txt` files next to the audio (#1036).
+/// `conflicts` non-empty means NOTHING was written: those files exist already
+/// and the caller should confirm before exporting with `overwrite`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LyricsExportDto {
+    pub written: Vec<String>,
+    pub conflicts: Vec<String>,
+    /// Audio files that hold no lyrics.
+    pub skipped_no_lyrics: Vec<String>,
+    /// Audio files whose `.txt` went to another file of the same name with
+    /// other lyrics (`Song.flac` beside `Song.mp3`).
+    pub same_name: Vec<String>,
+    pub failed: Vec<LyricsExportFailureDto>,
+}
+
+/// A file whose lyrics could not be exported, and why.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LyricsExportFailureDto {
+    pub path: String,
+    pub message: String,
 }
 
 /// Result of saving a release's images to disk (#102). `conflicts` non-empty
@@ -4769,7 +4828,7 @@ impl App {
             let mut tag_changes = Vec::new();
             for (field, value) in &track.tags {
                 let key = field.to_storage_key();
-                if scope != "tags" && scope != key {
+                if !scope_covers(scope, &key) {
                     continue;
                 }
                 let transformed = chain.apply(value);
@@ -4905,7 +4964,7 @@ impl App {
                     }
                     scope => {
                         for (field, value) in tags.iter_mut() {
-                            if scope == "tags" || scope == field.to_storage_key() {
+                            if scope_covers(scope, &field.to_storage_key()) {
                                 *value = chain.apply(value);
                             }
                         }
@@ -5014,7 +5073,7 @@ impl App {
                 let field = TagField::from_storage_key(key).to_storage_key();
                 let cleaned = chains
                     .iter()
-                    .filter(|(scope, _)| scope == "tags" || *scope == field)
+                    .filter(|(scope, _)| scope_covers(scope, &field))
                     .fold(value.clone(), |value, (_, chain)| chain.apply(&value));
                 (key.clone(), cleaned)
             })
@@ -5176,7 +5235,7 @@ impl App {
                     scope => {
                         if let Some((_, tags, touched)) = full.as_mut() {
                             for field in touched.iter() {
-                                if scope != "tags" && scope != field.to_storage_key() {
+                                if !scope_covers(scope, &field.to_storage_key()) {
                                     continue;
                                 }
                                 if let Some(value) = tags.get_mut(field) {
@@ -5186,7 +5245,7 @@ impl App {
                             continue;
                         }
                         for field in tag_changes.iter_mut() {
-                            if scope != "tags" && scope != field.field {
+                            if !scope_covers(scope, &field.field) {
                                 continue;
                             }
                             // Only a value the plan actually proposes. A change
@@ -5788,6 +5847,82 @@ impl App {
             notes.push(PlanMessage::NoFolderImage { files: without });
         }
         Ok(self.plan(PlanMessage::EmbedFolderCovers, notes, changes, false))
+    }
+
+    /// Preview each file's lyrics from the `.lrc` or `.txt` file of the same
+    /// name next to it (#1036), without writing. A file with no such file, or
+    /// with one that has no text, is left out and counted in a note: an empty
+    /// file never clears the lyrics a track has.
+    pub fn preview_import_lyrics(&self, paths: &[PathBuf]) -> Result<PlanDto, AppError> {
+        let field = TagField::Custom(tagrex_core::model::LYRICS.to_string());
+        let mut files = lyrics::LyricsFiles::default();
+        let mut changes = Vec::new();
+        // A locked field takes nothing, so nothing was removed for it either.
+        let locked = self
+            .locked_fields
+            .borrow()
+            .contains(&field.to_storage_key());
+        let mut without = 0;
+        let mut unread = 0;
+        let mut times_removed = 0;
+        for path in paths {
+            let Ok(track) = self.read_cached(path) else {
+                continue;
+            };
+            let found = match files.read_for(path) {
+                lyrics::Lyrics::Found(found) => found,
+                lyrics::Lyrics::Missing => {
+                    without += 1;
+                    continue;
+                }
+                lyrics::Lyrics::Unread => {
+                    unread += 1;
+                    continue;
+                }
+            };
+            if found.passed_unread {
+                unread += 1;
+            }
+            let old = track.tags.get(&field).cloned();
+            if old
+                .as_deref()
+                .is_some_and(|old| lyrics::with_line_feeds(old) == found.text)
+            {
+                continue;
+            }
+            if found.times_removed && !locked {
+                times_removed += 1;
+            }
+            changes.push(FileChangeDto {
+                path: path.to_string_lossy().into_owned(),
+                rename_to: None,
+                tag_changes: vec![FieldChangeDto::new(
+                    field.to_storage_key(),
+                    old,
+                    Some(found.text),
+                )],
+                cover_change: None,
+                sidecar_renames: Vec::new(),
+                block_changes: Vec::new(),
+                copy: false,
+                rename_root: None,
+                creates_folder: false,
+                folder_extras: Vec::new(),
+            });
+        }
+        let mut notes = Vec::new();
+        if times_removed > 0 {
+            notes.push(PlanMessage::LyricsTimesRemoved {
+                files: times_removed,
+            });
+        }
+        if without > 0 {
+            notes.push(PlanMessage::NoLyricsFile { files: without });
+        }
+        if unread > 0 {
+            notes.push(PlanMessage::LyricsFileUnread { files: unread });
+        }
+        Ok(self.plan(PlanMessage::ImportLyrics, notes, changes, false))
     }
 
     /// Whether any of `paths` has an image in its folder to embed (#824): what
@@ -6428,6 +6563,91 @@ impl App {
             written,
             skipped_no_cover,
         })
+    }
+
+    /// Export the lyrics of each of `paths` to a `.txt` file of the same name
+    /// next to it (#1036), in UTF-8 and as the tag holds them. The audio files
+    /// are only read.
+    ///
+    /// When a file to write exists and `overwrite` is off, nothing is written
+    /// and the names come back for the user to confirm. The files are written
+    /// one by one, so one that cannot be written does not hold back the rest.
+    pub fn export_lyrics(
+        &self,
+        paths: &[PathBuf],
+        overwrite: bool,
+    ) -> Result<LyricsExportDto, AppError> {
+        let field = TagField::Custom(tagrex_core::model::LYRICS.to_string());
+        let name = |path: &Path| path.to_string_lossy().into_owned();
+        let mut result = LyricsExportDto::default();
+        let mut planned: Vec<(&Path, PathBuf, String)> = Vec::new();
+        // By name without case and in one Unicode spelling: `Song.txt` and
+        // `song.txt` are one file on most Macs and PCs.
+        let key = |target: &Path| lyrics::one_spelling(target.as_os_str()).to_lowercase();
+        let mut taken: HashMap<String, usize> = HashMap::new();
+        for path in paths {
+            let track = match self.read_cached(path) {
+                Ok(track) => track,
+                Err(error) => {
+                    result.failed.push(LyricsExportFailureDto {
+                        path: name(path),
+                        message: error.to_string(),
+                    });
+                    continue;
+                }
+            };
+            let Some(text) = track
+                .tags
+                .get(&field)
+                .filter(|text| !text.trim().is_empty())
+            else {
+                result.skipped_no_lyrics.push(name(path));
+                continue;
+            };
+            let Some(stem) = path.file_stem() else {
+                continue;
+            };
+            self.validate_image_target(path)?;
+            let mut file_name = stem.to_os_string();
+            file_name.push(".txt");
+            let target = path.with_file_name(file_name);
+            match taken.get(&key(&target)) {
+                Some(&first)
+                    if lyrics::with_line_feeds(&planned[first].2)
+                        == lyrics::with_line_feeds(text) => {}
+                Some(_) => result.same_name.push(name(path)),
+                None => {
+                    taken.insert(key(&target), planned.len());
+                    planned.push((path, target, text.clone()));
+                }
+            }
+        }
+        // Only a plain file is a conflict to confirm. Anything else with the
+        // name (a folder, a link) is never replaced and fails below.
+        let exists = |target: &Path| {
+            std::fs::symlink_metadata(target).is_ok_and(|metadata| metadata.is_file())
+        };
+        if !overwrite {
+            result.conflicts = planned
+                .iter()
+                .filter(|(_, target, _)| exists(target))
+                .map(|(_, target, _)| name(target))
+                .collect();
+            if !result.conflicts.is_empty() {
+                return Ok(result);
+            }
+        }
+        for (path, target, text) in planned {
+            let output = [(target.clone(), text.into_bytes())];
+            match output::write_batch(&self.library_root, &output, overwrite) {
+                Ok(()) => result.written.push(name(&target)),
+                Err(error) => result.failed.push(LyricsExportFailureDto {
+                    path: name(path),
+                    message: error.to_string(),
+                }),
+            }
+        }
+        Ok(result)
     }
 
     /// Resolve an export target inside the opened library. The name must be a
@@ -8884,6 +9104,19 @@ pub fn transform_sample(
         }
     }
     Ok(out)
+}
+
+/// Whether a text rule with this target changes the field `key` (#1035). "All
+/// tags" leaves the lyrics alone: such rules are for names and numbers, and one
+/// that collapses white space would put a whole song on one line. A rule
+/// changes the lyrics when it names them.
+fn scope_covers(scope: &str, key: &str) -> bool {
+    scope == key || (scope == "tags" && key != lyrics_key())
+}
+
+/// The storage key of the portable lyrics field (#1034).
+fn lyrics_key() -> String {
+    TagField::Custom(tagrex_core::model::LYRICS.to_string()).to_storage_key()
 }
 
 /// Turn the UI's rule list into a transform chain, rejecting a malformed rule

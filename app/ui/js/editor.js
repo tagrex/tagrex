@@ -18,7 +18,9 @@ import {
   trackAt,
   tracks,
 } from "./state.js";
-import { EXTENDED_FIELDS, customLabel, fieldLabel as catalogueLabel } from "./fields.js";
+import { EXTENDED_FIELDS, LYRICS_FIELD, customLabel, fieldLabel as catalogueLabel } from "./fields.js";
+import { exportLyrics, importLyrics } from "./lyrics.js";
+import { keepLineBreaks } from "./lyricstext.js";
 import { isFieldLocked, lockButton } from "./locks.js";
 import { hooks } from "./hooks.js";
 import { presetsFor } from "./chains.js";
@@ -523,6 +525,8 @@ function renderFieldEditor(paths) {
   const standardRows = EXTENDED_FIELDS.filter(([key]) => !EDITOR_CORE_KEYS.includes(key)).map(
     ([key]) => ({ key, label: catalogueLabel(key) })
   );
+  // The lyrics have a row of their own below (#1035).
+  customs.delete(LYRICS_FIELD);
   const promoted = [];
   const advancedRows = [];
   for (const key of [...customs].sort()) {
@@ -532,7 +536,7 @@ function renderFieldEditor(paths) {
     else advancedRows.push({ key, label: raw });
   }
   promoted.sort((a, b) => a.label.localeCompare(b.label));
-  standardRows.push(...promoted);
+  standardRows.push(...promoted, { key: LYRICS_FIELD, label: catalogueLabel(LYRICS_FIELD), multiline: true });
 
   body.appendChild(fieldGroup(tr("editor.group.core"), coreRows, paths, "core"));
   body.appendChild(fieldGroup(tr("editor.group.standard"), standardRows, paths, "standard"));
@@ -576,19 +580,39 @@ function fieldGroup(title, rows, paths, kind) {
   const grid = document.createElement("div");
   grid.className = "fe-grid";
   for (const r of rows) {
-    grid.appendChild(r.duo ? fieldDuoRow(r.duo, paths) : fieldRow(r.key, r.label, paths));
+    grid.appendChild(r.duo ? fieldDuoRow(r.duo, paths) : fieldRow(r.key, r.label, paths, r.multiline));
   }
   group.appendChild(grid);
   return group;
 }
 
-function fieldRow(key, label, paths) {
+// The actions under the Lyrics field (#1036): the files next to the audio.
+function lyricsActions() {
+  const box = document.createElement("span");
+  box.className = "fe-actions";
+  const action = (name, icon, run) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn-sm with-ico";
+    button.innerHTML = `${ico(icon)}<span>${escapeHtml(tr(`lyrics.${name}`))}</span>`;
+    button.title = tr(`lyrics.${name}Title`);
+    button.addEventListener("click", run);
+    box.append(button);
+  };
+  action("import", "doc", importLyrics);
+  action("export", "export", exportLyrics);
+  return box;
+}
+
+// `multiline` makes the value a text area, where Enter starts a new line
+// (#1035).
+function fieldRow(key, label, paths, multiline = false) {
   const values = new Set(paths.map((path) => currentFieldValue(path, key)));
   const shared = values.size === 1 ? [...values][0] : null;
   const numeric = EDITOR_NUMERIC_KEYS.has(key);
 
   const row = document.createElement("div");
-  row.className = "fe-row";
+  row.className = "fe-row" + (multiline ? " multiline" : "");
 
   const marker = document.createElement("span");
   marker.className = "fe-marker";
@@ -601,8 +625,11 @@ function fieldRow(key, label, paths) {
   const cell = document.createElement("span");
   cell.className = "fe-cell" + (numeric ? " num" : "");
 
-  const input = document.createElement("input");
-  input.type = "text";
+  const input = document.createElement(multiline ? "textarea" : "input");
+  if (multiline) {
+    input.rows = 6;
+    input.setAttribute("aria-label", label);
+  } else input.type = "text";
   input.className = "field-input" + (numeric ? " num" : "");
   input.dataset.key = key;
   input.spellcheck = false;
@@ -658,7 +685,7 @@ function fieldRow(key, label, paths) {
   });
 
   input.addEventListener("input", () => {
-    stagedFields.set(key, input.value);
+    stagedFields.set(key, multiline ? keepLineBreaks(input.value, shared) : input.value);
     row.classList.remove("multiple");
     input.classList.remove("multiple");
     row.classList.add("dirty");
@@ -676,6 +703,7 @@ function fieldRow(key, label, paths) {
   field.className = "fe-field" + (numeric ? " num" : "");
   field.append(input, clear);
   cell.append(field, hint);
+  if (key === LYRICS_FIELD) cell.append(lyricsActions());
   row.append(marker, labelCell, cell, lockButton([key], label, refreshFieldEditor));
   return row;
 }

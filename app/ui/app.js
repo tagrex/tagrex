@@ -112,7 +112,15 @@ import {
 import { refreshGenerator, syncTransformPlacement } from "./js/generator.js";
 import { initActionGroups, initBuiltinGroups } from "./js/chain.js";
 import { migrateChains } from "./js/chains.js";
-import { EXTENDED_FIELDS, KNOWN_CUSTOM_LABELS, VIRTUAL_COLUMNS, fieldLabel } from "./js/fields.js";
+import {
+  EXTENDED_FIELDS,
+  KNOWN_CUSTOM_LABELS,
+  LYRICS_COLUMN,
+  LYRICS_FIELD,
+  VIRTUAL_COLUMNS,
+  fieldLabel,
+} from "./js/fields.js";
+import { firstLine, stagedTitle } from "./js/lyricstext.js";
 import { initPlaceholderReference } from "./js/placeholders.js";
 import { initMaskPresets } from "./js/maskpresets.js";
 import { initTooltips } from "./js/tooltip.js";
@@ -292,7 +300,21 @@ function virtualCellText(track, key, pending) {
   if (key === "length") return track.duration_secs == null ? "" : fmtTime(track.duration_secs);
   if (key === "tagtypes") return tagBlockSummary(track);
   if (key === "cover") return msg(`cover.cell.${coverState(track)}`);
+  if (key === LYRICS_COLUMN) return firstLine(lyricsOf(track, pending));
   return null;
+}
+
+// The whole lyrics of a file (#1035), a pending edit laid over the file's.
+function lyricsOf(track, pending) {
+  return (pending && pending.has(LYRICS_FIELD) ? pending.get(LYRICS_FIELD) : track.tags[LYRICS_FIELD]) || "";
+}
+
+// The Lyrics cell (#1035) shows one line; the tooltip holds the whole text. Not
+// muted like the derived columns: it is a tag, only not one to type in a cell.
+function paintLyricsCell(td, track, pending) {
+  const text = lyricsOf(track, pending);
+  td.className = text === (track.tags[LYRICS_FIELD] || "") ? "lyrics-cell" : "lyrics-cell dirty";
+  if (text) td.title = text;
 }
 
 // The text of a number/total column (#972), pending edits laid over the file's
@@ -376,6 +398,7 @@ function sortValue(track, key) {
   // Ascending puts the files without a cover first, then the ones not known,
   // which is where you would go looking for them (#730).
   if (key === "cover") return String(["missing", "unknown", "embedded"].indexOf(coverState(track)));
+  if (key === LYRICS_COLUMN) return lyricsOf(track).trim().toLowerCase();
   // By number, then total (#972); the caller compares in natural order.
   const pair = pairFieldsOf(key);
   if (pair) return pairSortValue(track.tags[pair[0]], track.tags[pair[1]]);
@@ -388,6 +411,8 @@ function sortValue(track, key) {
 // sort use, so a field-scoped filter (`position:B1`) sees what the eye sees.
 function fieldValue(track, key) {
   if (key === "file") return fileName(track.path);
+  // The whole text, where the cell shows one line of it (#1035).
+  if (key === LYRICS_COLUMN) return lyricsOf(track, edits.get(track.path));
   const derived = virtualCellText(track, key, edits.get(track.path));
   if (derived !== null) return derived;
   const pair = pairCellText(track, key, edits.get(track.path));
@@ -747,6 +772,7 @@ function buildTrackRow(track, groupKey) {
       td.className = "position-cell";
       td.textContent = derived;
       if (field === "cover") paintCoverCell(td, track);
+      if (field === LYRICS_COLUMN) paintLyricsCell(td, track, pending);
       tr.appendChild(td);
       continue;
     }
@@ -800,6 +826,7 @@ function fillDiffRow(tr, track) {
         td.className = "position-cell";
         td.textContent = derived;
         if (field === "cover") paintCoverCell(td, track);
+        if (field === LYRICS_COLUMN) paintLyricsCell(td, track, pending);
       } else if (pairFieldsOf(field)) {
         td.className = "pair-cell";
         td.textContent = pairCellText(track, field, null);
@@ -822,6 +849,11 @@ function fillDiffRow(tr, track) {
     diffFileCellHtml(change, track);
   for (const field of visibleColumns) {
     if (field === "file") continue;
+    // A change to the lyrics shows in their column (#1035).
+    if (field === LYRICS_COLUMN) {
+      tr.appendChild(diffTd(change, LYRICS_FIELD, track));
+      continue;
+    }
     const derived = virtualCellText(track, field, pending);
     if (derived !== null) {
       const td = document.createElement("td");
@@ -843,12 +875,20 @@ function diffTd(change, field, track) {
   const cell = diffCell(change, field, track);
   const td = document.createElement("td");
   td.className = cell.cls;
-  if (cell.title) td.title = cell.title;
-  td.textContent = cell.text;
+  // A value of several lines is cut to its first one, and the tooltip holds the
+  // new text whole (#1035).
+  td.textContent = firstLine(cell.text);
+  // Two texts of several lines in one tooltip are hard to tell apart, so the
+  // old one is cut to its first line then.
+  const severalLines = (value) => /[\r\n]/.test(value || "");
+  const both = cell.cls === "dirty" && severalLines(cell.text) && severalLines(cell.old);
+  const note = both ? msg("app.was", { old: firstLine(cell.old) }) : cell.title;
+  const title = stagedTitle(cell.text, note, field === LYRICS_FIELD);
+  if (title) td.title = title;
   if (cell.old) {
     const old = document.createElement("span");
     old.className = "cell-old";
-    old.textContent = cell.old;
+    old.textContent = firstLine(cell.old);
     td.appendChild(old);
   }
   return td;
@@ -1328,7 +1368,8 @@ function mountMeasureRows(keys) {
     const best = [];
     for (const item of viewItems) {
       if (item.kind !== "track") continue;
-      const length = fieldValue(item.track, key).length;
+      const value = fieldValue(item.track, key);
+      const length = (key === LYRICS_COLUMN ? firstLine(value) : value).length;
       if (best.length < MEASURE_CANDIDATES) {
         best.push({ length, item });
         best.sort((a, b) => a.length - b.length);
@@ -1889,6 +1930,7 @@ function fieldsWithoutColumn(plan) {
   const custom = [...changed].filter((key) => !known.includes(key)).sort();
   // A number/total column on screen shows both of its fields (#972).
   const shown = new Set(visibleColumns.flatMap((key) => pairFieldsOf(key) || [key]));
+  if (shown.has(LYRICS_COLUMN)) shown.add(LYRICS_FIELD);
   return [...known, ...custom].filter((key) => !shown.has(key));
 }
 
@@ -5120,6 +5162,7 @@ initFilterSuggest(el("filter"), el("filter").parentElement, {
   isKey: (key) => allColumnKeys().includes(key),
   valueOf: fieldValue,
   isRangeColumn: (key) => RANGE_COLUMNS.has(key),
+  offersValues: (key) => key !== LYRICS_COLUMN,
   numberOf: (track, key, text) => (key === "length" ? track.duration_secs : leadingNumber(text)),
   formatNumber: (key, n) => (key === "length" ? fmtTime(n) : String(n)),
   // A chosen value matches the whole field (#993), so the table shows the

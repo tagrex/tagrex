@@ -93,6 +93,11 @@ const mockPlayer = {
   },
 };
 
+// "All tags" leaves the lyrics alone, as in the backend (#1035).
+function mockScopeCovers(scope, field) {
+  return scope === field || (scope === "tags" && field !== "custom:LYRICS");
+}
+
 // Compact Camelot/Open Key/musical converter — the browser-only mirror of the
 // backend KeyNotation step, so the transform preview shows real conversions.
 // A representative Cyrillic/Greek transliteration for the dev mock only (#72);
@@ -311,7 +316,7 @@ function mockInvoke(cmd, args) {
       // so the Tag types column and the editor's line have something to show.
       // The first carries a `cover` so the editor's cover well and the player's
       // now-playing thumbnail (#275) both have embedded art to show in browser-dev.
-      { path: "/music/01 - the x factor - desert rain.mp3", format: "Mp3", duration_secs: 278, cover: "#2f6f4f", has_cover: true, tag_blocks: [{ label: "ID3v2", kind: "id3v2", read_from: true }], tags: { artist: "The X Factor", title: "Desert Rain", album: "La Bush", year: "1996" } },
+      { path: "/music/01 - the x factor - desert rain.mp3", format: "Mp3", duration_secs: 278, cover: "#2f6f4f", has_cover: true, tag_blocks: [{ label: "ID3v2", kind: "id3v2", read_from: true }], tags: { artist: "The X Factor", title: "Desert Rain", album: "La Bush", year: "1996", "custom:LYRICS": "Rain on the desert\r\nFalling again\r\n\r\n[Chorus: Both]\r\nDesert rain" } },
       { path: "/music/02 - wish mountain - radio.mp3", format: "Mp3", duration_secs: 142, has_cover: false, tag_blocks: [{ label: "ID3v2", kind: "id3v2", read_from: true }, { label: "ID3v1", kind: "id3v1", read_from: false }], tags: { artist: "Wish Mountain", title: "Radio", album: "La Bush", year: "1996" } },
       { path: "/music/03 - u-hi - feel it.mp3", format: "Mp3", duration_secs: 605, tag_blocks: [{ label: "ID3v2", kind: "id3v2", read_from: true }, { label: "APE", kind: "ape", read_from: false }], tags: { artist: "U-Hi?", title: "Feel It", album: "La Bush", year: "1996", bpm: "128", isrc: "BEA509600123" } },
     ],
@@ -743,6 +748,33 @@ function mockInvoke(cmd, args) {
         : { subject: mockTypicalLine(lines), fields: [], matched: false };
       return Promise.resolve({ first, tracks: tracks.length, skipped: lines.length - tracks.length });
     }
+    // Lyrics files next to the audio (#1036): every file but the last has one,
+    // and the first export finds a file that exists.
+    case "preview_import_lyrics": {
+      const found = args.paths.slice(0, Math.max(1, args.paths.length - 1));
+      const text = "First line\nSecond line\n\nLast line";
+      const changes = found
+        .map(findTrack)
+        .filter((t) => t && t.tags["custom:LYRICS"] !== text)
+        .map((t) => ({
+          path: t.path,
+          rename_to: null,
+          tag_changes: [{ field: "custom:LYRICS", old: t.tags["custom:LYRICS"] || null, new: text, invalid: false }],
+        }));
+      const missing = args.paths.length - found.length;
+      const notes = [{ code: "plan.lyricsTimesRemoved", args: {}, count: changes.length }];
+      if (missing) notes.push({ code: "plan.noLyricsFile", args: {}, count: missing });
+      return Promise.resolve(plan("Import lyrics from files", { code: "plan.importLyrics" }, changes, notes));
+    }
+    case "export_lyrics": {
+      const withText = args.paths.map(findTrack).filter((t) => t && t.tags["custom:LYRICS"]);
+      const targets = withText.map((t) => t.path.replace(/\.[^.]+$/, ".txt"));
+      const result = { written: [], conflicts: [], skipped_no_lyrics: [], same_name: [], failed: [] };
+      result.skipped_no_lyrics = args.paths.filter((p) => !withText.some((t) => t.path === p));
+      if (args.overwrite) result.written = targets;
+      else result.conflicts = targets;
+      return Promise.resolve(result);
+    }
     case "preview_tags_from_text": {
       const tracks = args.text
         .split(/\r?\n/)
@@ -816,7 +848,7 @@ function mockInvoke(cmd, args) {
           }
           const tag_changes = [];
           for (const [field, value] of Object.entries(t.tags)) {
-            if (args.scope !== "tags" && args.scope !== field) continue;
+            if (!mockScopeCovers(args.scope, field)) continue;
             const next = applyRules(value);
             if (next !== value) tag_changes.push({ field, old: value, new: next });
           }
@@ -851,7 +883,7 @@ function mockInvoke(cmd, args) {
                 if (next.trim() && !/[/\\.]/.test(next)) ext = next;
               } else {
                 for (const [field, value] of Object.entries(tags)) {
-                  if (seg.scope !== "tags" && seg.scope !== field) continue;
+                  if (!mockScopeCovers(seg.scope, field)) continue;
                   tags[field] = mockApplyRules(value, seg.rules);
                 }
               }
@@ -875,7 +907,7 @@ function mockInvoke(cmd, args) {
         for (const seg of mockSegments(group)) {
           if (seg.scope === "filename" || seg.scope === "fileext") continue;
           for (const [field, value] of Object.entries(out)) {
-            if (seg.scope !== "tags" && seg.scope !== field) continue;
+            if (!mockScopeCovers(seg.scope, field)) continue;
             out[field] = mockApplyRules(value, seg.rules);
           }
         }
@@ -913,7 +945,7 @@ function mockInvoke(cmd, args) {
                 if (next.trim() && !/[/\.]/.test(next)) ext = next;
               } else {
                 for (const t of tag_changes) {
-                  if (seg.scope !== "tags" && seg.scope !== t.field) continue;
+                  if (!mockScopeCovers(seg.scope, t.field)) continue;
                   if (t.new != null) t.new = mockApplyRules(t.new, seg.rules);
                 }
               }
