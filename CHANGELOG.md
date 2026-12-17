@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   shrunk to the cover settings, or the covers removed. They are staged in the
   preview like its other proposals, and the user applies or discards them
   ([#1033](https://github.com/tagrex/tagrex/issues/1033)).
+- A weekly workflow of its own looks up known releases in Discogs,
+  MusicBrainz, Beatport, Bandcamp and Soundeo through the provider crates,
+  and opens an issue when a field that TagRex maps stops coming back
+  ([#1037](https://github.com/tagrex/tagrex/issues/1037)).
 
 ### Changed
 
