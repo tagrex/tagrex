@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A date in a folder name, such as `(2022-10-06) Lessons [KIWI025]`, is no
+  longer taken as the catalog number. It gives the year, and the real number is
+  found after it. A range of years stays in the title
+  ([#1045](https://github.com/tagrex/tagrex/issues/1045)).
 - A Beatport search finds a release by its catalog number, such as
   `00EC3ADB5X`, with `catno:` and without it, and so does **Find online**. The
   number went to the text search of the store, which does not look at catalog

@@ -203,7 +203,8 @@ parentheses or square brackets, such as `(AA 8815)` or `[ISP 1185]`, is offered
 first in the dropdown as `catno:AA 8815`. A group with the word CD is a catalog
 number when a label prefix in capitals or a number of three or more digits is
 beside it, as in `(WARP CD 55)`. `(CD1)`, `(CD 2)` and `(2CD)` stay in the
-title.
+title. A date in brackets, such as `(2022-10-06)`, gives the year and is not a
+catalog number. A range of years, such as `(1990-1995)`, stays in the title.
 
 A `catno:` query searches the catalog number field on Discogs, MusicBrainz and
 Beatport. You can also type `catno:` yourself. On Beatport a number without

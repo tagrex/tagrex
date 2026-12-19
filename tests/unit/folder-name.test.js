@@ -110,3 +110,32 @@ test('a CD word beside a label prefix or a long number is a catalog number (#100
     assert.deepEqual({ text: parts.text, catno: parts.catno }, { text, catno }, name);
   }
 });
+
+test('a date in brackets is the year, never the catalog number (#1045)', () => {
+  for (const [name, text, catno, year] of [
+    ['(2022-10-06) Lessons [KIWI025]', 'Lessons', 'KIWI025', '2022'],
+    ['[2022.10.06] Artist - Title', 'Artist Title', null, '2022'],
+    ['Artist - Title (06.10.2022)', 'Artist Title', null, '2022'],
+    ['Artist - Title (10/25/2022)', 'Artist Title', null, '2022'],
+    ['Artist - Title (2022 10 06)', 'Artist Title', null, '2022'],
+    ['Artist - Title (20221006)', 'Artist Title', null, '2022'],
+    ['Artist - Title (2022-10) (AA 8815)', 'Artist Title', 'AA 8815', '2022'],
+    ['Artist_-_Title-(2022_10_06)-WEB-2022-GRP', 'Artist Title', null, '2022'],
+  ]) {
+    assert.deepEqual(parseFolderName(name), { text, catno, year }, name);
+  }
+});
+
+test('a range of years stays in the title (#1045)', () => {
+  assert.deepEqual(parseFolderName('Artist - Best Of (1990-1995) [CAT 1]'), {
+    text: 'Artist Best Of (1990-1995)',
+    catno: 'CAT 1',
+    year: null,
+  });
+});
+
+test('a number that only resembles a date is a catalog number (#1045)', () => {
+  for (const catno of ['CAT-2001', '202210', '2022-13-06', '45.45.2022', '1234-10-06', '2001-2', '20221399']) {
+    assert.equal(parseFolderName(`Artist - Title (${catno})`).catno, catno);
+  }
+});

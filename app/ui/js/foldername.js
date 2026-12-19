@@ -29,6 +29,34 @@ const TITLE_WORD =
 // a catalog number too (WARP CD 55, CD NTH 8).
 const CD_WORD = /^(?:cd\d*|\d+cd)$/i;
 
+// The year of a date, or null (#1045): year first (2022-10-06, 2022.10.06,
+// 20221006, 2022-10) or year last (06.10.2022, either of day and month first).
+// The month and the day must exist, so a number that only has the shape of a
+// date is not one.
+function dateYear(value) {
+  const first = value.match(/^(\d{4})([\s_.\/-]?)(\d\d)(?:\2(\d\d))?$/);
+  if (first) {
+    const [, year, separator, month, day] = first;
+    // Six digits in a row are a number, not a year and a month.
+    if (!separator && day === undefined) return null;
+    return YEAR.test(year) && isMonthAndDay(month, day ?? "01") ? year : null;
+  }
+  const last = value.match(/^(\d{1,2})([\s_.\/-])(\d{1,2})\2(\d{4})$/);
+  if (!last) return null;
+  const [, a, , b, year] = last;
+  return YEAR.test(year) && (isMonthAndDay(a, b) || isMonthAndDay(b, a)) ? year : null;
+}
+
+function isMonthAndDay(month, day) {
+  return month >= 1 && month <= 12 && day >= 1 && day <= 31;
+}
+
+// 1990-1995: the years a compilation covers, a part of its title.
+function isYearRange(value) {
+  const years = value.split(/\s*-\s*/);
+  return years.length === 2 && years.every((year) => YEAR.test(year));
+}
+
 // A catalog number: one to three words, a digit among them, none of them a
 // title word or a year. A CD word counts as part of a catalog number only
 // beside a label prefix in capitals or a number longer than a disc count
@@ -36,7 +64,7 @@ const CD_WORD = /^(?:cd\d*|\d+cd)$/i;
 function looksLikeCatno(value) {
   const words = value.split(/[\s_]+/).filter(Boolean);
   if (words.length === 0 || words.length > 3 || !/\d/.test(value)) return false;
-  if (words.some((word) => YEAR.test(word))) return false;
+  if (words.some((word) => YEAR.test(word)) || isYearRange(value)) return false;
   const cdWords = words.filter((word) => CD_WORD.test(word));
   const rest = words.filter((word) => !CD_WORD.test(word));
   if (rest.some((word) => TITLE_WORD.test(word))) return false;
@@ -56,7 +84,8 @@ function parseFolderName(name) {
   let year = null;
 
   // Groups in parentheses or square brackets, left to right. [flac] and
-  // [MP3 320] are format and media tags and go. A year is the year. A group
+  // [MP3 320] are format and media tags and go. A year is the year, and so is
+  // the year of a date. A group
   // that looks like a catalog number, (AA 8815) or [ISP 1185], is the catalog
   // number, the first one only. Year and catalog number leave a separator
   // behind so the words on both sides stay apart.
@@ -66,8 +95,9 @@ function parseFolderName(name) {
     if (square !== undefined && words.length > 0 && words.every((word) => FORMAT.test(word) || MEDIA.test(word))) {
       return " ";
     }
-    if (YEAR.test(value)) {
-      year ??= value;
+    const stated = YEAR.test(value) ? value : dateYear(value);
+    if (stated) {
+      year ??= stated;
       return "-";
     }
     if (catno === null && looksLikeCatno(value)) {
