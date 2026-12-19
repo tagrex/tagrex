@@ -10,7 +10,7 @@
 import { el, toast } from "./dom.js";
 import { t, tn } from "./i18n.js";
 import { invoke } from "./invoke.js";
-import { activeRuleCount, onChainChanged, runChainOverPlan } from "./chains.js";
+import { activeRuleCount, onChainChanged, presetsFor, runChainOverPlan } from "./chains.js";
 import { hooks } from "./hooks.js";
 import {
   previewPlan,
@@ -114,10 +114,28 @@ function unrenderedParts(plan) {
 // ---- the open folder itself (#841) ----
 // Named from the tags every file in it shares. The plan renames the folder in
 // one step and lists each file under its new path, so the preview reads like a
-// move; it applies as a whole, and no rule chain runs over it, since a cleaned
-// file path would no longer be the folder's.
+// move; it applies as a whole. The panel's ticked rules go in with the mask
+// (#1042) rather than over the plan, since a cleaned file path would no longer
+// be the folder's.
 function folderPlan(mask = el("folder-mask").value) {
-  return invoke("preview_folder_rename", { mask });
+  return invoke("preview_folder_rename", { mask, groups: presetsFor("renamer") });
+}
+
+// How many rules run on the folder's name: it has no extension, so the rules
+// aimed at that are not among them.
+function folderRuleCount() {
+  return presetsFor("renamer").reduce((n, g) => n + g.rules.filter((r) => r.scope === "filename").length, 0);
+}
+
+// " · incl. 7 rules from ticked presets" after an example, or nothing. The
+// rules run on every rename without being on this panel, so the example says
+// so, or its result reads as the mask's alone.
+function appendRuleNote(box, rules) {
+  if (!rules) return;
+  const note = document.createElement("span");
+  note.className = "mask-example-chain";
+  note.textContent = ` · ${t("renamer.exampleChain", { rules: tn("unit.rule", rules) })}`;
+  box.append(note);
 }
 
 async function previewFolder() {
@@ -128,6 +146,10 @@ async function previewFolder() {
     hooks.renderPreview(previewPlan);
   } catch (e) {
     toast(String(e), true);
+    // A folder rename already staged was built from another mask or other rules
+    // (#1042): left there, Apply would give the folder a name nothing on the
+    // panel gives. Any other staged plan is not this one's to drop.
+    if (previewSource === "folder") hooks.renderPreview(null);
   }
 }
 
@@ -141,6 +163,7 @@ async function refreshFolderExample() {
     const to = plan.folder_rename?.to || "";
     box.textContent = to.split(/[\\/]/).filter(Boolean).pop() || "";
     box.classList.remove("muted");
+    appendRuleNote(box, folderRuleCount());
   } catch (e) {
     box.textContent = String(e);
     box.classList.add("muted");
@@ -298,15 +321,7 @@ async function refreshMaskExample() {
         ? t("renamer.exampleUnrendered", { field: `%${missing}%` })
         : t("renamer.exampleUnchanged");
     box.classList.toggle("muted", !to);
-    // The ticked presets' rules run on every rename without being on this panel,
-    // so the example says so — otherwise its result reads as the mask's alone.
-    const rules = activeRuleCount("renamer");
-    if (rules) {
-      const note = document.createElement("span");
-      note.className = "mask-example-chain";
-      note.textContent = ` · ${t("renamer.exampleChain", { rules: tn("unit.rule", rules) })}`;
-      box.append(note);
-    }
+    appendRuleNote(box, activeRuleCount("renamer"));
   } catch (e) {
     box.textContent = String(e);
     box.classList.add("muted");
@@ -381,6 +396,7 @@ setReorganize(!!readStored(REORGANIZE_STORAGE_KEY));
 onChainChanged("renamer", () => {
   scheduleMaskExample();
   if (previewSource === "rename" && previewPlan?.changes.length) preview();
+  if (previewSource === "folder" && previewPlan?.changes.length) previewFolder();
 });
 
 export { maskPart, planForMask, preview, scheduleMaskExample, syncCarryToggles };

@@ -1059,17 +1059,20 @@ async fn preview_rename(
         .await
 }
 
-/// Rename the open folder itself from a mask (#841).
+/// Rename the open folder itself from a mask (#841), with the file-name rules
+/// of `groups` run on the name (#1042).
 #[tauri::command]
 async fn preview_folder_rename(
     state: State<'_, AppState>,
     mask: String,
+    groups: Vec<ActionGroupDto>,
 ) -> Result<PlanDto, ErrorDto> {
     let state = state.inner().clone();
     SESSION_QUEUE
         .run(move || {
             with_app(&state, |app| {
-                app.preview_folder_rename(&mask).map_err(ErrorDto::from)
+                app.preview_folder_rename(&mask, &groups)
+                    .map_err(ErrorDto::from)
             })
         })
         .await

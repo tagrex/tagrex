@@ -3345,6 +3345,26 @@ impl App {
         portable_file_name(name, self.portable_names.get())
     }
 
+    /// What a chain makes of one folder name. A cleaned folder that would stop
+    /// being one folder (empty, a separator, `.`/`..`) keeps its name instead,
+    /// the same guard the mask applied.
+    fn clean_folder_name(&self, chain: &TransformChain, folder: String) -> String {
+        let next = chain.apply(&folder);
+        let trimmed = next.trim();
+        // Made safe to create too (#679); one that ends up empty keeps its name.
+        let safe = self.safe_name(&next);
+        if !trimmed.is_empty()
+            && trimmed != "."
+            && trimmed != ".."
+            && !next.contains(['/', '\\'])
+            && !safe.is_empty()
+        {
+            safe
+        } else {
+            folder
+        }
+    }
+
     /// The longest file BPM detection should measure (#538), or `None` for no
     /// limit. The measuring runs outside the session, so it asks once up front.
     pub fn bpm_max_length(&self) -> Option<Duration> {
@@ -4314,8 +4334,26 @@ impl App {
     /// the folder's, and a rendered path rather than a name are refused before
     /// anything is staged. The plan renames the folder in one step, and lists
     /// each file under its new path so the preview shows where it goes.
-    pub fn preview_folder_rename(&self, mask_pattern: &str) -> Result<PlanDto, AppError> {
+    ///
+    /// The file-name rules of `groups` run on the name (#1042), as
+    /// [`preview_transform_over_plan`](Self::preview_transform_over_plan) runs
+    /// them on a folder a mask makes. They run here and not over the finished
+    /// plan: that would clean each file's path apart from the folder's, and the
+    /// checks below have to see the name the folder will get.
+    pub fn preview_folder_rename(
+        &self,
+        mask_pattern: &str,
+        groups: &[ActionGroupDto],
+    ) -> Result<PlanDto, AppError> {
         let refuse = |refusal| Err(AppError::FolderRename(refusal));
+        let steps = field_rules::build_all_steps(groups)?;
+        let chains: Vec<&TransformChain> = steps
+            .iter()
+            .filter_map(|step| match step {
+                field_rules::Step::Chain(scope, chain) if scope == "filename" => Some(chain),
+                _ => None,
+            })
+            .collect();
         if self.is_file_set() {
             return refuse(FolderRenameRefusal::FileSet);
         }
@@ -4332,6 +4370,19 @@ impl App {
                     return refuse(FolderRenameRefusal::Missing { field });
                 }
                 Err(error) => return Err(error.into()),
+            };
+            // What is refused below as no name (a path, nothing, `..`) goes
+            // there as it is: a rule must not make a name of it.
+            let safe = self.safe_name(name.trim());
+            let no_name = name.contains(['/', '\\']) || matches!(safe.as_str(), "" | "." | "..");
+            let name = if chains.is_empty() {
+                name
+            } else if no_name {
+                name.trim().to_string()
+            } else {
+                chains
+                    .iter()
+                    .fold(safe, |name, chain| self.clean_folder_name(chain, name))
             };
             match &rendered {
                 None => rendered = Some(name),
@@ -4354,7 +4405,13 @@ impl App {
         if rendered.contains(['/', '\\']) {
             return refuse(FolderRenameRefusal::NotAName);
         }
-        let name = self.safe_name(rendered.trim());
+        // What the rules made is kept as a folder of a reorganize would be, a
+        // space at the start included.
+        let name = if chains.is_empty() {
+            self.safe_name(rendered.trim())
+        } else {
+            self.safe_name(&rendered)
+        };
         if name.is_empty() || name == "." || name == ".." {
             return refuse(FolderRenameRefusal::NotAName);
         }
@@ -5210,23 +5267,8 @@ impl App {
                         if !next.trim().is_empty() {
                             name = next;
                         }
-                        // A cleaned folder that would stop being one folder
-                        // (empty, a separator, `.`/`..`) keeps its rendered
-                        // name instead — the same guard the mask applied.
                         for folder in folders.iter_mut() {
-                            let next = chain.apply(folder);
-                            let trimmed = next.trim();
-                            // Made safe to create too (#679); one that ends up
-                            // empty keeps its name.
-                            let safe = self.safe_name(&next);
-                            if !trimmed.is_empty()
-                                && trimmed != "."
-                                && trimmed != ".."
-                                && !next.contains(['/', '\\'])
-                                && !safe.is_empty()
-                            {
-                                *folder = safe;
-                            }
+                            *folder = self.clean_folder_name(chain, std::mem::take(folder));
                         }
                     }
                     "fileext" => {
@@ -15859,29 +15901,29 @@ mod tests {
         };
 
         assert!(matches!(
-            refusal(app.preview_folder_rename("%title%")),
+            refusal(app.preview_folder_rename("%title%", &[])),
             FolderRenameRefusal::Disagree { .. }
         ));
         assert_eq!(
-            refusal(app.preview_folder_rename("%catalognumber%")),
+            refusal(app.preview_folder_rename("%catalognumber%", &[])),
             FolderRenameRefusal::Missing {
                 field: "catalognumber".into()
             }
         );
         assert_eq!(
-            refusal(app.preview_folder_rename("Taken")),
+            refusal(app.preview_folder_rename("Taken", &[])),
             FolderRenameRefusal::Exists {
                 name: "Taken".into()
             }
         );
         assert_eq!(
-            refusal(app.preview_folder_rename("incoming")),
+            refusal(app.preview_folder_rename("incoming", &[])),
             FolderRenameRefusal::Same
         );
 
         let to = dir.0.join("Various - La Bush (1996)");
         let plan = app
-            .preview_folder_rename("%artist% - %album% (%year%)")
+            .preview_folder_rename("%artist% - %album% (%year%)", &[])
             .unwrap();
         assert_eq!(
             plan.folder_rename.as_ref().map(|folder| folder.to.clone()),

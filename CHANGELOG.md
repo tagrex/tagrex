@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Rename the open folder** runs the ticked RENAMER presets on the new name, as
+  a rename of files does. The line under its mask shows the name after the rules
+  and how many rules ran ([#1042](https://github.com/tagrex/tagrex/issues/1042)).
 - The website names the lyrics and lists the supported formats
   ([#1041](https://github.com/tagrex/tagrex/issues/1041)).
 

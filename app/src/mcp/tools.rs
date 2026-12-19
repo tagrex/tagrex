@@ -1000,7 +1000,10 @@ fn prepare_folder_rename(
     summary: String,
     mask: &str,
 ) -> Result<PreparedRename, ErrorDto> {
-    let plan = app.preview_folder_rename(mask).map_err(ErrorDto::from)?;
+    // No preset rules, as for the files of a rename an assistant proposes.
+    let plan = app
+        .preview_folder_rename(mask, &[])
+        .map_err(ErrorDto::from)?;
     let folder = plan
         .folder_rename
         .clone()

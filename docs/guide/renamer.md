@@ -120,6 +120,12 @@ title, two albums in one folder) is refused and both names are shown, as is a
 placeholder left empty in a file, a name already taken next to the folder, and
 the name the folder already has.
 
+The ticked **Transform** presets run on this name too, as they do on the file
+names and on the folders that **Reorganize into folders** makes. Only the rules
+for the file name run: a folder name has no extension. The line under the mask
+shows the name after the rules, and how many rules ran. The checks above use
+that name.
+
 **Preview folder rename** shows every file under the new folder name. Apply
 renames the folder in one step, so everything in it goes along, files TagRex
 does not list included, and TagRex reopens it under the new name, in the path

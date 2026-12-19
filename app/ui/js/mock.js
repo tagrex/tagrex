@@ -447,17 +447,27 @@ function mockInvoke(cmd, args) {
       const readable = s.tracks.filter((t) => !t.unreadable);
       if (!readable.length) return refuse("error.folderRename.noTracks");
       const names = new Set();
+      // The file-name rules run on the name (#1042), each run guarded the way a
+      // folder a mask makes is.
+      const clean = (name) =>
+        (args.groups || []).flatMap(mockSegments).reduce((value, seg) => {
+          if (seg.scope !== "filename" || !value || /[/\\]/.test(value)) return value;
+          const next = mockApplyRules(value, seg.rules);
+          return next.trim() && !/[/\\]/.test(next) && next !== "." && next !== ".." ? next : value;
+        }, name);
       for (const t of readable) {
         const missing = missingRequired(args.mask, t);
         if (missing) return refuse("error.folderRename.missing", { field: String(missing).replace(/%/g, "") });
         names.add(
-          args.mask
-            .replace("%albumartist%", t.tags.albumartist || t.tags.artist || "")
-            .replace("%artist%", t.tags.artist || "")
-            .replace("%album%", t.tags.album || "")
-            .replace("%year%", t.tags.year || "")
-            .replace("%catalognumber%", t.tags.catalognumber || "")
-            .trim(),
+          clean(
+            args.mask
+              .replace("%albumartist%", t.tags.albumartist || t.tags.artist || "")
+              .replace("%artist%", t.tags.artist || "")
+              .replace("%album%", t.tags.album || "")
+              .replace("%year%", t.tags.year || "")
+              .replace("%catalognumber%", t.tags.catalognumber || "")
+              .trim(),
+          ),
         );
       }
       if (names.size > 1) {
