@@ -114,14 +114,25 @@ function parseFolderName(name) {
 
   // A year or a date in front of the name, "2022 - Artist - Title", is the
   // release year, and the name is what follows it (#1046).
-  let yearInFront = false;
+  let yearTaken = false;
   const pieces = rest.split(/\s+-\s+/).filter((piece) => /[^\s-]/.test(piece));
+  const pieceYear = (piece) => statedYear(piece.replace(/^[\s-]+|[\s-]+$/g, ""));
   while (pieces.length > 1) {
-    const stated = statedYear(pieces[0].replace(/^[\s-]+|[\s-]+$/g, ""));
+    const stated = pieceYear(pieces[0]);
     if (!stated) break;
     year ??= stated;
-    yearInFront = true;
+    yearTaken = true;
     pieces.shift();
+  }
+  // A year after one part only, "Artist - 1998 - Title", has the title behind
+  // it (#1047). After two parts the name is complete, and a tag follows.
+  if (pieces.length > 2) {
+    const stated = pieceYear(pieces[1]);
+    if (stated) {
+      year ??= stated;
+      yearTaken = true;
+      pieces.splice(1, 1);
+    }
   }
 
   // A spaced name splits on " - " only, so a hyphen inside a name (Jay-Z)
@@ -144,14 +155,17 @@ function parseFolderName(name) {
     const stated = isDate || statedYear(parts[0]);
     if (!stated) break;
     year ??= stated;
-    yearInFront = true;
+    yearTaken = true;
     parts = parts.slice(isDate ? 3 : 1);
   }
 
   // A year between hyphens; whatever follows the last one is the release
-  // group or the collector's tag. Alone after a year in front, it is the title.
+  // group or the collector's tag. When the release year was found before it and
+  // it stands where the title does, "Artist - 2014 - 1989", it is the title.
   const yearAt = parts.findLastIndex((part) => YEAR.test(part));
-  if (yearAt >= 0 && !(yearInFront && parts.length === 1)) {
+  const yearIsTitle =
+    yearTaken && yearAt === parts.length - 1 && (yearAt === 0 || (yearAt === 1 && parts[1] !== year));
+  if (yearAt >= 0 && !yearIsTitle) {
     year ??= parts[yearAt];
     parts = parts.slice(0, yearAt);
   }

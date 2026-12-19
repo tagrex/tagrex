@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A folder name with the year between the artist and the title, such as
+  `Artist - 1998 - Title`, keeps the title in the **Folder name** query
+  ([#1047](https://github.com/tagrex/tagrex/issues/1047)).
 - A folder name that starts with a year or a date, such as
   `2022 - Artist - Title`, no longer gives an empty **Folder name** query. The
   year is the release year, and the query is the artist and the title

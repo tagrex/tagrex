@@ -199,7 +199,8 @@ already on disk:
 TagRex reads a release folder name into its parts. The query keeps the artist
 and the title. It drops the year, media and format tags such as `CDM`, `WEB` or
 `[flac]`, and a release group tag after the year. A year or a date in front of
-the name, as in `2022 - Artist - Title`, is dropped too. A catalog number in
+the name, as in `2022 - Artist - Title`, or between the artist and the title, as
+in `Artist - 1998 - Title`, is dropped too. A catalog number in
 parentheses or square brackets, such as `(AA 8815)` or `[ISP 1185]`, is offered
 first in the dropdown as `catno:AA 8815`. A group with the word CD is a catalog
 number when a label prefix in capitals or a number of three or more digits is

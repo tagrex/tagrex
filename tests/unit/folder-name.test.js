@@ -162,3 +162,27 @@ test('a year after the title still ends the name (#1046)', () => {
   assert.equal(parseFolderName('Artist - Title - 2022-10-06').text, 'Artist Title');
   assert.equal(parseFolderName('1349 - Title').text, '1349 Title');
 });
+
+test('a year between the artist and the title keeps the title (#1047)', () => {
+  for (const [name, text, catno, year] of [
+    ['Artist - 1998 - Title', 'Artist Title', null, '1998'],
+    ['VA - 1998 - Title', 'Title', null, '1998'],
+    ['Artist - 1998 - Title - Remixes', 'Artist Title Remixes', null, '1998'],
+    ['Artist - 2022-10-06 - Title', 'Artist Title', null, '2022'],
+    ['Artist - 2022.10.06 - Title', 'Artist Title', null, '2022'],
+    ['[CAT 1] Artist - 1998 - Title [FLAC]', 'Artist Title', 'CAT 1', '1998'],
+    ['Artist (CAT 1) - 1998 - Title', 'Artist Title', 'CAT 1', '1998'],
+    ['Artist - 1998 - Some_Title-WEB-1998-GRP', 'Artist Some Title', null, '1998'],
+    ['Artist - 2014 - 1989', 'Artist 1989', null, '2014'],
+    ['2022 - Artist - 1984', 'Artist 1984', null, '2022'],
+  ]) {
+    assert.deepEqual(parseFolderName(name), { text, catno, year }, name);
+  }
+});
+
+test('a tag after the year of a complete name is dropped (#1047)', () => {
+  assert.equal(parseFolderName('Artist - Title - 1999 - GRP').text, 'Artist Title');
+  assert.equal(parseFolderName('2022 - Artist - Title - 2022').text, 'Artist Title');
+  assert.equal(parseFolderName('2022 - Title - 2022').text, 'Title');
+  assert.equal(parseFolderName('Artist - 1998').text, 'Artist');
+});
