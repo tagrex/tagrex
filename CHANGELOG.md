@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A finished activity card no longer covers **Discard** and **Apply** of a new
+  preview. The card closes when the next plan is staged
+  ([#1043](https://github.com/tagrex/tagrex/issues/1043)).
 - The user guide said that the player plays every supported format. It now says
   that it does not play Speex, Musepack, Monkey's Audio and WavPack
   ([#1041](https://github.com/tagrex/tagrex/issues/1041)).

@@ -288,10 +288,16 @@ export function withdrawUndo() {
   scheduleHold();
 }
 
-/// What the staged plan wants: the pill shown or not. While the card is up it
-/// only records the wish, honoured when the card goes.
+/// What the staged plan wants: the pill shown or not. While an operation runs
+/// it is only recorded, and honoured when the card goes. A finished outcome
+/// gives way at once (#1043), held by its Undo or the pointer or not: it lay
+/// over the Apply of the next plan. An error still waits for the user.
 export function setDraftVisible(on) {
   draftWanted = on;
+  if (on && (state === "success" || state === "cancelled")) {
+    close();
+    return;
+  }
   if (state === "idle") {
     clearTimeout(leaveTimer);
     leaveTimer = null;
