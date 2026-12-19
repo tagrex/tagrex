@@ -205,8 +205,9 @@ number when a label prefix in capitals or a number of three or more digits is
 beside it, as in `(WARP CD 55)`. `(CD1)`, `(CD 2)` and `(2CD)` stay in the
 title.
 
-A `catno:` query searches the catalog number field on Discogs and MusicBrainz.
-Beatport takes it as text. You can also type `catno:` yourself. When no result
+A `catno:` query searches the catalog number field on Discogs, MusicBrainz and
+Beatport. You can also type `catno:` yourself. On Beatport a number without
+`catno:` works too: the releases with exactly this number come first. When no result
 carries the number, TagRex searches again without its spaces, because a source
 can space the number differently (`WARP CD 55` and `WARPCD55`). The search box
 then shows the query that found the release. **Find online** tries the catalog

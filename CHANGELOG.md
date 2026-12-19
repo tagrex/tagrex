@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A Beatport search finds a release by its catalog number, such as
+  `00EC3ADB5X`, with `catno:` and without it, and so does **Find online**. The
+  number went to the text search of the store, which does not look at catalog
+  numbers ([#1044](https://github.com/tagrex/tagrex/issues/1044)).
 - A finished activity card no longer covers **Discard** and **Apply** of a new
   preview. The card closes when the next plan is staged
   ([#1043](https://github.com/tagrex/tagrex/issues/1043)).

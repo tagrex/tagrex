@@ -2696,7 +2696,17 @@ impl ProviderHub {
         if !wanted.trim().is_empty() {
             for candidate in &mut results {
                 let label = format!("{} {}", candidate.artist, candidate.title);
-                candidate.score = matching::text_similarity(&wanted, &label);
+                // The text may be the release's catalogue number (#1044), which
+                // its names say nothing about.
+                let by_number = candidate
+                    .catalog_number
+                    .as_deref()
+                    .is_some_and(|number| matching::same_catalog_number(number, &wanted));
+                candidate.score = if by_number {
+                    1.0
+                } else {
+                    matching::text_similarity(&wanted, &label)
+                };
             }
             results.sort_by(|a, b| b.score.total_cmp(&a.score));
         }

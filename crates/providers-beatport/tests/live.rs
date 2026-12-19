@@ -48,6 +48,13 @@ const SEARCH: KnownSearch = KnownSearch {
     id: None,
 };
 
+/// A number that the text search of the store does not find (#1044).
+const NUMBER: KnownSearch = KnownSearch {
+    text: "00EC3ADB5X",
+    title: "Ethereal Pulses",
+    id: Some("4628648"),
+};
+
 #[test]
 #[ignore = "goes to the real Beatport API; run with --ignored"]
 fn beatport_still_returns_the_mapped_fields() {
@@ -84,5 +91,13 @@ fn beatport_still_returns_the_mapped_fields() {
         ..SearchQuery::default()
     };
     canary.search(&SEARCH, with_retry(|| provider.search(&query)));
+    pause();
+
+    let query = SearchQuery {
+        catalog_number: Some(NUMBER.text.to_string()),
+        per_page: 10,
+        ..SearchQuery::default()
+    };
+    canary.search(&NUMBER, with_retry(|| provider.search(&query)));
     canary.finish();
 }

@@ -347,6 +347,21 @@ pub fn text_similarity(a: &str, b: &str) -> f32 {
     title_score(a, b).0
 }
 
+/// Whether two catalogue numbers are one however they are spaced, punctuated or
+/// cased: `WARP CD 55`, `WARPCD55` and `warp-cd55` (#1044). The window's
+/// `catnoKey` compares the same way.
+pub fn same_catalog_number(a: &str, b: &str) -> bool {
+    let key = |number: &str| {
+        number
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    };
+    let wanted = key(a);
+    !wanted.is_empty() && wanted == key(b)
+}
+
 /// The score of two titles that agree except for a credit only one of them
 /// carries (#527) — `Throw` against `Throw (Massimino L. Remix)`. Below an
 /// exact match, so an identical title still wins, and far enough below 1.0
@@ -633,6 +648,13 @@ mod tests {
             duration_secs: None,
             isrc: None,
         }
+    }
+
+    #[test]
+    fn a_catalog_number_is_the_same_however_it_is_spaced() {
+        assert!(same_catalog_number("WARP CD 55", "warp-cd55"));
+        assert!(!same_catalog_number("OPM001", "OPM001R"));
+        assert!(!same_catalog_number("-", " "));
     }
 
     #[test]

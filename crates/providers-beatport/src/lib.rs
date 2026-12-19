@@ -25,6 +25,7 @@
 pub mod auth;
 
 use serde_json::Value;
+use tagrex_core::matching::same_catalog_number;
 use tagrex_core::provider::{
     FetchedImage, MetadataProvider, ProviderError, Release, ReleaseCandidate, ReleaseId,
     ReleaseImage, ReleaseLabel, ReleaseTrack, SearchQuery,
@@ -42,6 +43,11 @@ pub(crate) const USER_AGENT: &str = concat!(
 /// How many tracks to ask for per page. A release never has more, so one request
 /// is enough for all but the most extreme compilations.
 const TRACKS_PER_PAGE: u32 = 100;
+
+/// How many releases to ask the catalogue-number filter for (#1044). It also
+/// answers with longer numbers that contain the one asked for, newest first, so
+/// the exact one can be far down; one large page has it for any real number.
+const CATALOG_PER_PAGE: u32 = 100;
 
 /// The size to ask the image CDN for. Its URLs carry `{w}`/`{h}` placeholders,
 /// so the resolution is ours to choose rather than something to discover.
@@ -159,7 +165,8 @@ impl MetadataProvider for BeatportProvider {
     }
 
     /// One free-text search box, so every field the query carries is folded into
-    /// `q`. The media-type filter (#103) is deliberately ignored: everything
+    /// `q`, except the catalogue number: the box does not look at those, and a
+    /// filter of the release list does (#1044). The media-type filter (#103) is deliberately ignored: everything
     /// here is digital, so filtering by Vinyl or CD could only ever return
     /// nothing.
     fn search(&self, query: &SearchQuery) -> Result<Vec<ReleaseCandidate>, ProviderError> {
@@ -182,7 +189,6 @@ impl MetadataProvider for BeatportProvider {
             query.artist.as_deref(),
             query.album.as_deref(),
             query.title.as_deref(),
-            query.catalog_number.as_deref(),
         ]
         .into_iter()
         .flatten()
@@ -190,6 +196,23 @@ impl MetadataProvider for BeatportProvider {
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(" ");
+
+        // A stated number decides; the names are the fallback when no release
+        // has it.
+        let number = query.catalog_number.as_deref().unwrap_or("").trim();
+        if !number.is_empty() {
+            let hits = self.releases_by_catalog_number(number)?;
+            if !hits.is_empty() || joined.is_empty() {
+                return Ok(query.page_of(hits));
+            }
+        }
+        // A number typed as plain text: the releases that carry exactly it go
+        // ahead of what the text search makes of it.
+        let mut exact = Vec::new();
+        if number.is_empty() && query.page <= 1 && may_be_catalog_number(&joined) {
+            exact = self.releases_by_catalog_number(&joined)?;
+            exact.retain(|hit| carries_number(hit, &joined));
+        }
         let q = sanitize_query(&joined);
 
         let mut params: Vec<(&str, &str)> = vec![("q", &q), ("type", "releases")];
@@ -202,7 +225,8 @@ impl MetadataProvider for BeatportProvider {
         }
 
         let body = self.get(&format!("{API_BASE}/catalog/search/"), &params)?;
-        parse_search_response(&body)
+        let found = parse_search_response(&body)?;
+        Ok(exact_first(exact, found))
     }
 
     /// Two calls: the release itself, then its tracklist, which the release
@@ -216,6 +240,56 @@ impl MetadataProvider for BeatportProvider {
         )?;
         parse_release(&release, &tracks)
     }
+}
+
+impl BeatportProvider {
+    /// The releases whose catalogue number contains `number`, the ones that
+    /// carry exactly it first (#1044).
+    fn releases_by_catalog_number(
+        &self,
+        number: &str,
+    ) -> Result<Vec<ReleaseCandidate>, ProviderError> {
+        let per_page = CATALOG_PER_PAGE.to_string();
+        let body = self.get(
+            &format!("{API_BASE}/catalog/releases/"),
+            &[("catalog_number", number), ("per_page", &per_page)],
+        )?;
+        let (exact, longer) = parse_search_response(&body)?
+            .into_iter()
+            .partition(|hit| carries_number(hit, number));
+        Ok(exact_first(exact, longer))
+    }
+}
+
+/// `exact`, then what `rest` adds to it.
+fn exact_first(
+    mut exact: Vec<ReleaseCandidate>,
+    rest: Vec<ReleaseCandidate>,
+) -> Vec<ReleaseCandidate> {
+    for hit in rest {
+        if !exact.iter().any(|known| known.id == hit.id) {
+            exact.push(hit);
+        }
+    }
+    exact
+}
+
+fn carries_number(hit: &ReleaseCandidate, number: &str) -> bool {
+    hit.catalog_number
+        .as_deref()
+        .is_some_and(|stated| same_catalog_number(stated, number))
+}
+
+/// Whether a search box text is worth a question to the catalogue-number filter
+/// (#1044): one word with a digit in it (`00EC3ADB5X`, `opm001`), or a few
+/// words without a small letter (`AA 8815`, `WARP CD 55`). A title with a
+/// number in it, such as `Curtain Road Vol. 1`, is not.
+fn may_be_catalog_number(text: &str) -> bool {
+    let words = text.split_whitespace().count();
+    let length = text.chars().filter(|c| c.is_alphanumeric()).count();
+    (3..=24).contains(&length)
+        && text.chars().any(|c| c.is_ascii_digit())
+        && (words == 1 || (words <= 3 && !text.chars().any(char::is_lowercase)))
 }
 
 /// The release id a search box text names, and whether it came from a page
@@ -690,6 +764,42 @@ mod tests {
             None
         );
         assert_eq!(release_id_in("Ida Corr Ride My Tempo"), None);
+    }
+
+    #[test]
+    fn a_catalog_number_is_told_from_a_title_with_a_number() {
+        for number in [
+            "00EC3ADB5X",
+            "opm001",
+            "AA 8815",
+            "WARP CD 55",
+            "821970002029",
+        ] {
+            assert!(may_be_catalog_number(number), "{number}");
+        }
+        for text in ["Curtain Road Vol. 1", "Studio 54", "Ethereal", "U2", ""] {
+            assert!(!may_be_catalog_number(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn releases_with_exactly_the_number_come_first_and_once() {
+        let hits = parse_search_response(
+            r#"{"results":[
+                {"id":1,"name":"Remixes","catalog_number":"OPM001R","label":{"id":7,"name":"Label"}},
+                {"id":2,"name":"Curtain Road","catalog_number":"opm-001","label":{"id":7,"name":"Label"}},
+                {"id":3,"name":"No number"}]}"#,
+        )
+        .unwrap();
+        let (exact, rest): (Vec<_>, Vec<_>) = hits
+            .iter()
+            .cloned()
+            .partition(|hit| carries_number(hit, "OPM 001"));
+        assert_eq!(exact.len(), 1);
+        let ids =
+            |list: Vec<ReleaseCandidate>| list.into_iter().map(|h| h.id.0).collect::<Vec<_>>();
+        assert_eq!(ids(exact_first(exact.clone(), rest)), ["2", "1", "3"]);
+        assert_eq!(ids(exact_first(exact, hits)), ["2", "1", "3"]);
     }
 
     #[test]
