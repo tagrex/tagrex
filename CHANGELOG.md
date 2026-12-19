@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.18.1] - 2026-12-19
+
+TagRex 1.18.1 makes it easier to find a release online. Beatport now finds a
+release by its catalog number, and the year or the date in a folder name no
+longer spoils the search query. **Rename the open folder** runs your ticked
+RENAMER presets, and the card with **Undo** no longer covers the **Apply** of
+the next preview.
+
 ### Changed
 
 - **Rename the open folder** runs the ticked RENAMER presets on the new name, as
