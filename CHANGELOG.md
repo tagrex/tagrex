@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A folder name that starts with a year or a date, such as
+  `2022 - Artist - Title`, no longer gives an empty **Folder name** query. The
+  year is the release year, and the query is the artist and the title
+  ([#1046](https://github.com/tagrex/tagrex/issues/1046)).
 - A date in a folder name, such as `(2022-10-06) Lessons [KIWI025]`, is no
   longer taken as the catalog number. It gives the year, and the real number is
   found after it. A range of years stays in the title

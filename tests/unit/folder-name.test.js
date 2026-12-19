@@ -139,3 +139,26 @@ test('a number that only resembles a date is a catalog number (#1045)', () => {
     assert.equal(parseFolderName(`Artist - Title (${catno})`).catno, catno);
   }
 });
+
+test('a year or a date in front of the name is the year, the rest is the text (#1046)', () => {
+  for (const [name, text, catno, year] of [
+    ['2022 - Artist - Title', 'Artist Title', null, '2022'],
+    ['2022 - Title', 'Title', null, '2022'],
+    ['2022-10-06 - Artist - Title', 'Artist Title', null, '2022'],
+    ['2022.10.06 - Artist - Title', 'Artist Title', null, '2022'],
+    ['[CAT 1] 2022 - Artist - Title', 'Artist Title', 'CAT 1', '2022'],
+    ['2022 - Artist - Title (AA 8815) [FLAC]', 'Artist Title', 'AA 8815', '2022'],
+    ['1998-Artist_Name-Title', 'Artist Name Title', null, '1998'],
+    ['2022-10-06-Artist_Name-Title', 'Artist Name Title', null, '2022'],
+    ['2022 - Artist_Name-Title-WEB-2022-GRP', 'Artist Name Title', null, '2022'],
+    ['2022 - 1984', '1984', null, '2022'],
+  ]) {
+    assert.deepEqual(parseFolderName(name), { text, catno, year }, name);
+  }
+});
+
+test('a year after the title still ends the name (#1046)', () => {
+  assert.equal(parseFolderName('Artist-Title-WEB-1996-GRP').text, 'Artist Title');
+  assert.equal(parseFolderName('Artist - Title - 2022-10-06').text, 'Artist Title');
+  assert.equal(parseFolderName('1349 - Title').text, '1349 Title');
+});

@@ -47,6 +47,11 @@ function dateYear(value) {
   return YEAR.test(year) && (isMonthAndDay(a, b) || isMonthAndDay(b, a)) ? year : null;
 }
 
+// The year that a part of a name states, as a year or as a date, or null.
+function statedYear(value) {
+  return YEAR.test(value) ? value : dateYear(value);
+}
+
 function isMonthAndDay(month, day) {
   return month >= 1 && month <= 12 && day >= 1 && day <= 31;
 }
@@ -95,7 +100,7 @@ function parseFolderName(name) {
     if (square !== undefined && words.length > 0 && words.every((word) => FORMAT.test(word) || MEDIA.test(word))) {
       return " ";
     }
-    const stated = YEAR.test(value) ? value : dateYear(value);
+    const stated = statedYear(value);
     if (stated) {
       year ??= stated;
       return "-";
@@ -107,11 +112,22 @@ function parseFolderName(name) {
     return whole;
   });
 
+  // A year or a date in front of the name, "2022 - Artist - Title", is the
+  // release year, and the name is what follows it (#1046).
+  let yearInFront = false;
+  const pieces = rest.split(/\s+-\s+/).filter((piece) => /[^\s-]/.test(piece));
+  while (pieces.length > 1) {
+    const stated = statedYear(pieces[0].replace(/^[\s-]+|[\s-]+$/g, ""));
+    if (!stated) break;
+    year ??= stated;
+    yearInFront = true;
+    pieces.shift();
+  }
+
   // A spaced name splits on " - " only, so a hyphen inside a name (Jay-Z)
   // stays. A piece with no spaces is a scene name when it has underscores or
   // a year or a media tag among its parts, and splits on every hyphen.
-  let parts = rest
-    .split(/\s+-\s+/)
+  let parts = pieces
     .flatMap((piece) => {
       const trimmed = piece.trim();
       if (/\s/.test(trimmed)) return [trimmed];
@@ -122,10 +138,20 @@ function parseFolderName(name) {
     .map((part) => tidy(part).replace(/^[\s-]+|[\s-]+$/g, ""))
     .filter(Boolean);
 
+  // The same in front of a scene name, where a date with hyphens is three parts.
+  while (parts.length > 1) {
+    const isDate = parts.length > 3 && dateYear(parts.slice(0, 3).join("-"));
+    const stated = isDate || statedYear(parts[0]);
+    if (!stated) break;
+    year ??= stated;
+    yearInFront = true;
+    parts = parts.slice(isDate ? 3 : 1);
+  }
+
   // A year between hyphens; whatever follows the last one is the release
-  // group or the collector's tag.
+  // group or the collector's tag. Alone after a year in front, it is the title.
   const yearAt = parts.findLastIndex((part) => YEAR.test(part));
-  if (yearAt >= 0) {
+  if (yearAt >= 0 && !(yearInFront && parts.length === 1)) {
     year ??= parts[yearAt];
     parts = parts.slice(0, yearAt);
   }
