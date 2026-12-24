@@ -1501,7 +1501,7 @@ export const en = {
   "online.fit.yearHit": "Released in {year}, as the folder or the files say",
   "online.fit.yearMiss": "Released in {year}; the folder or the files say {want}",
   "online.fit.filesTitle": "{files} selected, {tracks}",
-  "online.fit.titlesTitle": "Selected files the pairing finds on this release by title or ISRC",
+  "online.fit.titlesTitle": "Selected files whose title fits the track they are paired with, or that have the same ISRC",
   "online.fit.lengthsTitle": "Selected files that run as long as one of the release's tracks, within 2 seconds",
   "online.fit.isrcTitle": "Selected files paired with a track by the same ISRC",
   "online.fit.waitsTitle": "Pairs the evidence does not settle: Auto-match asks about them before an import",

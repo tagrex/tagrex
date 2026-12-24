@@ -1499,7 +1499,7 @@ export const uk = {
   "online.fit.yearHit": "Вийшов у {year}, як зазначено в теці або файлах",
   "online.fit.yearMiss": "Вийшов у {year}; у теці або файлах {want}",
   "online.fit.filesTitle": "Вибрано: {files}, {tracks}",
-  "online.fit.titlesTitle": "Вибрані файли, які зіставлення знаходить у цьому релізі за назвою або ISRC",
+  "online.fit.titlesTitle": "Вибрані файли, назва яких підходить до зіставленого треку або які мають той самий ISRC",
   "online.fit.lengthsTitle": "Вибрані файли тієї ж довжини, що й трек релізу, з точністю до 2 секунд",
   "online.fit.isrcTitle": "Вибрані файли, зіставлені з треком за тим самим ISRC",
   "online.fit.waitsTitle": "Пари, які ознаки не вирішують: Автозіставлення запитає про них до імпорту",

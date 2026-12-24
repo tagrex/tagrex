@@ -68,10 +68,11 @@ test('pairing counts: titles and ISRC pair, waits are counted apart (#990)', () 
     { basis: 'moved-title', waits: true },
     { basis: 'isrc', waits: false },
     { basis: 'length', waits: false },
+    { basis: 'length', waits: false, title_fits: true },
     { basis: 'number', waits: true },
     null,
   ]);
-  assert.deepEqual(counts, { titled: 4, isrc: 1, waits: 2 });
+  assert.deepEqual(counts, { titled: 5, isrc: 1, waits: 2 });
 });
 
 test('only a mix that states no length leaves the cuts unsure (#1048)', () => {

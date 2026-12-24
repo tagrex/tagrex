@@ -1495,7 +1495,7 @@ export const de = {
   "online.fit.yearHit": "Erschienen {year}, wie Ordner oder Dateien sagen",
   "online.fit.yearMiss": "Erschienen {year}; Ordner oder Dateien sagen {want}",
   "online.fit.filesTitle": "{files} ausgewählt, {tracks}",
-  "online.fit.titlesTitle": "Ausgewählte Dateien, die die Zuordnung auf diesem Release über Titel oder ISRC findet",
+  "online.fit.titlesTitle": "Ausgewählte Dateien, deren Titel zum zugeordneten Track passt oder die dieselbe ISRC haben",
   "online.fit.lengthsTitle": "Ausgewählte Dateien, die so lang sind wie ein Track des Release, auf 2 Sekunden genau",
   "online.fit.isrcTitle": "Ausgewählte Dateien, die über dieselbe ISRC einem Track zugeordnet sind",
   "online.fit.waitsTitle": "Paare, die die Hinweise nicht klären: Automatisch zuordnen fragt vor dem Import danach",

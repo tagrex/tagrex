@@ -266,7 +266,7 @@ Each card shows chips that tell how the release fits the selected files:
 | Files | The number of selected files and the number of tracks on the release |
 | Cat# | The catalog number in the folder name and the release's catalog number |
 | Year | The year in the folder name or the files and the release year |
-| Titles | The selected files that the pairing finds on the release by title or ISRC |
+| Titles | The selected files whose title fits the track that the pairing gives them, or that have the same ISRC |
 | Lengths | The selected files that are as long as a track of the release, within 2 seconds |
 | ISRC | The files paired with a track by the same ISRC |
 | To check | The pairs that Auto-match will ask you about |

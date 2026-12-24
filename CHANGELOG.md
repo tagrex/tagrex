@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   them before the import. The note blocks nothing
   ([#1048](https://github.com/tagrex/tagrex/issues/1048)).
 
+### Fixed
+
+- The **Titles** chip counts every file whose title fits its track. It showed
+  `0/6` on the exact edition when the lengths made the pairs
+  ([#1050](https://github.com/tagrex/tagrex/issues/1050)).
+
 ## [1.18.1] - 2026-12-19
 
 TagRex 1.18.1 makes it easier to find a release online. Beatport now finds a

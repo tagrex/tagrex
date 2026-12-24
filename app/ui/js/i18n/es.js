@@ -1497,7 +1497,7 @@ export const es = {
   "online.fit.yearHit": "Publicado en {year}, como dicen la carpeta o los archivos",
   "online.fit.yearMiss": "Publicado en {year}; la carpeta o los archivos dicen {want}",
   "online.fit.filesTitle": "{files} seleccionados, {tracks}",
-  "online.fit.titlesTitle": "Archivos seleccionados que el emparejamiento encuentra en este lanzamiento por título o ISRC",
+  "online.fit.titlesTitle": "Archivos seleccionados cuyo título coincide con el de la pista emparejada, o que tienen el mismo ISRC",
   "online.fit.lengthsTitle": "Archivos seleccionados que duran lo mismo que una pista del lanzamiento, con 2 segundos de margen",
   "online.fit.isrcTitle": "Archivos seleccionados emparejados con una pista por el mismo ISRC",
   "online.fit.waitsTitle": "Parejas que las pruebas no resuelven: Emparejar auto pregunta por ellas antes de importar",

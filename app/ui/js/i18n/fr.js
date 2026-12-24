@@ -1499,7 +1499,7 @@ export const fr = {
   "online.fit.yearHit": "Parue en {year}, comme l'indiquent le dossier ou les fichiers",
   "online.fit.yearMiss": "Parue en {year} ; le dossier ou les fichiers indiquent {want}",
   "online.fit.filesTitle": "{files} sélectionnés, {tracks}",
-  "online.fit.titlesTitle": "Fichiers sélectionnés que l'appariement trouve sur cette parution par titre ou ISRC",
+  "online.fit.titlesTitle": "Fichiers sélectionnés dont le titre correspond à la piste appariée, ou qui ont le même ISRC",
   "online.fit.lengthsTitle": "Fichiers sélectionnés aussi longs qu'une piste de la parution, à 2 secondes près",
   "online.fit.isrcTitle": "Fichiers sélectionnés appariés à une piste par le même ISRC",
   "online.fit.waitsTitle": "Paires que les indices ne tranchent pas : Appariement auto les demande avant l'import",

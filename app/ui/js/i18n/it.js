@@ -1499,7 +1499,7 @@ export const it = {
   "online.fit.yearHit": "Uscita nel {year}, come dicono la cartella o i file",
   "online.fit.yearMiss": "Uscita nel {year}; la cartella o i file dicono {want}",
   "online.fit.filesTitle": "{files} selezionati, {tracks}",
-  "online.fit.titlesTitle": "File selezionati che l'abbinamento trova in questa release per titolo o ISRC",
+  "online.fit.titlesTitle": "File selezionati il cui titolo corrisponde alla traccia abbinata, o che hanno lo stesso ISRC",
   "online.fit.lengthsTitle": "File selezionati lunghi quanto una traccia della release, entro 2 secondi",
   "online.fit.isrcTitle": "File selezionati abbinati a una traccia dallo stesso ISRC",
   "online.fit.waitsTitle": "Coppie che gli indizi non risolvono: Abbina auto le chiede prima dell'importazione",

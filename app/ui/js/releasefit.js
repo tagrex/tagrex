@@ -57,8 +57,8 @@ function sharedYear(values) {
 //   folderCatno, releaseCatnos  the folder name's catalog number, the release's
 //   wantYear, releaseYear       the year the folder or the files give, the release's
 //   files, tracks               selected files, tracks on the loaded release
-//   titled, isrc, waits         from the pairing engine: files paired by title
-//                               or ISRC, of those by ISRC, pairs that wait
+//   titled, isrc, waits         from the pairing engine: files whose title fits
+//                               or paired by ISRC, of those by ISRC, pairs that wait
 //   lengthHits, lengthTotal     lengths that match, lengths that could
 function fitChips(facts) {
   const chips = [];
@@ -120,8 +120,10 @@ function fitScore(facts) {
 }
 
 // Count what a pairing says: files paired by title or ISRC, of those by ISRC,
-// and pairs that wait for the user. `pairs` is the engine's list, one entry
-// (or null) per file.
+// and pairs that wait for the user. A pair that another rule made counts for the
+// titles as well when its title fits (#1050): the engine looks at the length at
+// the same position first, so on the exact edition no pair is made by title.
+// `pairs` is the engine's list, one entry (or null) per file.
 const TITLE_BASES = new Set(["title", "close-title", "moved-title", "isrc"]);
 
 function pairingCounts(pairs) {
@@ -130,7 +132,7 @@ function pairingCounts(pairs) {
   let waits = 0;
   for (const pair of pairs || []) {
     if (!pair) continue;
-    if (TITLE_BASES.has(pair.basis)) titled++;
+    if (TITLE_BASES.has(pair.basis) || pair.title_fits) titled++;
     if (pair.basis === "isrc") isrc++;
     if (pair.waits) waits++;
   }

@@ -2161,6 +2161,12 @@ pub struct PairDto {
     /// `length-moved`, `disagree` or `number`.
     pub basis: String,
     pub waits: bool,
+    /// Whether the file's title is equal or close to the title of this track,
+    /// whatever made the pair (#1050): a length at the same position pairs
+    /// first, and says nothing about the title.
+    /// False for a `disagree` whose `by_title` is another track.
+    #[serde(default)]
+    pub title_fits: bool,
     /// For `disagree`: the track the length fits and the one the title fits.
     #[serde(default)]
     pub by_length: Option<usize>,
@@ -7402,7 +7408,8 @@ impl App {
         let pairs = result
             .pairs
             .iter()
-            .map(|pair| {
+            .zip(&files)
+            .map(|(pair, file)| {
                 pair.map(|pair| {
                     let (basis, by_length, by_title, partner) = match pair.basis {
                         pairing::Basis::Isrc => ("isrc", None, None, None),
@@ -7426,6 +7433,12 @@ impl App {
                         track: pair.track,
                         basis: basis.to_string(),
                         waits: pair.waits,
+                        // Two mixes of one song are close titles: when the
+                        // engine says the title is another track's, it is.
+                        title_fits: by_title.is_none_or(|by_title| by_title == pair.track)
+                            && !pairing::is_placeholder_title(&file.title)
+                            && pairing::title_similarity(&file.title, &release[pair.track].title)
+                                >= pairing::CLOSE_TITLE,
                         by_length,
                         by_title,
                         partner,
