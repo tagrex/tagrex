@@ -71,10 +71,7 @@ Security** and choose **Open Anyway** next to the TagRex message. On Windows,
 in the SmartScreen window click **More info**, then **Run anyway**.
 
 **Linux.** Native packages are published as `.deb` and `.rpm`, with a
-self-contained `.AppImage` alongside them. Flatpak and AUR packages are still
-under discussion
-([#503](https://github.com/tagrex/tagrex/issues/503)). From the folder you
-downloaded to:
+self-contained `.AppImage` alongside them. From the folder you downloaded to:
 
 ```sh
 sudo apt install ./TagRex_*_amd64.deb     # Debian, Ubuntu (arm64.deb on ARM)

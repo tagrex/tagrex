@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   them before the import. The note blocks nothing
   ([#1048](https://github.com/tagrex/tagrex/issues/1048)).
 
+### Changed
+
+- The README no longer mentions Flatpak and AUR packages. They are not planned
+  ([#503](https://github.com/tagrex/tagrex/issues/503)).
+
 ### Fixed
 
 - The **Titles** chip counts every file whose title fits its track. It showed
