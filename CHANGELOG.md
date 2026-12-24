@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   ([#1050](https://github.com/tagrex/tagrex/issues/1050)).
 - The code passes the checks of Rust 1.101
   ([#1051](https://github.com/tagrex/tagrex/issues/1051)).
+- The lint tool of the interface uses corrected versions of two packages with
+  known vulnerabilities. The app does not contain them
+  ([#1052](https://github.com/tagrex/tagrex/issues/1052)).
 
 ## [1.18.1] - 2026-12-19
 
