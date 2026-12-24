@@ -2,16 +2,16 @@
 //! (#268).
 //!
 //! The two sides cannot see each other: the codes are Rust string literals, the
-//! catalogues are ES modules with no build step to check them against. A code
+//! catalogues are JSON files with no build step to check them against. A code
 //! with no entry falls back to English, which is the designed behaviour for a
 //! *newer backend talking to an older frontend* — but inside one build it just
 //! means someone added a message and forgot half of it, and the fallback would
 //! hide that until a user on a translated language hit the error.
 //!
-//! So this reads the sources as text. Crude, deliberately: the alternative is a
+//! So this reads the Rust source as text. Crude, deliberately: the alternative is a
 //! hand-kept list of codes, which is one more thing to forget to update.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 fn crate_dir() -> PathBuf {
@@ -35,14 +35,14 @@ fn other_catalogues() -> Vec<(String, PathBuf)> {
     let mut found: Vec<_> = std::fs::read_dir(&dir)
         .expect("read the catalogue directory")
         .map(|entry| entry.expect("read a catalogue entry").path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "js"))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
         .filter_map(|path| {
             let code = path.file_stem()?.to_str()?.to_string();
             (code != "en").then_some((code, path))
         })
         .collect();
     found.sort();
-    assert!(!found.is_empty(), "no catalogue besides en.js in {dir:?}");
+    assert!(!found.is_empty(), "no catalogue besides en.json in {dir:?}");
     found
 }
 
@@ -67,23 +67,12 @@ fn codes_in_rust() -> BTreeSet<String> {
     codes
 }
 
-/// The keys a catalogue defines, by their `"key":` line.
+/// The keys a catalogue defines.
 fn keys_in_catalogue(path: &Path) -> BTreeSet<String> {
     let source = std::fs::read_to_string(path).expect("read catalogue");
-    let mut keys = BTreeSet::new();
-    for line in source.lines() {
-        let line = line.trim_start();
-        let Some(rest) = line.strip_prefix('"') else {
-            continue;
-        };
-        let Some((key, after)) = rest.split_once('"') else {
-            continue;
-        };
-        if after.starts_with(':') {
-            keys.insert(key.to_string());
-        }
-    }
-    keys
+    let catalogue: BTreeMap<String, serde_json::Value> =
+        serde_json::from_str(&source).unwrap_or_else(|e| panic!("{path:?} is not valid: {e}"));
+    catalogue.into_keys().collect()
 }
 
 /// The placeholder reference builds its codes with `format!`, so the text scan
@@ -104,13 +93,13 @@ fn every_backend_code_is_in_every_catalogue() {
     let mut codes = codes_in_rust();
     codes.extend(placeholder_codes());
     let mut catalogues = other_catalogues();
-    catalogues.push(("en".to_string(), crate_dir().join("ui/js/i18n/en.js")));
+    catalogues.push(("en".to_string(), crate_dir().join("ui/js/i18n/en.json")));
     for (language, path) in catalogues {
         let keys = keys_in_catalogue(&path);
         let missing: Vec<_> = codes.difference(&keys).collect();
         assert!(
             missing.is_empty(),
-            "{language}.js has no entry for: {missing:?}"
+            "{language}.json has no entry for: {missing:?}"
         );
     }
 }
@@ -120,18 +109,18 @@ fn every_backend_code_is_in_every_catalogue() {
 /// silently is exactly what makes it easy to miss.
 #[test]
 fn the_catalogues_hold_the_same_keys() {
-    let en = keys_in_catalogue(&crate_dir().join("ui/js/i18n/en.js"));
+    let en = keys_in_catalogue(&crate_dir().join("ui/js/i18n/en.json"));
     for (language, path) in other_catalogues() {
         let keys = keys_in_catalogue(&path);
         let untranslated: Vec<_> = en.difference(&keys).collect();
         let unknown: Vec<_> = keys.difference(&en).collect();
         assert!(
             untranslated.is_empty(),
-            "not in {language}.js: {untranslated:?}"
+            "not in {language}.json: {untranslated:?}"
         );
         assert!(
             unknown.is_empty(),
-            "in {language}.js but not in en.js: {unknown:?}"
+            "in {language}.json but not in en.json: {unknown:?}"
         );
     }
 }

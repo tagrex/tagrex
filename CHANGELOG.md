@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The interface translations are JSON files now, one for each language, so a
+  translation platform can work with them. A test finds a translation that loses
+  a placeholder, a tag or a plural form. See
+  [Translating TagRex](docs/translating.md)
+  ([#1053](https://github.com/tagrex/tagrex/issues/1053)).
 - The README no longer mentions Flatpak and AUR packages. They are not planned
   ([#503](https://github.com/tagrex/tagrex/issues/503)).
 

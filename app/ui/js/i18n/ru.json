@@ -1,34 +1,61 @@
-// Russian catalogue (#50).
-//
-// Agreed terminology, to be kept consistent as the rest of the interface
-// arrives: stage → «подготовить», tag block → «блок тегов», placeholder →
-// «подстановка», library → «библиотека». Also тег, маска, папка, обложка,
-// дубликат, релиз, правило, цепочка.
-//
-// Partial by design — only the panels that have been translated so far are
-// here. Every missing key falls back to English, and an English string keeps
-// English plural rules while it does, so nothing reads as broken in between.
-//
-// Russian selects between `one` / `few` / `many` for a count — 1 трек,
-// 2 трека, 5 треков; 21 is `one` again and 11 is `many`. `tn` asks
-// `Intl.PluralRules` rather than guessing, so a form is never picked by hand.
-export const ru = {
-  // ---- units that appear inside other messages ----
-  "unit.track": { one: "{n} трек", few: "{n} трека", many: "{n} треков" },
-  "unit.file": { one: "{n} файл", few: "{n} файла", many: "{n} файлов" },
-  "unit.cell": { one: "{n} ячейка", few: "{n} ячейки", many: "{n} ячеек" },
-  "unit.line": { one: "{n} строка", few: "{n} строки", many: "{n} строк" },
-  "unit.column": { one: "{n} колонка", few: "{n} колонки", many: "{n} колонок" },
-  "unit.value": { one: "{n} значение", few: "{n} значения", many: "{n} значений" },
-  "unit.folderFile": { one: "{n} файл из папки", few: "{n} файла из папки", many: "{n} файлов из папки" },
-  "unit.playlist": { one: "{n} плейлист", few: "{n} плейлиста", many: "{n} плейлистов" },
-
-  // ---- shared, and the panels other than EXPORTER ----
-  "unit.rule": { one: "{n} правило", few: "{n} правила", many: "{n} правил" },
-  "unit.preset": { one: "{n} пресет", few: "{n} пресета", many: "{n} пресетов" },
+{
+  "unit.track": {
+    "one": "{n} трек",
+    "few": "{n} трека",
+    "many": "{n} треков"
+  },
+  "unit.file": {
+    "one": "{n} файл",
+    "few": "{n} файла",
+    "many": "{n} файлов"
+  },
+  "unit.cell": {
+    "one": "{n} ячейка",
+    "few": "{n} ячейки",
+    "many": "{n} ячеек"
+  },
+  "unit.line": {
+    "one": "{n} строка",
+    "few": "{n} строки",
+    "many": "{n} строк"
+  },
+  "unit.column": {
+    "one": "{n} колонка",
+    "few": "{n} колонки",
+    "many": "{n} колонок"
+  },
+  "unit.value": {
+    "one": "{n} значение",
+    "few": "{n} значения",
+    "many": "{n} значений"
+  },
+  "unit.folderFile": {
+    "one": "{n} файл из папки",
+    "few": "{n} файла из папки",
+    "many": "{n} файлов из папки"
+  },
+  "unit.playlist": {
+    "one": "{n} плейлист",
+    "few": "{n} плейлиста",
+    "many": "{n} плейлистов"
+  },
+  "unit.rule": {
+    "one": "{n} правило",
+    "few": "{n} правила",
+    "many": "{n} правил"
+  },
+  "unit.preset": {
+    "one": "{n} пресет",
+    "few": "{n} пресета",
+    "many": "{n} пресетов"
+  },
   "generator.chainBtn.some": "{rules} будет применено к тому, что делает эта панель — нажмите, чтобы изменить",
   "generator.chainBtn.none": "Правила для того, что делает эта панель — не заданы",
-  "unit.vinylPosition": { one: "{n} позиция винила", few: "{n} позиции винила", many: "{n} позиций винила" },
+  "unit.vinylPosition": {
+    "one": "{n} позиция винила",
+    "few": "{n} позиции винила",
+    "many": "{n} позиций винила"
+  },
   "subject.theseGroups": "Эти группы",
   "toast.nothingChangedStaged": "{subject} ничего не меняют в подготовленном плане",
   "toast.nothingChangedSelection": "{subject} ничего не меняют в выделении",
@@ -36,9 +63,21 @@ export const ru = {
   "toast.numbered.perGroup": " (заново в каждой группе)",
   "toast.splitSides": "Пронумеровано: {positions}",
   "toast.previewing": "Показано {files} — нажмите «Применить»",
-  "count.selected": { one: "{n} выбран", few: "{n} выбрано", many: "{n} выбрано" },
-  "count.hiddenByFilter": { one: "{n} скрыт фильтром", few: "{n} скрыто фильтром", many: "{n} скрыто фильтром" },
-  "count.stagedFiles": { one: "{n} подготовленный файл", few: "{n} подготовленных файла", many: "{n} подготовленных файлов" },
+  "count.selected": {
+    "one": "{n} выбран",
+    "few": "{n} выбрано",
+    "many": "{n} выбрано"
+  },
+  "count.hiddenByFilter": {
+    "one": "{n} скрыт фильтром",
+    "few": "{n} скрыто фильтром",
+    "many": "{n} скрыто фильтром"
+  },
+  "count.stagedFiles": {
+    "one": "{n} подготовленный файл",
+    "few": "{n} подготовленных файла",
+    "many": "{n} подготовленных файлов"
+  },
   "generator.cleanUpStaged": "Подчистить подготовленное",
   "mask.placeholders": "Подстановки",
   "mask.placeholdersAria": "Справочник подстановок",
@@ -60,18 +99,50 @@ export const ru = {
   "maskBuilder.fileHeader": "Файл",
   "maskBuilder.notTrack": "не трек · пропущено",
   "maskBuilder.noFile": "нет файла",
-  "maskBuilder.trackCount": { one: "{n} трек", few: "{n} трека", many: "{n} треков" },
-  "maskBuilder.skippedCount": { one: "{n} строка пропущена", few: "{n} строки пропущены", many: "{n} строк пропущено" },
-  "maskBuilder.noFileCount": { one: "{n} трек без файла", few: "{n} трека без файла", many: "{n} треков без файла" },
-  "maskBuilder.spareFilesCount": { one: "{n} файл без трека", few: "{n} файла без трека", many: "{n} файлов без трека" },
+  "maskBuilder.trackCount": {
+    "one": "{n} трек",
+    "few": "{n} трека",
+    "many": "{n} треков"
+  },
+  "maskBuilder.skippedCount": {
+    "one": "{n} строка пропущена",
+    "few": "{n} строки пропущены",
+    "many": "{n} строк пропущено"
+  },
+  "maskBuilder.noFileCount": {
+    "one": "{n} трек без файла",
+    "few": "{n} трека без файла",
+    "many": "{n} треков без файла"
+  },
+  "maskBuilder.spareFilesCount": {
+    "one": "{n} файл без трека",
+    "few": "{n} файла без трека",
+    "many": "{n} файлов без трека"
+  },
   "maskBuilder.fileName": "Имя файла",
   "maskBuilder.noFit": "не подходит под маску · не изменяется",
   "maskBuilder.cantWrite": "Поле не может хранить это значение: оно не записывается",
   "maskBuilder.readAs": "Прочитано как «{raw}»",
-  "maskBuilder.readCount": { one: "{n} прочитан", few: "{n} прочитано", many: "{n} прочитано" },
-  "maskBuilder.noFitCount": { one: "{n} не подходит", few: "{n} не подходят", many: "{n} не подходят" },
-  "maskBuilder.tidiedCount": { one: "{n} значение поправлено", few: "{n} значения поправлено", many: "{n} значений поправлено" },
-  "maskBuilder.badCount": { one: "{n} нельзя записать", few: "{n} нельзя записать", many: "{n} нельзя записать" },
+  "maskBuilder.readCount": {
+    "one": "{n} прочитан",
+    "few": "{n} прочитано",
+    "many": "{n} прочитано"
+  },
+  "maskBuilder.noFitCount": {
+    "one": "{n} не подходит",
+    "few": "{n} не подходят",
+    "many": "{n} не подходят"
+  },
+  "maskBuilder.tidiedCount": {
+    "one": "{n} значение поправлено",
+    "few": "{n} значения поправлено",
+    "many": "{n} значений поправлено"
+  },
+  "maskBuilder.badCount": {
+    "one": "{n} нельзя записать",
+    "few": "{n} нельзя записать",
+    "many": "{n} нельзя записать"
+  },
   "maskBuilder.expression": "Маска",
   "maskBuilder.ok": "Использовать маску",
   "maskBuilder.clear": "Очистить маску",
@@ -79,10 +150,26 @@ export const ru = {
   "maskBuilder.unchanged": "без изменений",
   "maskBuilder.needs": "{field} пусто",
   "maskBuilder.clash": "такое же имя, как у другого файла",
-  "maskBuilder.changed": { one: "{n} новое имя", few: "{n} новых имени", many: "{n} новых имён" },
-  "maskBuilder.unchangedCount": { one: "{n} без изменений", few: "{n} без изменений", many: "{n} без изменений" },
-  "maskBuilder.missingCount": { one: "{n} с пустым обязательным полем", few: "{n} с пустым обязательным полем", many: "{n} с пустым обязательным полем" },
-  "maskBuilder.clashCount": { one: "{n} совпадает с другим файлом", few: "{n} совпадают с другими файлами", many: "{n} совпадают с другими файлами" },
+  "maskBuilder.changed": {
+    "one": "{n} новое имя",
+    "few": "{n} новых имени",
+    "many": "{n} новых имён"
+  },
+  "maskBuilder.unchangedCount": {
+    "one": "{n} без изменений",
+    "few": "{n} без изменений",
+    "many": "{n} без изменений"
+  },
+  "maskBuilder.missingCount": {
+    "one": "{n} с пустым обязательным полем",
+    "few": "{n} с пустым обязательным полем",
+    "many": "{n} с пустым обязательным полем"
+  },
+  "maskBuilder.clashCount": {
+    "one": "{n} совпадает с другим файлом",
+    "few": "{n} совпадают с другими файлами",
+    "many": "{n} совпадают с другими файлами"
+  },
   "maskBuilder.limited": "показаны первые {shown} из {total}",
   "renamer.exampleUnrendered": "Без изменений — у этого файла пустой {field}. Напишите [{field}], чтобы сделать его необязательным.",
   "renamer.unrenderedPart": "{field} пуст: {files}",
@@ -136,7 +223,11 @@ export const ru = {
   "dedup.key.identicalAudio": "Совпадает звук",
   "dedup.key.soundsAlike": "Звучат одинаково",
   "dedup.key.size": "Размер в байтах: {size}",
-  "dedup.failed": { one: "{n} файл не удалось декодировать", few: "{n} файла не удалось декодировать", many: "{n} файлов не удалось декодировать" },
+  "dedup.failed": {
+    "one": "{n} файл не удалось декодировать",
+    "few": "{n} файла не удалось декодировать",
+    "many": "{n} файлов не удалось декодировать"
+  },
   "dedup.scan": "Просмотреть библиотеку",
   "dedup.safeNote": "Ничего не меняется, пока отмеченные копии не отправлены в корзину.",
   "dedup.trashMarked": "Отмеченные в корзину…",
@@ -247,10 +338,18 @@ export const ru = {
   "lyrics.exportTitle": "Записать текст песни каждого выбранного файла в .txt рядом с ним",
   "lyrics.previewing": "Тексты песен в предпросмотре: {files}. Нажмите «Применить»",
   "lyrics.nothingNew": "В файлах уже эти тексты песен",
-  "lyrics.conflicts": { one: "Уже есть {n} файл .txt: {files}. Заменить?", few: "Уже есть {n} файла .txt: {files}. Заменить?", many: "Уже есть {n} файлов .txt: {files}. Заменить?" },
+  "lyrics.conflicts": {
+    "one": "Уже есть {n} файл .txt: {files}. Заменить?",
+    "few": "Уже есть {n} файла .txt: {files}. Заменить?",
+    "many": "Уже есть {n} файлов .txt: {files}. Заменить?"
+  },
   "lyrics.exported": "Тексты песен экспортированы: {files}",
   "lyrics.nothingExported": "Тексты песен не экспортированы",
-  "lyrics.without": { one: "У {n} файла нет текста песни", few: "У {n} файлов нет текста песни", many: "У {n} файлов нет текста песни" },
+  "lyrics.without": {
+    "one": "У {n} файла нет текста песни",
+    "few": "У {n} файлов нет текста песни",
+    "many": "У {n} файлов нет текста песни"
+  },
   "lyrics.sameName": "{file}: текст отличается от файла с тем же именем, поэтому не экспортирован",
   "editor.fieldName": "имя поля",
   "editor.fieldValue": "значение",
@@ -301,8 +400,16 @@ export const ru = {
   "action.remove": "Удалить",
   "action.convert": "Преобразовать",
   "action.preview": "Показать",
-  "unit.field": { one: "{n} поле", few: "{n} поля", many: "{n} полей" },
-  "unit.embeddedImage": { one: "{n} встроенное изображение", few: "{n} встроенных изображения", many: "{n} встроенных изображений" },
+  "unit.field": {
+    "one": "{n} поле",
+    "few": "{n} поля",
+    "many": "{n} полей"
+  },
+  "unit.embeddedImage": {
+    "one": "{n} встроенное изображение",
+    "few": "{n} встроенных изображения",
+    "many": "{n} встроенных изображений"
+  },
   "blocks.carrying": "Несёт {block}",
   "blocks.carryingEach": "Каждый несёт по одному блоку тегов",
   "blocks.readingOne": "Читается {read} — этот файл также несёт {rest}",
@@ -334,7 +441,6 @@ export const ru = {
   "toast.editor.nothingToStage": "Нет изменений полей для подготовки",
   "toast.editor.staged": "{files}: подготовлено {fields}",
   "toast.nothingChanged": "Ничего не изменилось",
-  // ---- the chrome: top bar, mode tabs, table toolbar, diff bar ----
   "action.apply": "Применить",
   "action.discard": "Отклонить",
   "topbar.chooseFolder": "Выбрать папку для открытия",
@@ -408,7 +514,6 @@ export const ru = {
   "diff.unchangedGroup": "Остаются на месте",
   "diff.showOld": "Показывать прежние значения",
   "diff.showOldTitle": "Показать зачёркнутое прежнее значение под каждой изменённой ячейкой",
-  // ---- status bar, player, drop cue, context menus, dialogs ----
   "action.ok": "ОК",
   "action.done": "Готово",
   "action.close": "Закрыть",
@@ -484,8 +589,11 @@ export const ru = {
   "preset.updateTitle": "Заменить маску «{name}» этой",
   "preset.updated": "Маска «{name}» обновлена",
   "preset.noMask": "Сначала введите маску, потом сохраните.",
-  // ---- locks, re-read, the file context menu, the trash ----
-  "unit.pendingEdit": { one: "{n} несохранённая правка", few: "{n} несохранённые правки", many: "{n} несохранённых правок" },
+  "unit.pendingEdit": {
+    "one": "{n} несохранённая правка",
+    "few": "{n} несохранённые правки",
+    "many": "{n} несохранённых правок"
+  },
   "action.moveToTrash": "В корзину",
   "locks.fieldOnFiles": "{field}: {files}",
   "locks.lockedList": "заблокировано: {fields}",
@@ -515,7 +623,11 @@ export const ru = {
   "activity.lyrics": "Экспорт текстов песен…",
   "activity.countOf": "{done} из {total}",
   "listing.finding": "Ищу аудиофайлы в {folder}…",
-  "listing.found": { one: "Найден {n} файл", few: "Найдено {n} файла", many: "Найдено {n} файлов" },
+  "listing.found": {
+    "one": "Найден {n} файл",
+    "few": "Найдено {n} файла",
+    "many": "Найдено {n} файлов"
+  },
   "listing.reading": "Читаю теги в {folder}…",
   "listing.stopping": "Останавливаю…",
   "listing.openStopped": "Открытие {folder} остановлено. Папка не открыта.",
@@ -543,21 +655,52 @@ export const ru = {
   "toast.removedFromList": "Из списка убрано: {files} — перечитывание вернёт их",
   "toast.selectedSame": "Выделено {files} с полем «{field}»: «{value}»",
   "toast.selectedSameEmpty": "Выделено {files} с пустым полем «{field}»",
-  "unit.set": { one: "{n} набор", few: "{n} набора", many: "{n} наборов" },
-  "unit.step": { one: "{n} шаг", few: "{n} шага", many: "{n} шагов" },
+  "unit.set": {
+    "one": "{n} набор",
+    "few": "{n} набора",
+    "many": "{n} наборов"
+  },
+  "unit.step": {
+    "one": "{n} шаг",
+    "few": "{n} шага",
+    "many": "{n} шагов"
+  },
   "dedup.none": "Дубликатов не найдено",
   "dedup.clean": "Ничего не совпало — по этому признаку библиотека выглядит чистой.",
   "toast.previewingMove": "Показано перемещение {files} — нажмите «Применить»",
   "toast.previewingCopy": "Показано копирование {files} — нажмите «Применить»",
   "toast.nothingToMove": "Перемещать нечего (проверьте, что теги из шаблона заполнены)",
-  // ---- the online source: search, matching, import ----
   "online.foundNone": "Найдено: 0 записей",
-  "unit.disc": { one: "{n} диск", few: "{n} диска", many: "{n} дисков" },
-  "unit.cassette": { one: "{n} кассета", few: "{n} кассеты", many: "{n} кассет" },
-  "unit.entry": { one: "{n} запись", few: "{n} записи", many: "{n} записей" },
-  "unit.releaseTrack": { one: "{n} трек релиза", few: "{n} трека релиза", many: "{n} треков релиза" },
-  "unit.lengthDisagrees": { one: "{n} длительность расходится", few: "{n} длительности расходятся", many: "{n} длительностей расходятся" },
-  "unit.fieldChange": { one: "{n} правка полей", few: "{n} правки полей", many: "{n} правок полей" },
+  "unit.disc": {
+    "one": "{n} диск",
+    "few": "{n} диска",
+    "many": "{n} дисков"
+  },
+  "unit.cassette": {
+    "one": "{n} кассета",
+    "few": "{n} кассеты",
+    "many": "{n} кассет"
+  },
+  "unit.entry": {
+    "one": "{n} запись",
+    "few": "{n} записи",
+    "many": "{n} записей"
+  },
+  "unit.releaseTrack": {
+    "one": "{n} трек релиза",
+    "few": "{n} трека релиза",
+    "many": "{n} треков релиза"
+  },
+  "unit.lengthDisagrees": {
+    "one": "{n} длительность расходится",
+    "few": "{n} длительности расходятся",
+    "many": "{n} длительностей расходятся"
+  },
+  "unit.fieldChange": {
+    "one": "{n} правка полей",
+    "few": "{n} правки полей",
+    "many": "{n} правок полей"
+  },
   "online.found": "Найдено: {entries}",
   "match.sameLength": "{tracks} одинаковой длительности, не тронуты",
   "match.leftOut": "не вошло: {tracks}",
@@ -572,7 +715,11 @@ export const ru = {
   "toast.match.byLength": "Сопоставлено {matched}/{files} по длительности — порядок выровнен",
   "toast.match.byName": "Сопоставлено {matched}/{files}{isrc} — порядок выровнен{dropped}{lengths}",
   "toast.match.none": "Уверенных совпадений нет — порядок оставлен как есть",
-  "unit.pair": { one: "{n} пара", few: "{n} пары", many: "{n} пар" },
+  "unit.pair": {
+    "one": "{n} пара",
+    "few": "{n} пары",
+    "many": "{n} пар"
+  },
   "match.waiting": "Проверьте до импорта: {pairs}",
   "pair.rowTitle": "Эта пара ждёт решения: нажмите, чтобы увидеть почему",
   "pair.waitCount": "Проверить: {pairs}",
@@ -606,7 +753,6 @@ export const ru = {
   "toast.online.savedImages": "Рядом с треками сохранено: {images}",
   "toast.import.merged": "Несохранённые правки дополнены из Discogs: {changes}{cover}",
   "toast.import.nothingNew": "Из этого релиза импортировать нечего",
-  // ---- columns, the rule chain, the player, settings actions ----
   "toast.columns.needPattern": "Колонке нужен шаблон",
   "columns.hidden": "Скрытые",
   "columns.add": "Добавить колонку…",
@@ -683,9 +829,16 @@ export const ru = {
   "dedup.scanning": "Идёт просмотр…",
   "dedup.pickKey": "Выберите признак в панели и нажмите <b>Просмотреть библиотеку</b>, чтобы найти дубликаты.",
   "ph.noMatch": "Ничего не совпало с «{filter}».",
-  // ---- cover art ----
-  "unit.image": { one: "{n} изображение", few: "{n} изображения", many: "{n} изображений" },
-  "unit.coverFile": { one: "{n} файл обложки", few: "{n} файла обложек", many: "{n} файлов обложек" },
+  "unit.image": {
+    "one": "{n} изображение",
+    "few": "{n} изображения",
+    "many": "{n} изображений"
+  },
+  "unit.coverFile": {
+    "one": "{n} файл обложки",
+    "few": "{n} файла обложек",
+    "many": "{n} файлов обложек"
+  },
   "cover.noSelection": "Ничего не выбрано",
   "cover.selectToEdit": "Выберите треки, чтобы править их обложку.",
   "cover.dropCue": "Бросьте изображение, чтобы встроить его ({files})",
@@ -717,9 +870,21 @@ export const ru = {
   "toast.bpm.select": "Сначала выберите треки, для которых определить BPM",
   "toast.bpm.staged": "{files}: показан BPM",
   "toast.bpm.unchanged": "У всех измеренных файлов BPM уже такой",
-  "toast.bpm.tooLong": { one: "Пропущен {n} длинный файл", few: "Пропущено {n} длинных файла", many: "Пропущено {n} длинных файлов" },
-  "toast.bpm.noTempo": { one: "Нет ровного бита в {n} файле", few: "Нет ровного бита в {n} файлах", many: "Нет ровного бита в {n} файлах" },
-  "toast.bpm.failed": { one: "{n} файл не удалось декодировать", few: "{n} файла не удалось декодировать", many: "{n} файлов не удалось декодировать" },
+  "toast.bpm.tooLong": {
+    "one": "Пропущен {n} длинный файл",
+    "few": "Пропущено {n} длинных файла",
+    "many": "Пропущено {n} длинных файлов"
+  },
+  "toast.bpm.noTempo": {
+    "one": "Нет ровного бита в {n} файле",
+    "few": "Нет ровного бита в {n} файлах",
+    "many": "Нет ровного бита в {n} файлах"
+  },
+  "toast.bpm.failed": {
+    "one": "{n} файл не удалось декодировать",
+    "few": "{n} файла не удалось декодировать",
+    "many": "{n} файлов не удалось декодировать"
+  },
   "toast.bpm.stopped": "Остановлено после {done} из {total}",
   "toast.cover.previewFolderImage": "{files}: показано изображение папки — нажмите «Применить»",
   "toast.cover.previewShrink": "Показаны оптимизированные обложки, файлов: {n}. Нажмите «Применить»",
@@ -728,7 +893,6 @@ export const ru = {
   "toast.cover.nothingToExport": "Выгружать нечего",
   "toast.cover.skippedNote": "(пропущено без обложки: {skipped})",
   "toast.cover.exported": "Выгружено: {files}",
-  // ---- the mask placeholder reference, composed in Rust (#268) ----
   "ph.grammar": "Грамматика",
   "ph.nameOnly": "только в имя",
   "ph.readOnly": "только из имени",
@@ -835,7 +999,6 @@ export const ru = {
   "placeholder.math.min": "$min(a,b,…) — наименьшее из них",
   "placeholder.math.max": "$max(a,b,…) — наибольшее из них",
   "placeholder.math.round": "$round(x[,n]) — до целого или до n знаков после запятой",
-  // ---- failures, composed in Rust (#268) ----
   "error.io": "Ошибка ввода-вывода: {detail}",
   "error.journal": "Ошибка журнала: {detail}",
   "error.journal.unknownBatch": "Неизвестный номер пакета: {id}",
@@ -898,8 +1061,11 @@ export const ru = {
   "error.trash": "Не удалось отправить в корзину: {detail}",
   "error.noLibraryOpen": "Библиотека не открыта",
   "error.beatportReauth": "{detail} — войдите в Beatport заново",
-  // ---- what a plan calls itself, composed in Rust (#268) ----
-  "unit.batch": { one: "доступно {n}", few: "доступно {n}", many: "доступно {n}" },
+  "unit.batch": {
+    "one": "доступно {n}",
+    "few": "доступно {n}",
+    "many": "доступно {n}"
+  },
   "topbar.undoCount": "Отменить последнее применение ({batches})",
   "topbar.redoCount": "Повторить последний отменённый пакет ({batches})",
   "plan.renameByMask": "Переименование по маске: {mask}",
@@ -911,12 +1077,20 @@ export const ru = {
   "plan.reorganizeByMask": "Раскладка по маске: {mask}",
   "plan.copyByMask": "Копирование по маске: {mask}",
   "plan.editTags": "Правка тегов",
-  "plan.editTagsWithCover": { one: "Правка тегов и обложки в {n} файле", few: "Правка тегов и обложки в {n} файлах", many: "Правка тегов и обложки в {n} файлах" },
+  "plan.editTagsWithCover": {
+    "one": "Правка тегов и обложки в {n} файле",
+    "few": "Правка тегов и обложки в {n} файлах",
+    "many": "Правка тегов и обложки в {n} файлах"
+  },
   "plan.clearTags": "Очистка тегов",
   "plan.detectBpm": "Определение BPM",
   "plan.embedCover": "Встраивание обложки",
   "plan.embedFolderCovers": "Встраивание изображений из папок",
-  "plan.setCoverImages": { one: "Задать {n} изображение обложки", few: "Задать {n} изображения обложек", many: "Задать {n} изображений обложек" },
+  "plan.setCoverImages": {
+    "one": "Задать {n} изображение обложки",
+    "few": "Задать {n} изображения обложек",
+    "many": "Задать {n} изображений обложек"
+  },
   "plan.shrinkCovers": "Привести обложки к {rules}",
   "plan.removeCover": "Удаление обложки",
   "plan.removeBlock": "Удаление тега {block}",
@@ -930,19 +1104,50 @@ export const ru = {
   "plan.importBeatport": "Импорт релиза с Beatport",
   "plan.importBandcamp": "Импорт релиза с Bandcamp",
   "plan.importSoundeo": "Импорт релиза с Soundeo",
-  "plan.carryingExtras": { one: "переносится {n} дополнительный файл", few: "переносится {n} дополнительных файла", many: "переносится {n} дополнительных файлов" },
+  "plan.carryingExtras": {
+    "one": "переносится {n} дополнительный файл",
+    "few": "переносится {n} дополнительных файла",
+    "many": "переносится {n} дополнительных файлов"
+  },
   "plan.cleanedUp": "очищено",
-  "plan.coverNotShrunk": { one: "{n} изображение слишком велико для уменьшения, записывается как есть", few: "{n} изображения слишком велики для уменьшения, записываются как есть", many: "{n} изображений слишком велики для уменьшения, записываются как есть" },
-  "plan.coverNotFitted": { one: "{n} изображение не удалось привести к настройкам обложек", few: "{n} изображения не удалось привести к настройкам обложек", many: "{n} изображений не удалось привести к настройкам обложек" },
-  "plan.noFolderImage": { one: "У {n} файла нет изображения в папке", few: "У {n} файлов нет изображения в папке", many: "У {n} файлов нет изображения в папке" },
+  "plan.coverNotShrunk": {
+    "one": "{n} изображение слишком велико для уменьшения, записывается как есть",
+    "few": "{n} изображения слишком велики для уменьшения, записываются как есть",
+    "many": "{n} изображений слишком велики для уменьшения, записываются как есть"
+  },
+  "plan.coverNotFitted": {
+    "one": "{n} изображение не удалось привести к настройкам обложек",
+    "few": "{n} изображения не удалось привести к настройкам обложек",
+    "many": "{n} изображений не удалось привести к настройкам обложек"
+  },
+  "plan.noFolderImage": {
+    "one": "У {n} файла нет изображения в папке",
+    "few": "У {n} файлов нет изображения в папке",
+    "many": "У {n} файлов нет изображения в папке"
+  },
   "plan.importLyrics": "Импорт текстов песен из файлов",
-  "plan.noLyricsFile": { one: "У {n} файла нет файла с текстом песни рядом", few: "У {n} файлов нет файла с текстом песни рядом", many: "У {n} файлов нет файла с текстом песни рядом" },
-  "plan.lyricsFileUnread": { one: "У {n} файла файл с текстом песни не читается или больше 1 МБ", few: "У {n} файлов файл с текстом песни не читается или больше 1 МБ", many: "У {n} файлов файл с текстом песни не читается или больше 1 МБ" },
-  "plan.lyricsTimesRemoved": { one: "убраны метки времени из текста {n} файла", few: "убраны метки времени из текстов {n} файлов", many: "убраны метки времени из текстов {n} файлов" },
-  "plan.notExtracted": { one: "Маска извлечения не подошла к {n} файлу", few: "Маска извлечения не подошла к {n} файлам", many: "Маска извлечения не подошла к {n} файлам" },
+  "plan.noLyricsFile": {
+    "one": "У {n} файла нет файла с текстом песни рядом",
+    "few": "У {n} файлов нет файла с текстом песни рядом",
+    "many": "У {n} файлов нет файла с текстом песни рядом"
+  },
+  "plan.lyricsFileUnread": {
+    "one": "У {n} файла файл с текстом песни не читается или больше 1 МБ",
+    "few": "У {n} файлов файл с текстом песни не читается или больше 1 МБ",
+    "many": "У {n} файлов файл с текстом песни не читается или больше 1 МБ"
+  },
+  "plan.lyricsTimesRemoved": {
+    "one": "убраны метки времени из текста {n} файла",
+    "few": "убраны метки времени из текстов {n} файлов",
+    "many": "убраны метки времени из текстов {n} файлов"
+  },
+  "plan.notExtracted": {
+    "one": "Маска извлечения не подошла к {n} файлу",
+    "few": "Маска извлечения не подошла к {n} файлам",
+    "many": "Маска извлечения не подошла к {n} файлам"
+  },
   "plan.imagesSize": "изображения {before} → {after}",
   "plan.interrupted": "прервано до завершения",
-  // ---- the settings sheet ----
   "settings.discogs.token": "Личный токен",
   "settings.discogs.hint": "Используется для поиска, запросов релизов и загрузки обложек.",
   "settings.beatport.account": "Учётная запись",
@@ -1123,7 +1328,6 @@ export const ru = {
   "settings.importCover": "Импорт обложки",
   "settings.vinylNumbering": "Нумерация винила",
   "settings.extensionsPlaceholder": "lrc cue txt jpg jpeg png",
-  // ---- tag fields and derived columns ----
   "editor.group.core": "Основные",
   "editor.group.standard": "Стандартные",
   "editor.group.advanced": "Дополнительные",
@@ -1159,11 +1363,9 @@ export const ru = {
   "field.length": "Длительность",
   "field.tagtypes": "Блоки тегов",
   "field.cover": "Обложка",
-  // The Cover column's cell, as tooltip and accessible name (#730).
   "cover.cell.embedded": "Обложка есть",
   "cover.cell.missing": "Нет обложки",
   "cover.cell.unknown": "Неизвестно: файл не удалось прочитать",
-  // Settings › Online import: which fields an import may write (#422).
   "importField.title": "Название",
   "importField.artist": "Исполнитель",
   "importField.album": "Альбом",
@@ -1191,7 +1393,6 @@ export const ru = {
   "importField.discsubtitle": "Подзаголовок диска",
   "importField.position": "Позиция трека (сторона винила, …)",
   "importField.releaseid": "ID релиза",
-  // ---- EXPORTER ----
   "exporter.heading": "Экспорт",
   "exporter.format": "Формат",
   "exporter.format.playlist": "Плейлист",
@@ -1204,10 +1405,8 @@ export const ru = {
   "exporter.hint.playlist": "Плейлист <b>.m3u</b> из выбранных треков, в порядке таблицы.",
   "exporter.hint.cue": "Лист <b>.cue</b> — один <b>FILE</b> на трек, нумерация в порядке таблицы.",
   "exporter.hint.csv": "По <b>строке на трек</b> с колонками тегов — открывается в любой таблице.",
-  "exporter.hint.html":
-    "Самодостаточная <b>HTML-таблица</b> с колонками тегов — открывается в любом браузере.",
-  "exporter.hint.xml":
-    "<b>XML-документ</b> — по элементу на тег, для скриптов и других инструментов.",
+  "exporter.hint.html": "Самодостаточная <b>HTML-таблица</b> с колонками тегов — открывается в любом браузере.",
+  "exporter.hint.xml": "<b>XML-документ</b> — по элементу на тег, для скриптов и других инструментов.",
   "exporter.hint.report": "Каждый трек, отрисованный по <b>маске</b> ниже, по строке на трек.",
   "exporter.hint.split": "По одному <b>.m3u</b> на {grouping}, имя по маске ниже.",
   "exporter.split": "По одному на",
@@ -1219,14 +1418,11 @@ export const ru = {
   "exporter.mask": "Маска",
   "exporter.name": "Имя файла",
   "exporter.nameMask": "Маска имени",
-  "exporter.note":
-    "<b>Только чтение.</b> Записывается в открытую папку библиотеки — ваши аудиофайлы не изменяются.",
+  "exporter.note": "<b>Только чтение.</b> Записывается в открытую папку библиотеки — ваши аудиофайлы не изменяются.",
   "exporter.run": "Экспортировать",
   "toast.export.selectFirst": "Сначала выберите треки для экспорта",
   "toast.export.done": "Экспортировано {tracks} в {file}",
   "toast.export.playlists": "Экспортировано {playlists}",
-
-  // ---- Settings › Display ----
   "settings.language": "Язык",
   "settings.language.aria": "Язык интерфейса",
   "settings.language.auto": "Авто",
@@ -1237,10 +1433,7 @@ export const ru = {
   "settings.language.it": "Italiano",
   "settings.language.ru": "Русский",
   "settings.language.uk": "Українська",
-  "settings.language.hint":
-    "Авто следует языку системы. Язык, для которого нет каталога, заменяется английским.",
-
-  // ---- Settings › Shortcuts (#432) ----
+  "settings.language.hint": "Авто следует языку системы. Язык, для которого нет каталога, заменяется английским.",
   "shortcuts.heading": "Сочетания клавиш",
   "shortcuts.hint": "Нажмите на сочетание, затем введите новое; Esc — отмена. Изменения действуют сразу.",
   "shortcuts.press": "Нажмите клавиши…",
@@ -1301,8 +1494,16 @@ export const ru = {
   "app.tickOneRow": "Отметьте хотя бы одну строку для применения",
   "app.undid": "Последний пакет отменён",
   "app.redid": "Последний пакет повторён",
-  "app.undidKept": { one: "{n} поле с тех пор изменено другой правкой и оставлено как есть", few: "{n} поля с тех пор изменены другой правкой и оставлены как есть", many: "{n} полей с тех пор изменены другой правкой и оставлены как есть" },
-  "app.undidKeptMore": { one: "и ещё {n} файл", few: "и ещё {n} файла", many: "и ещё {n} файлов" },
+  "app.undidKept": {
+    "one": "{n} поле с тех пор изменено другой правкой и оставлено как есть",
+    "few": "{n} поля с тех пор изменены другой правкой и оставлены как есть",
+    "many": "{n} полей с тех пор изменены другой правкой и оставлены как есть"
+  },
+  "app.undidKeptMore": {
+    "one": "и ещё {n} файл",
+    "few": "и ещё {n} файла",
+    "many": "и ещё {n} файлов"
+  },
   "undo.changed.title": "Часть файлов правили после того, как это изменение было применено",
   "undo.changed.detail": "Новые значения можно оставить и отменить остальное, или вернуть все старые значения поверх них.",
   "undo.changed.keep": "Отменить нетронутое",
@@ -1341,7 +1542,11 @@ export const ru = {
   "online.srcCatno": "Кат. номер в имени папки",
   "online.sameLength": "Эти треки одинаковой длины — порядок не определить",
   "online.noCloseLengths": "Нет достаточно близких длительностей для упорядочивания — порядок не меняется",
-  "online.conflicts": { one: "{files} уже есть в этой папке. Перезаписать?", few: "{files} уже есть в этой папке. Перезаписать?", many: "{files} уже есть в этой папке. Перезаписать?" },
+  "online.conflicts": {
+    "one": "{files} уже есть в этой папке. Перезаписать?",
+    "few": "{files} уже есть в этой папке. Перезаписать?",
+    "many": "{files} уже есть в этой папке. Перезаписать?"
+  },
   "online.overwrite": "Перезаписать",
   "media.digital": "Цифровой",
   "cover.kind.front": "Лицевая обложка",
@@ -1396,7 +1601,11 @@ export const ru = {
   "grouping.noFolder": "(нет папки)",
   "grouping.noRelease": "(нет id релиза)",
   "grouping.noValue": "(без: {column})",
-  "dedup.copies": { one: "{n} копия", few: "{n} копии", many: "{n} копий" },
+  "dedup.copies": {
+    "one": "{n} копия",
+    "few": "{n} копии",
+    "many": "{n} копий"
+  },
   "dedup.col.folder": "Папка",
   "dedup.col.format": "Формат",
   "dedup.col.bitrate": "Битрейт",
@@ -1409,7 +1618,11 @@ export const ru = {
   "dedup.markTitle": "Отмечено к удалению",
   "dedup.markLast": "Последняя неотмеченная копия набора остаётся",
   "dedup.markUnlisted": "Уже нет в списке",
-  "dedup.marked": { one: "{n} отмечена · {size}", few: "{n} отмечены · {size}", many: "{n} отмечено · {size}" },
+  "dedup.marked": {
+    "one": "{n} отмечена · {size}",
+    "few": "{n} отмечены · {size}",
+    "many": "{n} отмечено · {size}"
+  },
   "dedup.ctx.mark": "Отметить к удалению",
   "dedup.ctx.unmark": "Снять отметку",
   "dedup.markHint.auto": "В каждом наборе лучшая копия остаётся, остальные отмечаются к удалению: сначала копия в самой полной папке альбома, затем lossless, выше битрейт, длиннее, больше тегов, с обложкой, короче путь. Набор без явно лучшей копии остаётся без отметок. Меняйте галочки как нужно: отметка ничего не удаляет.",
@@ -1508,7 +1721,6 @@ export const ru = {
   "health.spellingMore": "и ещё {n}",
   "settings.general": "Общие",
   "settings.tagsAndCovers": "Теги и обложки",
-  // ---- About (#805) ----
   "about.open": "О TagRex",
   "about.title": "О программе",
   "about.version": "Версия {version}",
@@ -1518,14 +1730,17 @@ export const ru = {
   "about.releases": "Релизы и что нового",
   "about.acknowledgements": "Благодарности",
   "about.license": "Лицензия: GPL-3.0",
-  // Fill only empty fields (#1002).
   "fillEmpty.label": "Заполнять только пустые поля",
   "fillEmpty.title": "Записывать поле, только если в файле оно пустое; заполненное поле остаётся как есть",
   "fillEmpty.nothingEmpty": "Все поля, которые это записало бы, уже заполнены",
-  "plan.filledKept": { one: "{n} заполненное поле оставлено как есть", few: "{n} заполненных поля оставлены как есть", many: "{n} заполненных полей оставлены как есть" },
+  "plan.filledKept": {
+    "one": "{n} заполненное поле оставлено как есть",
+    "few": "{n} заполненных поля оставлены как есть",
+    "many": "{n} заполненных полей оставлены как есть"
+  },
   "settings.importTags": "Теги",
   "settings.importTagsAria": "Теги при импорте",
   "settings.importTags.always": "Всегда",
   "settings.importTags.ifEmpty": "Если пусто",
-  "settings.importTagsHint": "<strong>Если пусто</strong>: поле записывается, только если в файле оно пустое. Заполненное поле остаётся как есть, решение принимается для каждого файла и каждого поля.",
-};
+  "settings.importTagsHint": "<strong>Если пусто</strong>: поле записывается, только если в файле оно пустое. Заполненное поле остаётся как есть, решение принимается для каждого файла и каждого поля."
+}

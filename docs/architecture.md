@@ -262,6 +262,8 @@ alone do not establish those behaviours on either platform.
   The one npm use is a CI check in `tools/lint` that fails on a name a module
   uses but neither declares nor imports (#764). Run it locally with
   `npm ci --prefix tools/lint` once, then `node tools/lint/check.js`.
+  The interface strings are one JSON file per language in `app/ui/js/i18n`
+  (#1053), see [Translating TagRex](translating.md).
 - **Audio:** rodio over symphonia, for the preview player, with opus-pure as the
   Opus decoder. The decoded audio has four uses: playback, the loudness envelope
   that the seek bar draws, BPM detection (a neural beat tracker on the rten

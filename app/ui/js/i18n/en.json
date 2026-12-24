@@ -1,34 +1,50 @@
-// English catalogue (#50) — the source of truth.
-//
-// Every key lives here first: `t` falls back to this catalogue when another
-// language has no entry, so a half-translated language shows English rather
-// than a raw key, and a key that exists nowhere shows itself (loudly, which is
-// how a typo gets noticed).
-//
-// Keys are `panel.thing`, or `toast.what-happened` for messages. A value is
-// either a string, or — when a count decides the wording — an object of plural
-// categories (`one`, `few`, `many`, `other`) that `tn` selects from. English
-// uses `one` and `other`; other languages use as many as their rules need.
-//
-// `{name}` in a value is filled from the vars passed to `t`/`tn`; `{n}` is the
-// count `tn` was given.
-export const en = {
-  // ---- units that appear inside other messages ----
-  "unit.track": { one: "{n} track", other: "{n} tracks" },
-  "unit.file": { one: "{n} file", other: "{n} files" },
-  "unit.cell": { one: "{n} cell", other: "{n} cells" },
-  "unit.line": { one: "{n} line", other: "{n} lines" },
-  "unit.column": { one: "{n} column", other: "{n} columns" },
-  "unit.value": { one: "{n} value", other: "{n} values" },
-  "unit.folderFile": { one: "{n} file from the folder", other: "{n} files from the folder" },
-  "unit.playlist": { one: "{n} playlist", other: "{n} playlists" },
-
-  // ---- shared, and the panels other than EXPORTER ----
-  "unit.rule": { one: "{n} rule", other: "{n} rules" },
-  "unit.preset": { one: "{n} preset", other: "{n} presets" },
+{
+  "unit.track": {
+    "one": "{n} track",
+    "other": "{n} tracks"
+  },
+  "unit.file": {
+    "one": "{n} file",
+    "other": "{n} files"
+  },
+  "unit.cell": {
+    "one": "{n} cell",
+    "other": "{n} cells"
+  },
+  "unit.line": {
+    "one": "{n} line",
+    "other": "{n} lines"
+  },
+  "unit.column": {
+    "one": "{n} column",
+    "other": "{n} columns"
+  },
+  "unit.value": {
+    "one": "{n} value",
+    "other": "{n} values"
+  },
+  "unit.folderFile": {
+    "one": "{n} file from the folder",
+    "other": "{n} files from the folder"
+  },
+  "unit.playlist": {
+    "one": "{n} playlist",
+    "other": "{n} playlists"
+  },
+  "unit.rule": {
+    "one": "{n} rule",
+    "other": "{n} rules"
+  },
+  "unit.preset": {
+    "one": "{n} preset",
+    "other": "{n} presets"
+  },
   "generator.chainBtn.some": "{rules} will run on what this panel produces — click to change",
   "generator.chainBtn.none": "Rules to run on what this panel produces — none set",
-  "unit.vinylPosition": { one: "{n} vinyl position", other: "{n} vinyl positions" },
+  "unit.vinylPosition": {
+    "one": "{n} vinyl position",
+    "other": "{n} vinyl positions"
+  },
   "subject.theseGroups": "These groups",
   "toast.nothingChangedStaged": "{subject} change nothing in the staged plan",
   "toast.nothingChangedSelection": "{subject} change nothing on the selection",
@@ -36,9 +52,18 @@ export const en = {
   "toast.numbered.perGroup": " (restarted per group)",
   "toast.splitSides": "Numbered {positions}",
   "toast.previewing": "Previewing {files} — click Apply",
-  "count.selected": { one: "{n} selected", other: "{n} selected" },
-  "count.hiddenByFilter": { one: "{n} hidden by the filter", other: "{n} hidden by the filter" },
-  "count.stagedFiles": { one: "{n} staged file", other: "{n} staged files" },
+  "count.selected": {
+    "one": "{n} selected",
+    "other": "{n} selected"
+  },
+  "count.hiddenByFilter": {
+    "one": "{n} hidden by the filter",
+    "other": "{n} hidden by the filter"
+  },
+  "count.stagedFiles": {
+    "one": "{n} staged file",
+    "other": "{n} staged files"
+  },
   "generator.cleanUpStaged": "Clean up staged",
   "mask.placeholders": "Placeholders",
   "mask.placeholdersAria": "Placeholder reference",
@@ -60,18 +85,42 @@ export const en = {
   "maskBuilder.fileHeader": "File",
   "maskBuilder.notTrack": "not a track · skipped",
   "maskBuilder.noFile": "no file",
-  "maskBuilder.trackCount": { one: "{n} track", other: "{n} tracks" },
-  "maskBuilder.skippedCount": { one: "{n} line skipped", other: "{n} lines skipped" },
-  "maskBuilder.noFileCount": { one: "{n} track without a file", other: "{n} tracks without a file" },
-  "maskBuilder.spareFilesCount": { one: "{n} file without a track", other: "{n} files without a track" },
+  "maskBuilder.trackCount": {
+    "one": "{n} track",
+    "other": "{n} tracks"
+  },
+  "maskBuilder.skippedCount": {
+    "one": "{n} line skipped",
+    "other": "{n} lines skipped"
+  },
+  "maskBuilder.noFileCount": {
+    "one": "{n} track without a file",
+    "other": "{n} tracks without a file"
+  },
+  "maskBuilder.spareFilesCount": {
+    "one": "{n} file without a track",
+    "other": "{n} files without a track"
+  },
   "maskBuilder.fileName": "File name",
   "maskBuilder.noFit": "doesn't fit the pattern · left as it is",
   "maskBuilder.cantWrite": "The field can't hold this value: it is not written",
   "maskBuilder.readAs": "Read as “{raw}”",
-  "maskBuilder.readCount": { one: "{n} read", other: "{n} read" },
-  "maskBuilder.noFitCount": { one: "{n} doesn't fit", other: "{n} don't fit" },
-  "maskBuilder.tidiedCount": { one: "{n} value tidied", other: "{n} values tidied" },
-  "maskBuilder.badCount": { one: "{n} can't be written", other: "{n} can't be written" },
+  "maskBuilder.readCount": {
+    "one": "{n} read",
+    "other": "{n} read"
+  },
+  "maskBuilder.noFitCount": {
+    "one": "{n} doesn't fit",
+    "other": "{n} don't fit"
+  },
+  "maskBuilder.tidiedCount": {
+    "one": "{n} value tidied",
+    "other": "{n} values tidied"
+  },
+  "maskBuilder.badCount": {
+    "one": "{n} can't be written",
+    "other": "{n} can't be written"
+  },
   "maskBuilder.expression": "Mask",
   "maskBuilder.ok": "Use this mask",
   "maskBuilder.clear": "Clear the mask",
@@ -79,10 +128,22 @@ export const en = {
   "maskBuilder.unchanged": "no change",
   "maskBuilder.needs": "{field} is empty",
   "maskBuilder.clash": "same name as another file",
-  "maskBuilder.changed": { one: "{n} new name", other: "{n} new names" },
-  "maskBuilder.unchangedCount": { one: "{n} unchanged", other: "{n} unchanged" },
-  "maskBuilder.missingCount": { one: "{n} with an empty required field", other: "{n} with an empty required field" },
-  "maskBuilder.clashCount": { one: "{n} clashing with another file", other: "{n} clashing with another file" },
+  "maskBuilder.changed": {
+    "one": "{n} new name",
+    "other": "{n} new names"
+  },
+  "maskBuilder.unchangedCount": {
+    "one": "{n} unchanged",
+    "other": "{n} unchanged"
+  },
+  "maskBuilder.missingCount": {
+    "one": "{n} with an empty required field",
+    "other": "{n} with an empty required field"
+  },
+  "maskBuilder.clashCount": {
+    "one": "{n} clashing with another file",
+    "other": "{n} clashing with another file"
+  },
   "maskBuilder.limited": "showing the first {shown} of {total}",
   "renamer.exampleUnrendered": "No change — {field} is empty for this file. Write [{field}] to make it optional.",
   "renamer.unrenderedPart": "{field} empty on {files}",
@@ -136,7 +197,10 @@ export const en = {
   "dedup.key.identicalAudio": "Identical audio",
   "dedup.key.soundsAlike": "Sounds alike",
   "dedup.key.size": "Size in bytes: {size}",
-  "dedup.failed": { one: "{n} file could not be decoded", other: "{n} files could not be decoded" },
+  "dedup.failed": {
+    "one": "{n} file could not be decoded",
+    "other": "{n} files could not be decoded"
+  },
   "dedup.scan": "Scan library",
   "dedup.safeNote": "Nothing is changed until marked copies are moved to the Trash.",
   "dedup.trashMarked": "Move marked to Trash…",
@@ -247,10 +311,16 @@ export const en = {
   "lyrics.exportTitle": "Write the lyrics of each selected file to a .txt file next to it",
   "lyrics.previewing": "Lyrics for {files} are in the preview. Click Apply",
   "lyrics.nothingNew": "The files already have these lyrics",
-  "lyrics.conflicts": { one: "A .txt file exists already: {files}. Replace it?", other: "{n} .txt files exist already: {files}. Replace them?" },
+  "lyrics.conflicts": {
+    "one": "A .txt file exists already: {files}. Replace it?",
+    "other": "{n} .txt files exist already: {files}. Replace them?"
+  },
   "lyrics.exported": "Lyrics exported to {files}",
   "lyrics.nothingExported": "No lyrics were exported",
-  "lyrics.without": { one: "{n} file has no lyrics", other: "{n} files have no lyrics" },
+  "lyrics.without": {
+    "one": "{n} file has no lyrics",
+    "other": "{n} files have no lyrics"
+  },
   "lyrics.sameName": "{file} has other lyrics than the file with the same name, so it was not exported",
   "editor.fieldName": "field name",
   "editor.fieldValue": "value",
@@ -301,8 +371,14 @@ export const en = {
   "action.remove": "Remove",
   "action.convert": "Convert",
   "action.preview": "Preview",
-  "unit.field": { one: "{n} field", other: "{n} fields" },
-  "unit.embeddedImage": { one: "{n} embedded image", other: "{n} embedded images" },
+  "unit.field": {
+    "one": "{n} field",
+    "other": "{n} fields"
+  },
+  "unit.embeddedImage": {
+    "one": "{n} embedded image",
+    "other": "{n} embedded images"
+  },
   "blocks.carrying": "Carrying {block}",
   "blocks.carryingEach": "Carrying one tag block each",
   "blocks.readingOne": "Reading {read} — this file also carries {rest}",
@@ -334,7 +410,6 @@ export const en = {
   "toast.editor.nothingToStage": "No field changes to stage",
   "toast.editor.staged": "Staged {fields} across {files}",
   "toast.nothingChanged": "Nothing changed",
-  // ---- the chrome: top bar, mode tabs, table toolbar, diff bar ----
   "action.apply": "Apply",
   "action.discard": "Discard",
   "topbar.chooseFolder": "Choose a folder to open",
@@ -347,8 +422,6 @@ export const en = {
   "topbar.undo": "Undo the last applied batch",
   "topbar.redo": "Redo the last undone batch",
   "topbar.settings": "Settings",
-  // The mode names (TAGGER, RENAMER…) are not catalogue strings: they read the
-  // same in every language (#424). What each mode does is.
   "mode.tagger.title": "Edit tags — from an online source, by hand, and cover art",
   "mode.renamer.title": "Rename files and reorganize them into folders",
   "mode.generator.title": "Generate and clean up tag/filename values",
@@ -410,7 +483,6 @@ export const en = {
   "diff.unchangedGroup": "Staying where they are",
   "diff.showOld": "Show old values",
   "diff.showOldTitle": "Reveal the struck-through old value under each changed cell",
-  // ---- status bar, player, drop cue, context menus, dialogs ----
   "action.ok": "OK",
   "action.done": "Done",
   "action.close": "Close",
@@ -486,8 +558,10 @@ export const en = {
   "preset.updateTitle": "Replace the mask saved as “{name}” with this one",
   "preset.updated": "Updated mask “{name}”",
   "preset.noMask": "Type a mask first, then save it.",
-  // ---- locks, re-read, the file context menu, the trash ----
-  "unit.pendingEdit": { one: "{n} pending edit", other: "{n} pending edits" },
+  "unit.pendingEdit": {
+    "one": "{n} pending edit",
+    "other": "{n} pending edits"
+  },
   "action.moveToTrash": "Move to Trash",
   "locks.fieldOnFiles": "{field} on {files}",
   "locks.lockedList": "locked: {fields}",
@@ -517,7 +591,10 @@ export const en = {
   "activity.lyrics": "Exporting lyrics…",
   "activity.countOf": "{done} of {total}",
   "listing.finding": "Looking for audio files in {folder}…",
-  "listing.found": { one: "{n} file found so far", other: "{n} files found so far" },
+  "listing.found": {
+    "one": "{n} file found so far",
+    "other": "{n} files found so far"
+  },
   "listing.reading": "Reading tags in {folder}…",
   "listing.stopping": "Stopping…",
   "listing.openStopped": "Stopped opening {folder}. No folder is open.",
@@ -545,21 +622,44 @@ export const en = {
   "toast.removedFromList": "Removed {files} from the list — a re-read brings them back",
   "toast.selectedSame": "Selected {files} with {field} “{value}”",
   "toast.selectedSameEmpty": "Selected {files} with no {field}",
-  "unit.set": { one: "{n} set", other: "{n} sets" },
-  "unit.step": { one: "{n} step", other: "{n} steps" },
+  "unit.set": {
+    "one": "{n} set",
+    "other": "{n} sets"
+  },
+  "unit.step": {
+    "one": "{n} step",
+    "other": "{n} steps"
+  },
   "dedup.none": "No duplicates found",
   "dedup.clean": "Nothing matched — the library looks clean by this criterion.",
   "toast.previewingMove": "Previewing move of {files} — click Apply",
   "toast.previewingCopy": "Previewing copy of {files} — click Apply",
   "toast.nothingToMove": "Nothing to move (check the pattern's tags are set)",
-  // ---- the online source: search, matching, import ----
   "online.foundNone": "Found 0 entries",
-  "unit.disc": { one: "{n} disc", other: "{n} discs" },
-  "unit.cassette": { one: "{n} cassette", other: "{n} cassettes" },
-  "unit.entry": { one: "{n} entry", other: "{n} entries" },
-  "unit.releaseTrack": { one: "{n} release track", other: "{n} release tracks" },
-  "unit.lengthDisagrees": { one: "{n} length disagrees", other: "{n} lengths disagree" },
-  "unit.fieldChange": { one: "{n} field change", other: "{n} field changes" },
+  "unit.disc": {
+    "one": "{n} disc",
+    "other": "{n} discs"
+  },
+  "unit.cassette": {
+    "one": "{n} cassette",
+    "other": "{n} cassettes"
+  },
+  "unit.entry": {
+    "one": "{n} entry",
+    "other": "{n} entries"
+  },
+  "unit.releaseTrack": {
+    "one": "{n} release track",
+    "other": "{n} release tracks"
+  },
+  "unit.lengthDisagrees": {
+    "one": "{n} length disagrees",
+    "other": "{n} lengths disagree"
+  },
+  "unit.fieldChange": {
+    "one": "{n} field change",
+    "other": "{n} field changes"
+  },
   "online.found": "Found {entries}",
   "match.sameLength": "{tracks} the same length, left alone",
   "match.leftOut": "{tracks} left out",
@@ -574,7 +674,10 @@ export const en = {
   "toast.match.byLength": "Matched {matched}/{files} by length — reordered to line up",
   "toast.match.byName": "Matched {matched}/{files}{isrc} — reordered to line up{dropped}{lengths}",
   "toast.match.none": "No confident matches — leaving the order alone",
-  "unit.pair": { one: "{n} pair", other: "{n} pairs" },
+  "unit.pair": {
+    "one": "{n} pair",
+    "other": "{n} pairs"
+  },
   "match.waiting": "{pairs} to check before import",
   "pair.rowTitle": "This pair waits for you: click to see why",
   "pair.waitCount": "{pairs} to check",
@@ -608,7 +711,6 @@ export const en = {
   "toast.online.savedImages": "Saved {images} next to the tracks",
   "toast.import.merged": "Merged {changes} from Discogs into pending edits{cover}",
   "toast.import.nothingNew": "Nothing new to import from this release",
-  // ---- columns, the rule chain, the player, settings actions ----
   "toast.columns.needPattern": "A column needs a pattern",
   "columns.hidden": "Hidden",
   "columns.add": "Add column…",
@@ -685,9 +787,14 @@ export const en = {
   "dedup.scanning": "Scanning…",
   "dedup.pickKey": "Pick a key in the panel and <b>Scan the library</b> to find duplicates.",
   "ph.noMatch": "Nothing matches “{filter}”.",
-  // ---- cover art ----
-  "unit.image": { one: "{n} image", other: "{n} images" },
-  "unit.coverFile": { one: "{n} cover file", other: "{n} cover files" },
+  "unit.image": {
+    "one": "{n} image",
+    "other": "{n} images"
+  },
+  "unit.coverFile": {
+    "one": "{n} cover file",
+    "other": "{n} cover files"
+  },
   "cover.noSelection": "No selection",
   "cover.selectToEdit": "Select tracks to edit their cover.",
   "cover.dropCue": "Drop image to embed in {files}",
@@ -719,9 +826,18 @@ export const en = {
   "toast.bpm.select": "Select the tracks whose BPM to detect first",
   "toast.bpm.staged": "Previewing BPM on {files}",
   "toast.bpm.unchanged": "Every measured file already holds its BPM",
-  "toast.bpm.tooLong": { one: "{n} long file skipped", other: "{n} long files skipped" },
-  "toast.bpm.noTempo": { one: "No steady beat in {n} file", other: "No steady beat in {n} files" },
-  "toast.bpm.failed": { one: "{n} file could not be decoded", other: "{n} files could not be decoded" },
+  "toast.bpm.tooLong": {
+    "one": "{n} long file skipped",
+    "other": "{n} long files skipped"
+  },
+  "toast.bpm.noTempo": {
+    "one": "No steady beat in {n} file",
+    "other": "No steady beat in {n} files"
+  },
+  "toast.bpm.failed": {
+    "one": "{n} file could not be decoded",
+    "other": "{n} files could not be decoded"
+  },
   "toast.bpm.stopped": "Stopped after {done} of {total}",
   "toast.cover.previewFolderImage": "Previewing folder image on {files} — click Apply",
   "toast.cover.previewShrink": "Previewing optimized covers on {files}, click Apply",
@@ -730,7 +846,6 @@ export const en = {
   "toast.cover.nothingToExport": "Nothing to export",
   "toast.cover.skippedNote": "({skipped} without a cover skipped)",
   "toast.cover.exported": "Exported {files}",
-  // ---- the mask placeholder reference, composed in Rust (#268) ----
   "ph.grammar": "Grammar",
   "ph.nameOnly": "name only",
   "ph.readOnly": "read only",
@@ -837,7 +952,6 @@ export const en = {
   "placeholder.math.min": "$min(a,b,…) — the smallest of them",
   "placeholder.math.max": "$max(a,b,…) — the largest of them",
   "placeholder.math.round": "$round(x[,n]) — to a whole number, or to n decimals",
-  // ---- failures, composed in Rust (#268) ----
   "error.io": "I/O error: {detail}",
   "error.journal": "Journal error: {detail}",
   "error.journal.unknownBatch": "Unknown batch id: {id}",
@@ -900,8 +1014,10 @@ export const en = {
   "error.trash": "Could not move to the Trash: {detail}",
   "error.noLibraryOpen": "No library open",
   "error.beatportReauth": "{detail} — sign in to Beatport again",
-  // ---- what a plan calls itself, composed in Rust (#268) ----
-  "unit.batch": { one: "{n} available", other: "{n} available" },
+  "unit.batch": {
+    "one": "{n} available",
+    "other": "{n} available"
+  },
   "topbar.undoCount": "Undo the last applied batch ({batches})",
   "topbar.redoCount": "Redo the last undone batch ({batches})",
   "plan.renameByMask": "Rename by mask: {mask}",
@@ -913,12 +1029,18 @@ export const en = {
   "plan.reorganizeByMask": "Reorganize by mask: {mask}",
   "plan.copyByMask": "Copy by mask: {mask}",
   "plan.editTags": "Edit tags",
-  "plan.editTagsWithCover": { one: "Edit tags + cover on {n} file", other: "Edit tags + cover on {n} files" },
+  "plan.editTagsWithCover": {
+    "one": "Edit tags + cover on {n} file",
+    "other": "Edit tags + cover on {n} files"
+  },
   "plan.clearTags": "Clear tags",
   "plan.detectBpm": "Detect BPM",
   "plan.embedCover": "Embed cover art",
   "plan.embedFolderCovers": "Embed each folder's image",
-  "plan.setCoverImages": { one: "Set {n} cover image", other: "Set {n} cover images" },
+  "plan.setCoverImages": {
+    "one": "Set {n} cover image",
+    "other": "Set {n} cover images"
+  },
   "plan.shrinkCovers": "Optimize covers to {rules}",
   "plan.removeCover": "Remove cover art",
   "plan.removeBlock": "Remove {block} tag",
@@ -932,19 +1054,42 @@ export const en = {
   "plan.importBeatport": "Import Beatport release",
   "plan.importBandcamp": "Import Bandcamp release",
   "plan.importSoundeo": "Import Soundeo release",
-  "plan.carryingExtras": { one: "carrying {n} extra file", other: "carrying {n} extra files" },
+  "plan.carryingExtras": {
+    "one": "carrying {n} extra file",
+    "other": "carrying {n} extra files"
+  },
   "plan.cleanedUp": "cleaned up",
-  "plan.coverNotShrunk": { one: "{n} image too large to shrink goes in at full size", other: "{n} images too large to shrink go in at full size" },
-  "plan.coverNotFitted": { one: "{n} image stays outside the cover settings", other: "{n} images stay outside the cover settings" },
-  "plan.noFolderImage": { one: "{n} file has no image in its folder", other: "{n} files have no image in their folder" },
+  "plan.coverNotShrunk": {
+    "one": "{n} image too large to shrink goes in at full size",
+    "other": "{n} images too large to shrink go in at full size"
+  },
+  "plan.coverNotFitted": {
+    "one": "{n} image stays outside the cover settings",
+    "other": "{n} images stay outside the cover settings"
+  },
+  "plan.noFolderImage": {
+    "one": "{n} file has no image in its folder",
+    "other": "{n} files have no image in their folder"
+  },
   "plan.importLyrics": "Import lyrics from files",
-  "plan.noLyricsFile": { one: "{n} file has no lyrics file next to it", other: "{n} files have no lyrics file next to them" },
-  "plan.lyricsFileUnread": { one: "The lyrics file of {n} file is unreadable or over 1 MB", other: "The lyrics files of {n} files are unreadable or over 1 MB" },
-  "plan.lyricsTimesRemoved": { one: "timestamps removed from the lyrics of {n} file", other: "timestamps removed from the lyrics of {n} files" },
-  "plan.notExtracted": { one: "{n} file the extraction mask does not fit", other: "{n} files the extraction mask does not fit" },
+  "plan.noLyricsFile": {
+    "one": "{n} file has no lyrics file next to it",
+    "other": "{n} files have no lyrics file next to them"
+  },
+  "plan.lyricsFileUnread": {
+    "one": "The lyrics file of {n} file is unreadable or over 1 MB",
+    "other": "The lyrics files of {n} files are unreadable or over 1 MB"
+  },
+  "plan.lyricsTimesRemoved": {
+    "one": "timestamps removed from the lyrics of {n} file",
+    "other": "timestamps removed from the lyrics of {n} files"
+  },
+  "plan.notExtracted": {
+    "one": "{n} file the extraction mask does not fit",
+    "other": "{n} files the extraction mask does not fit"
+  },
   "plan.imagesSize": "images {before} → {after}",
   "plan.interrupted": "interrupted before it finished",
-  // ---- the settings sheet ----
   "settings.discogs.token": "Personal token",
   "settings.discogs.hint": "Used for search, release lookups, and cover fetches.",
   "settings.beatport.account": "Account",
@@ -1125,7 +1270,6 @@ export const en = {
   "settings.importCover": "Import cover art",
   "settings.vinylNumbering": "Vinyl numbering",
   "settings.extensionsPlaceholder": "lrc cue txt jpg jpeg png",
-  // ---- tag fields and derived columns ----
   "editor.group.core": "Core",
   "editor.group.standard": "Standard",
   "editor.group.advanced": "Advanced",
@@ -1161,11 +1305,9 @@ export const en = {
   "field.length": "Length",
   "field.tagtypes": "Tag types",
   "field.cover": "Cover",
-  // The Cover column's cell, as tooltip and accessible name (#730).
   "cover.cell.embedded": "Cover embedded",
   "cover.cell.missing": "No cover",
   "cover.cell.unknown": "Not known: the file could not be read",
-  // Settings › Online import: which fields an import may write (#422).
   "importField.title": "Title",
   "importField.artist": "Artist",
   "importField.album": "Album",
@@ -1193,7 +1335,6 @@ export const en = {
   "importField.discsubtitle": "Disc subtitle",
   "importField.position": "Track position (vinyl side, …)",
   "importField.releaseid": "Release id",
-  // ---- EXPORTER ----
   "exporter.heading": "Export",
   "exporter.format": "Format",
   "exporter.format.playlist": "Playlist",
@@ -1205,12 +1346,9 @@ export const en = {
   "exporter.format.aria": "Export format",
   "exporter.hint.playlist": "An <b>.m3u</b> playlist of the selected tracks, in table order.",
   "exporter.hint.cue": "A <b>.cue</b> sheet — one <b>FILE</b> per track, numbered in table order.",
-  "exporter.hint.csv":
-    "One <b>row per track</b> with the tag columns — opens in any spreadsheet.",
-  "exporter.hint.html":
-    "A self-contained <b>HTML table</b> of the tag columns — opens in any browser.",
-  "exporter.hint.xml":
-    "An <b>XML document</b> — one element per tag, for scripts and other tools.",
+  "exporter.hint.csv": "One <b>row per track</b> with the tag columns — opens in any spreadsheet.",
+  "exporter.hint.html": "A self-contained <b>HTML table</b> of the tag columns — opens in any browser.",
+  "exporter.hint.xml": "An <b>XML document</b> — one element per tag, for scripts and other tools.",
   "exporter.hint.report": "Each track rendered through the <b>mask</b> below, one line apiece.",
   "exporter.hint.split": "One <b>.m3u</b> per {grouping}, named by the mask below.",
   "exporter.split": "One per",
@@ -1222,14 +1360,11 @@ export const en = {
   "exporter.mask": "Mask",
   "exporter.name": "File name",
   "exporter.nameMask": "Name mask",
-  "exporter.note":
-    "<b>Read-only.</b> Written into the opened library folder — your audio files are not modified.",
+  "exporter.note": "<b>Read-only.</b> Written into the opened library folder — your audio files are not modified.",
   "exporter.run": "Export",
   "toast.export.selectFirst": "Select the tracks to export first",
   "toast.export.done": "Exported {tracks} to {file}",
   "toast.export.playlists": "Exported {playlists}",
-
-  // ---- Settings › Display ----
   "settings.language": "Language",
   "settings.language.aria": "Interface language",
   "settings.language.auto": "Auto",
@@ -1240,10 +1375,7 @@ export const en = {
   "settings.language.it": "Italiano",
   "settings.language.ru": "Русский",
   "settings.language.uk": "Українська",
-  "settings.language.hint":
-    "Auto follows your system language. A language the app has no catalogue for falls back to English.",
-
-  // ---- Settings › Shortcuts (#432) ----
+  "settings.language.hint": "Auto follows your system language. A language the app has no catalogue for falls back to English.",
   "shortcuts.heading": "Shortcuts",
   "shortcuts.hint": "Click a combination, then press the new one; Esc cancels. Changes apply at once.",
   "shortcuts.press": "Press keys…",
@@ -1304,8 +1436,14 @@ export const en = {
   "app.tickOneRow": "Tick at least one row to apply",
   "app.undid": "Undid last batch",
   "app.redid": "Redid last batch",
-  "app.undidKept": { one: "{n} field was changed by another edit since, and was kept as it is", other: "{n} fields were changed by another edit since, and were kept as they are" },
-  "app.undidKeptMore": { one: "and {n} more file", other: "and {n} more files" },
+  "app.undidKept": {
+    "one": "{n} field was changed by another edit since, and was kept as it is",
+    "other": "{n} fields were changed by another edit since, and were kept as they are"
+  },
+  "app.undidKeptMore": {
+    "one": "and {n} more file",
+    "other": "and {n} more files"
+  },
   "undo.changed.title": "Some files were edited after this change was applied",
   "undo.changed.detail": "Its newer values can be kept and the rest undone, or every old value put back over them.",
   "undo.changed.keep": "Undo the untouched",
@@ -1344,7 +1482,10 @@ export const en = {
   "online.srcCatno": "Catalog no. in folder name",
   "online.sameLength": "Those tracks are the same length — the order can't be told apart",
   "online.noCloseLengths": "No lengths close enough to order by — leaving the order alone",
-  "online.conflicts": { one: "{files} already exists in that folder. Overwrite?", other: "{files} already exist in that folder. Overwrite?" },
+  "online.conflicts": {
+    "one": "{files} already exists in that folder. Overwrite?",
+    "other": "{files} already exist in that folder. Overwrite?"
+  },
   "online.overwrite": "Overwrite",
   "media.digital": "Digital",
   "cover.kind.front": "Front cover",
@@ -1399,7 +1540,10 @@ export const en = {
   "grouping.noFolder": "(no folder)",
   "grouping.noRelease": "(no release id)",
   "grouping.noValue": "(no {column})",
-  "dedup.copies": { one: "{n} copy", other: "{n} copies" },
+  "dedup.copies": {
+    "one": "{n} copy",
+    "other": "{n} copies"
+  },
   "dedup.col.folder": "Folder",
   "dedup.col.format": "Format",
   "dedup.col.bitrate": "Bitrate",
@@ -1412,7 +1556,10 @@ export const en = {
   "dedup.markTitle": "Marked to remove",
   "dedup.markLast": "The last unmarked copy of a set stays",
   "dedup.markUnlisted": "No longer in the list",
-  "dedup.marked": { one: "{n} marked · {size}", other: "{n} marked · {size}" },
+  "dedup.marked": {
+    "one": "{n} marked · {size}",
+    "other": "{n} marked · {size}"
+  },
   "dedup.ctx.mark": "Mark to remove",
   "dedup.ctx.unmark": "Unmark",
   "dedup.markHint.auto": "In each set the best copy is kept and the others are marked to remove: the copy in the most complete album folder first, then lossless, higher bitrate, longer, more tags, with a cover, shorter path. A set with no clear best is left unmarked. Change the ticks as you like; marking removes nothing.",
@@ -1511,7 +1658,6 @@ export const en = {
   "health.spellingMore": "+{n} more",
   "settings.general": "General",
   "settings.tagsAndCovers": "Tags and covers",
-  // ---- About (#805) ----
   "about.open": "About TagRex",
   "about.title": "About",
   "about.version": "Version {version}",
@@ -1521,14 +1667,16 @@ export const en = {
   "about.releases": "Releases and what's new",
   "about.acknowledgements": "Acknowledgements",
   "about.license": "License: GPL-3.0",
-  // Fill only empty fields (#1002).
   "fillEmpty.label": "Fill only empty fields",
   "fillEmpty.title": "Write a field only where the file has no value in it; a field with a value stays as it is",
   "fillEmpty.nothingEmpty": "Every field this would write already has a value",
-  "plan.filledKept": { one: "{n} field with a value kept", other: "{n} fields with a value kept" },
+  "plan.filledKept": {
+    "one": "{n} field with a value kept",
+    "other": "{n} fields with a value kept"
+  },
   "settings.importTags": "Tags",
   "settings.importTagsAria": "Import tags",
   "settings.importTags.always": "Always",
   "settings.importTags.ifEmpty": "If empty",
-  "settings.importTagsHint": "<strong>If empty</strong> writes a field only where the file has no value in it. A field with a value stays as it is, decided per file and per field.",
-};
+  "settings.importTagsHint": "<strong>If empty</strong> writes a field only where the file has no value in it. A field with a value stays as it is, decided per file and per field."
+}

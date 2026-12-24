@@ -1,35 +1,61 @@
-// Ukrainian catalogue (#269).
-//
-// Agreed terminology, matching the decisions `ru.js` settled: stage →
-// «підготувати», tag block → «блок тегів», placeholder → «підстановка»,
-// library → «бібліотека». Also тег, маска, папка, обкладинка, дублікат,
-// реліз, правило, ланцюжок.
-//
-// Complete: every key `en.js` holds is here, which is what the catalogue test
-// asserts. A key that ever goes missing falls back to English rather than
-// showing an identifier, and an English string keeps English plural rules
-// while it does.
-//
-// Ukrainian selects between `one` / `few` / `many` for a count — 1 трек,
-// 2 треки, 5 треків; 21 is `one` again and 11 is `many`. `tn` asks
-// `Intl.PluralRules` rather than guessing, so a form is never picked by hand.
-export const uk = {
-  // ---- units that appear inside other messages ----
-  "unit.track": { one: "{n} трек", few: "{n} треки", many: "{n} треків" },
-  "unit.file": { one: "{n} файл", few: "{n} файли", many: "{n} файлів" },
-  "unit.cell": { one: "{n} клітинка", few: "{n} клітинки", many: "{n} клітинок" },
-  "unit.line": { one: "{n} рядок", few: "{n} рядки", many: "{n} рядків" },
-  "unit.column": { one: "{n} колонка", few: "{n} колонки", many: "{n} колонок" },
-  "unit.value": { one: "{n} значення", few: "{n} значення", many: "{n} значень" },
-  "unit.folderFile": { one: "{n} файл із папки", few: "{n} файли з папки", many: "{n} файлів із папки" },
-  "unit.playlist": { one: "{n} плейлист", few: "{n} плейлисти", many: "{n} плейлистів" },
-
-  // ---- shared, and the panels other than EXPORTER ----
-  "unit.rule": { one: "{n} правило", few: "{n} правила", many: "{n} правил" },
-  "unit.preset": { one: "{n} пресет", few: "{n} пресети", many: "{n} пресетів" },
+{
+  "unit.track": {
+    "one": "{n} трек",
+    "few": "{n} треки",
+    "many": "{n} треків"
+  },
+  "unit.file": {
+    "one": "{n} файл",
+    "few": "{n} файли",
+    "many": "{n} файлів"
+  },
+  "unit.cell": {
+    "one": "{n} клітинка",
+    "few": "{n} клітинки",
+    "many": "{n} клітинок"
+  },
+  "unit.line": {
+    "one": "{n} рядок",
+    "few": "{n} рядки",
+    "many": "{n} рядків"
+  },
+  "unit.column": {
+    "one": "{n} колонка",
+    "few": "{n} колонки",
+    "many": "{n} колонок"
+  },
+  "unit.value": {
+    "one": "{n} значення",
+    "few": "{n} значення",
+    "many": "{n} значень"
+  },
+  "unit.folderFile": {
+    "one": "{n} файл із папки",
+    "few": "{n} файли з папки",
+    "many": "{n} файлів із папки"
+  },
+  "unit.playlist": {
+    "one": "{n} плейлист",
+    "few": "{n} плейлисти",
+    "many": "{n} плейлистів"
+  },
+  "unit.rule": {
+    "one": "{n} правило",
+    "few": "{n} правила",
+    "many": "{n} правил"
+  },
+  "unit.preset": {
+    "one": "{n} пресет",
+    "few": "{n} пресети",
+    "many": "{n} пресетів"
+  },
   "generator.chainBtn.some": "{rules} буде застосовано до того, що робить ця панель — натисніть, щоб змінити",
   "generator.chainBtn.none": "Правила для того, що робить ця панель — не задані",
-  "unit.vinylPosition": { one: "{n} позиція вінілу", few: "{n} позиції вінілу", many: "{n} позицій вінілу" },
+  "unit.vinylPosition": {
+    "one": "{n} позиція вінілу",
+    "few": "{n} позиції вінілу",
+    "many": "{n} позицій вінілу"
+  },
   "subject.theseGroups": "Ці групи",
   "toast.nothingChangedStaged": "{subject} нічого не змінюють у підготовленому плані",
   "toast.nothingChangedSelection": "{subject} нічого не змінюють у виділенні",
@@ -37,9 +63,21 @@ export const uk = {
   "toast.numbered.perGroup": " (заново в кожній групі)",
   "toast.splitSides": "Пронумеровано: {positions}",
   "toast.previewing": "Показано {files} — натисніть «Застосувати»",
-  "count.selected": { one: "{n} вибрано", few: "{n} вибрано", many: "{n} вибрано" },
-  "count.hiddenByFilter": { one: "{n} приховано фільтром", few: "{n} приховано фільтром", many: "{n} приховано фільтром" },
-  "count.stagedFiles": { one: "{n} підготовлений файл", few: "{n} підготовлені файли", many: "{n} підготовлених файлів" },
+  "count.selected": {
+    "one": "{n} вибрано",
+    "few": "{n} вибрано",
+    "many": "{n} вибрано"
+  },
+  "count.hiddenByFilter": {
+    "one": "{n} приховано фільтром",
+    "few": "{n} приховано фільтром",
+    "many": "{n} приховано фільтром"
+  },
+  "count.stagedFiles": {
+    "one": "{n} підготовлений файл",
+    "few": "{n} підготовлені файли",
+    "many": "{n} підготовлених файлів"
+  },
   "generator.cleanUpStaged": "Підчистити підготовлене",
   "mask.placeholders": "Підстановки",
   "mask.placeholdersAria": "Довідник підстановок",
@@ -61,18 +99,50 @@ export const uk = {
   "maskBuilder.fileHeader": "Файл",
   "maskBuilder.notTrack": "не трек · пропущено",
   "maskBuilder.noFile": "немає файлу",
-  "maskBuilder.trackCount": { one: "{n} трек", few: "{n} треки", many: "{n} треків" },
-  "maskBuilder.skippedCount": { one: "{n} рядок пропущено", few: "{n} рядки пропущено", many: "{n} рядків пропущено" },
-  "maskBuilder.noFileCount": { one: "{n} трек без файлу", few: "{n} треки без файлу", many: "{n} треків без файлу" },
-  "maskBuilder.spareFilesCount": { one: "{n} файл без треку", few: "{n} файли без треку", many: "{n} файлів без треку" },
+  "maskBuilder.trackCount": {
+    "one": "{n} трек",
+    "few": "{n} треки",
+    "many": "{n} треків"
+  },
+  "maskBuilder.skippedCount": {
+    "one": "{n} рядок пропущено",
+    "few": "{n} рядки пропущено",
+    "many": "{n} рядків пропущено"
+  },
+  "maskBuilder.noFileCount": {
+    "one": "{n} трек без файлу",
+    "few": "{n} треки без файлу",
+    "many": "{n} треків без файлу"
+  },
+  "maskBuilder.spareFilesCount": {
+    "one": "{n} файл без треку",
+    "few": "{n} файли без треку",
+    "many": "{n} файлів без треку"
+  },
   "maskBuilder.fileName": "Назва файлу",
   "maskBuilder.noFit": "не підходить під маску · не змінюється",
   "maskBuilder.cantWrite": "Поле не може зберігати це значення: його не записано",
   "maskBuilder.readAs": "Прочитано як «{raw}»",
-  "maskBuilder.readCount": { one: "{n} прочитано", few: "{n} прочитано", many: "{n} прочитано" },
-  "maskBuilder.noFitCount": { one: "{n} не підходить", few: "{n} не підходять", many: "{n} не підходять" },
-  "maskBuilder.tidiedCount": { one: "{n} значення виправлено", few: "{n} значення виправлено", many: "{n} значень виправлено" },
-  "maskBuilder.badCount": { one: "{n} не можна записати", few: "{n} не можна записати", many: "{n} не можна записати" },
+  "maskBuilder.readCount": {
+    "one": "{n} прочитано",
+    "few": "{n} прочитано",
+    "many": "{n} прочитано"
+  },
+  "maskBuilder.noFitCount": {
+    "one": "{n} не підходить",
+    "few": "{n} не підходять",
+    "many": "{n} не підходять"
+  },
+  "maskBuilder.tidiedCount": {
+    "one": "{n} значення виправлено",
+    "few": "{n} значення виправлено",
+    "many": "{n} значень виправлено"
+  },
+  "maskBuilder.badCount": {
+    "one": "{n} не можна записати",
+    "few": "{n} не можна записати",
+    "many": "{n} не можна записати"
+  },
   "maskBuilder.expression": "Маска",
   "maskBuilder.ok": "Використати маску",
   "maskBuilder.clear": "Очистити маску",
@@ -80,10 +150,26 @@ export const uk = {
   "maskBuilder.unchanged": "без змін",
   "maskBuilder.needs": "{field} порожнє",
   "maskBuilder.clash": "така сама назва, як в іншого файлу",
-  "maskBuilder.changed": { one: "{n} нова назва", few: "{n} нові назви", many: "{n} нових назв" },
-  "maskBuilder.unchangedCount": { one: "{n} без змін", few: "{n} без змін", many: "{n} без змін" },
-  "maskBuilder.missingCount": { one: "{n} з порожнім обов'язковим полем", few: "{n} з порожнім обов'язковим полем", many: "{n} з порожнім обов'язковим полем" },
-  "maskBuilder.clashCount": { one: "{n} збігається з іншим файлом", few: "{n} збігаються з іншими файлами", many: "{n} збігаються з іншими файлами" },
+  "maskBuilder.changed": {
+    "one": "{n} нова назва",
+    "few": "{n} нові назви",
+    "many": "{n} нових назв"
+  },
+  "maskBuilder.unchangedCount": {
+    "one": "{n} без змін",
+    "few": "{n} без змін",
+    "many": "{n} без змін"
+  },
+  "maskBuilder.missingCount": {
+    "one": "{n} з порожнім обов'язковим полем",
+    "few": "{n} з порожнім обов'язковим полем",
+    "many": "{n} з порожнім обов'язковим полем"
+  },
+  "maskBuilder.clashCount": {
+    "one": "{n} збігається з іншим файлом",
+    "few": "{n} збігаються з іншими файлами",
+    "many": "{n} збігаються з іншими файлами"
+  },
   "maskBuilder.limited": "показано перші {shown} з {total}",
   "renamer.exampleUnrendered": "Без змін — у цього файлу порожній {field}. Напишіть [{field}], щоб зробити його необов'язковим.",
   "renamer.unrenderedPart": "{field} порожній: {files}",
@@ -137,7 +223,11 @@ export const uk = {
   "dedup.key.identicalAudio": "Збігається звук",
   "dedup.key.soundsAlike": "Звучать однаково",
   "dedup.key.size": "Розмір у байтах: {size}",
-  "dedup.failed": { one: "{n} файл не вдалося декодувати", few: "{n} файли не вдалося декодувати", many: "{n} файлів не вдалося декодувати" },
+  "dedup.failed": {
+    "one": "{n} файл не вдалося декодувати",
+    "few": "{n} файли не вдалося декодувати",
+    "many": "{n} файлів не вдалося декодувати"
+  },
   "dedup.scan": "Переглянути бібліотеку",
   "dedup.safeNote": "Нічого не змінюється, доки позначені копії не надіслано в кошик.",
   "dedup.trashMarked": "Позначені в кошик…",
@@ -248,10 +338,18 @@ export const uk = {
   "lyrics.exportTitle": "Записати текст пісні кожного вибраного файлу в .txt поруч із ним",
   "lyrics.previewing": "Тексти пісень у попередньому перегляді: {files}. Натисніть «Застосувати»",
   "lyrics.nothingNew": "У файлах уже ці тексти пісень",
-  "lyrics.conflicts": { one: "Уже є {n} файл .txt: {files}. Замінити?", few: "Уже є {n} файли .txt: {files}. Замінити?", many: "Уже є {n} файлів .txt: {files}. Замінити?" },
+  "lyrics.conflicts": {
+    "one": "Уже є {n} файл .txt: {files}. Замінити?",
+    "few": "Уже є {n} файли .txt: {files}. Замінити?",
+    "many": "Уже є {n} файлів .txt: {files}. Замінити?"
+  },
   "lyrics.exported": "Тексти пісень експортовано: {files}",
   "lyrics.nothingExported": "Тексти пісень не експортовано",
-  "lyrics.without": { one: "У {n} файлу немає тексту пісні", few: "У {n} файлів немає тексту пісні", many: "У {n} файлів немає тексту пісні" },
+  "lyrics.without": {
+    "one": "У {n} файлу немає тексту пісні",
+    "few": "У {n} файлів немає тексту пісні",
+    "many": "У {n} файлів немає тексту пісні"
+  },
   "lyrics.sameName": "{file}: текст відрізняється від файлу з тим самим іменем, тому не експортований",
   "editor.fieldName": "ім'я поля",
   "editor.fieldValue": "значення",
@@ -302,8 +400,16 @@ export const uk = {
   "action.remove": "Видалити",
   "action.convert": "Перетворити",
   "action.preview": "Показати",
-  "unit.field": { one: "{n} поле", few: "{n} поля", many: "{n} полів" },
-  "unit.embeddedImage": { one: "{n} вбудоване зображення", few: "{n} вбудовані зображення", many: "{n} вбудованих зображень" },
+  "unit.field": {
+    "one": "{n} поле",
+    "few": "{n} поля",
+    "many": "{n} полів"
+  },
+  "unit.embeddedImage": {
+    "one": "{n} вбудоване зображення",
+    "few": "{n} вбудовані зображення",
+    "many": "{n} вбудованих зображень"
+  },
   "blocks.carrying": "Несе {block}",
   "blocks.carryingEach": "Кожен несе по одному блоку тегів",
   "blocks.readingOne": "Читається {read} — цей файл також несе {rest}",
@@ -335,7 +441,6 @@ export const uk = {
   "toast.editor.nothingToStage": "Немає змін полів для підготовки",
   "toast.editor.staged": "{files}: підготовлено {fields}",
   "toast.nothingChanged": "Нічого не змінилося",
-  // ---- the chrome: top bar, mode tabs, table toolbar, diff bar ----
   "action.apply": "Застосувати",
   "action.discard": "Відхилити",
   "topbar.chooseFolder": "Вибрати папку для відкриття",
@@ -409,7 +514,6 @@ export const uk = {
   "diff.unchangedGroup": "Залишаються на місці",
   "diff.showOld": "Показувати попередні значення",
   "diff.showOldTitle": "Показати закреслене попереднє значення під кожною зміненою коміркою",
-  // ---- status bar, player, drop cue, context menus, dialogs ----
   "action.ok": "ОК",
   "action.done": "Готово",
   "action.close": "Закрити",
@@ -485,8 +589,11 @@ export const uk = {
   "preset.updateTitle": "Замінити маску «{name}» цією",
   "preset.updated": "Маску «{name}» оновлено",
   "preset.noMask": "Спершу введіть маску, потім збережіть.",
-  // ---- locks, re-read, the file context menu, the trash ----
-  "unit.pendingEdit": { one: "{n} незбережена зміна", few: "{n} незбережені зміни", many: "{n} незбережених змін" },
+  "unit.pendingEdit": {
+    "one": "{n} незбережена зміна",
+    "few": "{n} незбережені зміни",
+    "many": "{n} незбережених змін"
+  },
   "action.moveToTrash": "У кошик",
   "locks.fieldOnFiles": "{field}: {files}",
   "locks.lockedList": "замкнено: {fields}",
@@ -516,7 +623,11 @@ export const uk = {
   "activity.lyrics": "Експорт текстів пісень…",
   "activity.countOf": "{done} з {total}",
   "listing.finding": "Шукаю аудіофайли в {folder}…",
-  "listing.found": { one: "Знайдено {n} файл", few: "Знайдено {n} файли", many: "Знайдено {n} файлів" },
+  "listing.found": {
+    "one": "Знайдено {n} файл",
+    "few": "Знайдено {n} файли",
+    "many": "Знайдено {n} файлів"
+  },
   "listing.reading": "Читаю теги в {folder}…",
   "listing.stopping": "Зупиняю…",
   "listing.openStopped": "Відкриття {folder} зупинено. Теку не відкрито.",
@@ -544,21 +655,52 @@ export const uk = {
   "toast.removedFromList": "Зі списку прибрано: {files} — перечитування поверне їх",
   "toast.selectedSame": "Виділено {files} з полем «{field}»: «{value}»",
   "toast.selectedSameEmpty": "Виділено {files} з порожнім полем «{field}»",
-  "unit.set": { one: "{n} набір", few: "{n} набори", many: "{n} наборів" },
-  "unit.step": { one: "{n} крок", few: "{n} кроки", many: "{n} кроків" },
+  "unit.set": {
+    "one": "{n} набір",
+    "few": "{n} набори",
+    "many": "{n} наборів"
+  },
+  "unit.step": {
+    "one": "{n} крок",
+    "few": "{n} кроки",
+    "many": "{n} кроків"
+  },
   "dedup.none": "Дублікатів не знайдено",
   "dedup.clean": "Нічого не збіглося — за цією ознакою бібліотека виглядає чистою.",
   "toast.previewingMove": "Показано переміщення {files} — натисніть «Застосувати»",
   "toast.previewingCopy": "Показано копіювання {files} — натисніть «Застосувати»",
   "toast.nothingToMove": "Переміщувати нічого (перевірте, що теги з шаблона заповнені)",
-  // ---- the online source: search, matching, import ----
   "online.foundNone": "Знайдено: 0 записів",
-  "unit.disc": { one: "{n} диск", few: "{n} диски", many: "{n} дисків" },
-  "unit.cassette": { one: "{n} касета", few: "{n} касети", many: "{n} касет" },
-  "unit.entry": { one: "{n} запис", few: "{n} записи", many: "{n} записів" },
-  "unit.releaseTrack": { one: "{n} трек релізу", few: "{n} треки релізу", many: "{n} треків релізу" },
-  "unit.lengthDisagrees": { one: "{n} тривалість розходиться", few: "{n} тривалості розходяться", many: "{n} тривалостей розходяться" },
-  "unit.fieldChange": { one: "{n} зміна полів", few: "{n} зміни полів", many: "{n} змін полів" },
+  "unit.disc": {
+    "one": "{n} диск",
+    "few": "{n} диски",
+    "many": "{n} дисків"
+  },
+  "unit.cassette": {
+    "one": "{n} касета",
+    "few": "{n} касети",
+    "many": "{n} касет"
+  },
+  "unit.entry": {
+    "one": "{n} запис",
+    "few": "{n} записи",
+    "many": "{n} записів"
+  },
+  "unit.releaseTrack": {
+    "one": "{n} трек релізу",
+    "few": "{n} треки релізу",
+    "many": "{n} треків релізу"
+  },
+  "unit.lengthDisagrees": {
+    "one": "{n} тривалість розходиться",
+    "few": "{n} тривалості розходяться",
+    "many": "{n} тривалостей розходяться"
+  },
+  "unit.fieldChange": {
+    "one": "{n} зміна полів",
+    "few": "{n} зміни полів",
+    "many": "{n} змін полів"
+  },
   "online.found": "Знайдено: {entries}",
   "match.sameLength": "{tracks} однакової тривалості, не зачеплені",
   "match.leftOut": "не увійшло: {tracks}",
@@ -573,7 +715,11 @@ export const uk = {
   "toast.match.byLength": "Зіставлено {matched}/{files} за тривалістю — порядок вирівняно",
   "toast.match.byName": "Зіставлено {matched}/{files}{isrc} — порядок вирівняно{dropped}{lengths}",
   "toast.match.none": "Упевнених збігів немає — порядок залишено як є",
-  "unit.pair": { one: "{n} пара", few: "{n} пари", many: "{n} пар" },
+  "unit.pair": {
+    "one": "{n} пара",
+    "few": "{n} пари",
+    "many": "{n} пар"
+  },
   "match.waiting": "Перевірте до імпорту: {pairs}",
   "pair.rowTitle": "Ця пара чекає рішення: натисніть, щоб побачити чому",
   "pair.waitCount": "Перевірити: {pairs}",
@@ -607,7 +753,6 @@ export const uk = {
   "toast.online.savedImages": "Поряд із треками збережено: {images}",
   "toast.import.merged": "Незбережені зміни доповнено з Discogs: {changes}{cover}",
   "toast.import.nothingNew": "З цього релізу імпортувати нічого",
-  // ---- columns, the rule chain, the player, settings actions ----
   "toast.columns.needPattern": "Колонці потрібен шаблон",
   "columns.hidden": "Приховані",
   "columns.add": "Додати колонку…",
@@ -684,9 +829,16 @@ export const uk = {
   "dedup.scanning": "Триває перегляд…",
   "dedup.pickKey": "Виберіть ознаку в панелі й натисніть <b>Переглянути бібліотеку</b>, щоб знайти дублікати.",
   "ph.noMatch": "Нічого не збіглося з «{filter}».",
-  // ---- cover art ----
-  "unit.image": { one: "{n} зображення", few: "{n} зображення", many: "{n} зображень" },
-  "unit.coverFile": { one: "{n} файл обкладинки", few: "{n} файли обкладинок", many: "{n} файлів обкладинок" },
+  "unit.image": {
+    "one": "{n} зображення",
+    "few": "{n} зображення",
+    "many": "{n} зображень"
+  },
+  "unit.coverFile": {
+    "one": "{n} файл обкладинки",
+    "few": "{n} файли обкладинок",
+    "many": "{n} файлів обкладинок"
+  },
   "cover.noSelection": "Нічого не вибрано",
   "cover.selectToEdit": "Виберіть треки, щоб правити їхню обкладинку.",
   "cover.dropCue": "Перетягніть зображення сюди, щоб вбудувати його ({files})",
@@ -718,9 +870,21 @@ export const uk = {
   "toast.bpm.select": "Спершу виберіть треки, для яких визначити BPM",
   "toast.bpm.staged": "{files}: показано BPM",
   "toast.bpm.unchanged": "У всіх виміряних файлів BPM уже такий",
-  "toast.bpm.tooLong": { one: "Пропущено {n} довгий файл", few: "Пропущено {n} довгі файли", many: "Пропущено {n} довгих файлів" },
-  "toast.bpm.noTempo": { one: "Немає рівного біту в {n} файлі", few: "Немає рівного біту в {n} файлах", many: "Немає рівного біту в {n} файлах" },
-  "toast.bpm.failed": { one: "{n} файл не вдалося декодувати", few: "{n} файли не вдалося декодувати", many: "{n} файлів не вдалося декодувати" },
+  "toast.bpm.tooLong": {
+    "one": "Пропущено {n} довгий файл",
+    "few": "Пропущено {n} довгі файли",
+    "many": "Пропущено {n} довгих файлів"
+  },
+  "toast.bpm.noTempo": {
+    "one": "Немає рівного біту в {n} файлі",
+    "few": "Немає рівного біту в {n} файлах",
+    "many": "Немає рівного біту в {n} файлах"
+  },
+  "toast.bpm.failed": {
+    "one": "{n} файл не вдалося декодувати",
+    "few": "{n} файли не вдалося декодувати",
+    "many": "{n} файлів не вдалося декодувати"
+  },
   "toast.bpm.stopped": "Зупинено після {done} з {total}",
   "toast.cover.previewFolderImage": "{files}: показано зображення папки — натисніть «Застосувати»",
   "toast.cover.previewShrink": "Показано оптимізовані обкладинки, файлів: {n}. Натисніть «Застосувати»",
@@ -729,7 +893,6 @@ export const uk = {
   "toast.cover.nothingToExport": "Вивантажувати нічого",
   "toast.cover.skippedNote": "(пропущено без обкладинки: {skipped})",
   "toast.cover.exported": "Вивантажено: {files}",
-  // ---- the mask placeholder reference, composed in Rust (#268) ----
   "ph.grammar": "Граматика",
   "ph.nameOnly": "лише в ім'я",
   "ph.readOnly": "лише з імені",
@@ -836,7 +999,6 @@ export const uk = {
   "placeholder.math.min": "$min(a,b,…) — найменше з них",
   "placeholder.math.max": "$max(a,b,…) — найбільше з них",
   "placeholder.math.round": "$round(x[,n]) — до цілого або до n знаків після коми",
-  // ---- failures, composed in Rust (#268) ----
   "error.io": "Помилка вводу-виводу: {detail}",
   "error.journal": "Помилка журналу: {detail}",
   "error.journal.unknownBatch": "Невідомий номер партії: {id}",
@@ -899,8 +1061,11 @@ export const uk = {
   "error.trash": "Не вдалося відправити в кошик: {detail}",
   "error.noLibraryOpen": "Бібліотеку не відкрито",
   "error.beatportReauth": "{detail} — увійдіть у Beatport знову",
-  // ---- what a plan calls itself, composed in Rust (#268) ----
-  "unit.batch": { one: "доступно {n}", few: "доступно {n}", many: "доступно {n}" },
+  "unit.batch": {
+    "one": "доступно {n}",
+    "few": "доступно {n}",
+    "many": "доступно {n}"
+  },
   "topbar.undoCount": "Скасувати останнє застосування ({batches})",
   "topbar.redoCount": "Повторити останній скасований пакет ({batches})",
   "plan.renameByMask": "Перейменування за маскою: {mask}",
@@ -912,12 +1077,20 @@ export const uk = {
   "plan.reorganizeByMask": "Розкладання за маскою: {mask}",
   "plan.copyByMask": "Копіювання за маскою: {mask}",
   "plan.editTags": "Редагування тегів",
-  "plan.editTagsWithCover": { one: "Редагування тегів і обкладинки в {n} файлі", few: "Редагування тегів і обкладинки в {n} файлах", many: "Редагування тегів і обкладинки в {n} файлах" },
+  "plan.editTagsWithCover": {
+    "one": "Редагування тегів і обкладинки в {n} файлі",
+    "few": "Редагування тегів і обкладинки в {n} файлах",
+    "many": "Редагування тегів і обкладинки в {n} файлах"
+  },
   "plan.clearTags": "Очищення тегів",
   "plan.detectBpm": "Визначення BPM",
   "plan.embedCover": "Вбудовування обкладинки",
   "plan.embedFolderCovers": "Вбудовування зображень із папок",
-  "plan.setCoverImages": { one: "Задати {n} зображення обкладинки", few: "Задати {n} зображення обкладинок", many: "Задати {n} зображень обкладинок" },
+  "plan.setCoverImages": {
+    "one": "Задати {n} зображення обкладинки",
+    "few": "Задати {n} зображення обкладинок",
+    "many": "Задати {n} зображень обкладинок"
+  },
   "plan.shrinkCovers": "Привести обкладинки до {rules}",
   "plan.removeCover": "Видалення обкладинки",
   "plan.removeBlock": "Видалення тега {block}",
@@ -931,19 +1104,50 @@ export const uk = {
   "plan.importBeatport": "Імпорт релізу з Beatport",
   "plan.importBandcamp": "Імпорт релізу з Bandcamp",
   "plan.importSoundeo": "Імпорт релізу з Soundeo",
-  "plan.carryingExtras": { one: "переноситься {n} додатковий файл", few: "переносяться {n} додаткові файли", many: "переноситься {n} додаткових файлів" },
+  "plan.carryingExtras": {
+    "one": "переноситься {n} додатковий файл",
+    "few": "переносяться {n} додаткові файли",
+    "many": "переноситься {n} додаткових файлів"
+  },
   "plan.cleanedUp": "очищено",
-  "plan.coverNotShrunk": { one: "{n} зображення завелике для зменшення, записується як є", few: "{n} зображення завеликі для зменшення, записуються як є", many: "{n} зображень завеликі для зменшення, записуються як є" },
-  "plan.coverNotFitted": { one: "{n} зображення не вдалося привести до налаштувань обкладинок", few: "{n} зображення не вдалося привести до налаштувань обкладинок", many: "{n} зображень не вдалося привести до налаштувань обкладинок" },
-  "plan.noFolderImage": { one: "У {n} файлу немає зображення в папці", few: "У {n} файлів немає зображення в папці", many: "У {n} файлів немає зображення в папці" },
+  "plan.coverNotShrunk": {
+    "one": "{n} зображення завелике для зменшення, записується як є",
+    "few": "{n} зображення завеликі для зменшення, записуються як є",
+    "many": "{n} зображень завеликі для зменшення, записуються як є"
+  },
+  "plan.coverNotFitted": {
+    "one": "{n} зображення не вдалося привести до налаштувань обкладинок",
+    "few": "{n} зображення не вдалося привести до налаштувань обкладинок",
+    "many": "{n} зображень не вдалося привести до налаштувань обкладинок"
+  },
+  "plan.noFolderImage": {
+    "one": "У {n} файлу немає зображення в папці",
+    "few": "У {n} файлів немає зображення в папці",
+    "many": "У {n} файлів немає зображення в папці"
+  },
   "plan.importLyrics": "Імпорт текстів пісень із файлів",
-  "plan.noLyricsFile": { one: "У {n} файлу немає файлу з текстом пісні поруч", few: "У {n} файлів немає файлу з текстом пісні поруч", many: "У {n} файлів немає файлу з текстом пісні поруч" },
-  "plan.lyricsFileUnread": { one: "У {n} файлу файл з текстом пісні не читається або більший за 1 МБ", few: "У {n} файлів файл з текстом пісні не читається або більший за 1 МБ", many: "У {n} файлів файл з текстом пісні не читається або більший за 1 МБ" },
-  "plan.lyricsTimesRemoved": { one: "прибрано мітки часу з тексту {n} файлу", few: "прибрано мітки часу з текстів {n} файлів", many: "прибрано мітки часу з текстів {n} файлів" },
-  "plan.notExtracted": { one: "Маска вилучення не підійшла до {n} файлу", few: "Маска вилучення не підійшла до {n} файлів", many: "Маска вилучення не підійшла до {n} файлів" },
+  "plan.noLyricsFile": {
+    "one": "У {n} файлу немає файлу з текстом пісні поруч",
+    "few": "У {n} файлів немає файлу з текстом пісні поруч",
+    "many": "У {n} файлів немає файлу з текстом пісні поруч"
+  },
+  "plan.lyricsFileUnread": {
+    "one": "У {n} файлу файл з текстом пісні не читається або більший за 1 МБ",
+    "few": "У {n} файлів файл з текстом пісні не читається або більший за 1 МБ",
+    "many": "У {n} файлів файл з текстом пісні не читається або більший за 1 МБ"
+  },
+  "plan.lyricsTimesRemoved": {
+    "one": "прибрано мітки часу з тексту {n} файлу",
+    "few": "прибрано мітки часу з текстів {n} файлів",
+    "many": "прибрано мітки часу з текстів {n} файлів"
+  },
+  "plan.notExtracted": {
+    "one": "Маска вилучення не підійшла до {n} файлу",
+    "few": "Маска вилучення не підійшла до {n} файлів",
+    "many": "Маска вилучення не підійшла до {n} файлів"
+  },
   "plan.imagesSize": "зображення {before} → {after}",
   "plan.interrupted": "перервано до завершення",
-  // ---- the settings sheet ----
   "settings.discogs.token": "Особистий токен",
   "settings.discogs.hint": "Використовується для пошуку, запитів релізів і завантаження обкладинок.",
   "settings.beatport.account": "Обліковий запис",
@@ -1124,7 +1328,6 @@ export const uk = {
   "settings.importCover": "Імпорт обкладинки",
   "settings.vinylNumbering": "Нумерація вінілу",
   "settings.extensionsPlaceholder": "lrc cue txt jpg jpeg png",
-  // ---- tag fields and derived columns ----
   "editor.group.core": "Основні",
   "editor.group.standard": "Стандартні",
   "editor.group.advanced": "Додаткові",
@@ -1160,11 +1363,9 @@ export const uk = {
   "field.length": "Тривалість",
   "field.tagtypes": "Блоки тегів",
   "field.cover": "Обкладинка",
-  // The Cover column's cell, as tooltip and accessible name (#730).
   "cover.cell.embedded": "Обкладинка є",
   "cover.cell.missing": "Немає обкладинки",
   "cover.cell.unknown": "Невідомо: файл не вдалося прочитати",
-  // Settings › Online import: which fields an import may write (#422).
   "importField.title": "Назва",
   "importField.artist": "Виконавець",
   "importField.album": "Альбом",
@@ -1192,7 +1393,6 @@ export const uk = {
   "importField.discsubtitle": "Підзаголовок диска",
   "importField.position": "Позиція треку (сторона вінілу, …)",
   "importField.releaseid": "ID релізу",
-  // ---- EXPORTER ----
   "exporter.heading": "Експорт",
   "exporter.format": "Формат",
   "exporter.format.playlist": "Плейлист",
@@ -1205,10 +1405,8 @@ export const uk = {
   "exporter.hint.playlist": "Плейлист <b>.m3u</b> з вибраних треків, у порядку таблиці.",
   "exporter.hint.cue": "Лист <b>.cue</b> — один <b>FILE</b> на трек, нумерація в порядку таблиці.",
   "exporter.hint.csv": "По <b>рядку на трек</b> з колонками тегів — відкривається в будь-якій таблиці.",
-  "exporter.hint.html":
-    "Самодостатня <b>HTML-таблиця</b> з колонками тегів — відкривається в будь-якому браузері.",
-  "exporter.hint.xml":
-    "<b>XML-документ</b> — по елементу на тег, для скриптів та інших інструментів.",
+  "exporter.hint.html": "Самодостатня <b>HTML-таблиця</b> з колонками тегів — відкривається в будь-якому браузері.",
+  "exporter.hint.xml": "<b>XML-документ</b> — по елементу на тег, для скриптів та інших інструментів.",
   "exporter.hint.report": "Кожен трек, відображений за <b>маскою</b> нижче, по рядку на трек.",
   "exporter.hint.split": "По одному <b>.m3u</b> на {grouping}, назва за маскою нижче.",
   "exporter.split": "По одному на",
@@ -1220,14 +1418,11 @@ export const uk = {
   "exporter.mask": "Маска",
   "exporter.name": "Ім'я файлу",
   "exporter.nameMask": "Маска імені",
-  "exporter.note":
-    "<b>Лише читання.</b> Записується у відкриту папку бібліотеки — ваші аудіофайли не змінюються.",
+  "exporter.note": "<b>Лише читання.</b> Записується у відкриту папку бібліотеки — ваші аудіофайли не змінюються.",
   "exporter.run": "Експортувати",
   "toast.export.selectFirst": "Спершу виберіть треки для експорту",
   "toast.export.done": "Експортовано {tracks} у {file}",
   "toast.export.playlists": "Експортовано {playlists}",
-
-  // ---- Settings › Display ----
   "settings.language": "Мова",
   "settings.language.aria": "Мова інтерфейсу",
   "settings.language.auto": "Авто",
@@ -1238,10 +1433,7 @@ export const uk = {
   "settings.language.it": "Italiano",
   "settings.language.ru": "Русский",
   "settings.language.uk": "Українська",
-  "settings.language.hint":
-    "Авто слідує мові системи. Мова, для якої немає каталогу, відкочується на англійську.",
-
-  // ---- Settings › Shortcuts (#432) ----
+  "settings.language.hint": "Авто слідує мові системи. Мова, для якої немає каталогу, відкочується на англійську.",
   "shortcuts.heading": "Сполучення клавіш",
   "shortcuts.hint": "Натисніть на сполучення, потім введіть нове; Esc — скасувати. Зміни діють одразу.",
   "shortcuts.press": "Натисніть клавіші…",
@@ -1302,8 +1494,16 @@ export const uk = {
   "app.tickOneRow": "Позначте хоча б один рядок для застосування",
   "app.undid": "Останню партію скасовано",
   "app.redid": "Останній пакет повторено",
-  "app.undidKept": { one: "{n} поле відтоді змінено іншою правкою й залишено як є", few: "{n} поля відтоді змінено іншою правкою й залишено як є", many: "{n} полів відтоді змінено іншою правкою й залишено як є" },
-  "app.undidKeptMore": { one: "і ще {n} файл", few: "і ще {n} файли", many: "і ще {n} файлів" },
+  "app.undidKept": {
+    "one": "{n} поле відтоді змінено іншою правкою й залишено як є",
+    "few": "{n} поля відтоді змінено іншою правкою й залишено як є",
+    "many": "{n} полів відтоді змінено іншою правкою й залишено як є"
+  },
+  "app.undidKeptMore": {
+    "one": "і ще {n} файл",
+    "few": "і ще {n} файли",
+    "many": "і ще {n} файлів"
+  },
   "undo.changed.title": "Частину файлів редагували після того, як цю зміну було застосовано",
   "undo.changed.detail": "Нові значення можна залишити й скасувати решту, або повернути всі старі значення поверх них.",
   "undo.changed.keep": "Скасувати незачеплене",
@@ -1342,7 +1542,11 @@ export const uk = {
   "online.srcCatno": "Кат. номер у назві папки",
   "online.sameLength": "Ці треки однакової тривалості — порядок не визначити",
   "online.noCloseLengths": "Немає достатньо близьких тривалостей для впорядкування — порядок не змінюється",
-  "online.conflicts": { one: "{files} уже є в цій папці. Перезаписати?", few: "{files} уже є в цій папці. Перезаписати?", many: "{files} уже є в цій папці. Перезаписати?" },
+  "online.conflicts": {
+    "one": "{files} уже є в цій папці. Перезаписати?",
+    "few": "{files} уже є в цій папці. Перезаписати?",
+    "many": "{files} уже є в цій папці. Перезаписати?"
+  },
   "online.overwrite": "Перезаписати",
   "media.digital": "Цифровий",
   "cover.kind.front": "Лицьова обкладинка",
@@ -1397,7 +1601,11 @@ export const uk = {
   "grouping.noFolder": "(немає папки)",
   "grouping.noRelease": "(немає id релізу)",
   "grouping.noValue": "(без: {column})",
-  "dedup.copies": { one: "{n} копія", few: "{n} копії", many: "{n} копій" },
+  "dedup.copies": {
+    "one": "{n} копія",
+    "few": "{n} копії",
+    "many": "{n} копій"
+  },
   "dedup.col.folder": "Тека",
   "dedup.col.format": "Формат",
   "dedup.col.bitrate": "Бітрейт",
@@ -1410,7 +1618,11 @@ export const uk = {
   "dedup.markTitle": "Позначено до видалення",
   "dedup.markLast": "Остання непозначена копія набору лишається",
   "dedup.markUnlisted": "Вже немає в списку",
-  "dedup.marked": { one: "{n} позначено · {size}", few: "{n} позначено · {size}", many: "{n} позначено · {size}" },
+  "dedup.marked": {
+    "one": "{n} позначено · {size}",
+    "few": "{n} позначено · {size}",
+    "many": "{n} позначено · {size}"
+  },
   "dedup.ctx.mark": "Позначити до видалення",
   "dedup.ctx.unmark": "Зняти позначку",
   "dedup.markHint.auto": "У кожному наборі найкраща копія лишається, решта позначаються до видалення: спершу копія в найповнішій теці альбому, далі lossless, вищий бітрейт, довша, більше тегів, з обкладинкою, коротший шлях. Набір без явно найкращої копії лишається без позначок. Змінюйте галочки як треба: позначка нічого не видаляє.",
@@ -1509,7 +1721,6 @@ export const uk = {
   "health.spellingMore": "та ще {n}",
   "settings.general": "Загальні",
   "settings.tagsAndCovers": "Теги й обкладинки",
-  // ---- About (#805) ----
   "about.open": "Про TagRex",
   "about.title": "Про програму",
   "about.version": "Версія {version}",
@@ -1519,14 +1730,17 @@ export const uk = {
   "about.releases": "Релізи та що нового",
   "about.acknowledgements": "Подяки",
   "about.license": "Ліцензія: GPL-3.0",
-  // Fill only empty fields (#1002).
   "fillEmpty.label": "Заповнювати лише порожні поля",
   "fillEmpty.title": "Записувати поле, лише якщо у файлі воно порожнє; заповнене поле лишається як є",
   "fillEmpty.nothingEmpty": "Усі поля, які це записало б, уже заповнені",
-  "plan.filledKept": { one: "{n} заповнене поле лишилося як є", few: "{n} заповнені поля лишилися як є", many: "{n} заповнених полів лишилися як є" },
+  "plan.filledKept": {
+    "one": "{n} заповнене поле лишилося як є",
+    "few": "{n} заповнені поля лишилися як є",
+    "many": "{n} заповнених полів лишилися як є"
+  },
   "settings.importTags": "Теги",
   "settings.importTagsAria": "Теги під час імпорту",
   "settings.importTags.always": "Завжди",
   "settings.importTags.ifEmpty": "Якщо порожнє",
-  "settings.importTagsHint": "<strong>Якщо порожнє</strong>: поле записується, лише якщо у файлі воно порожнє. Заповнене поле лишається як є, для кожного файлу й кожного поля окремо.",
-};
+  "settings.importTagsHint": "<strong>Якщо порожнє</strong>: поле записується, лише якщо у файлі воно порожнє. Заповнене поле лишається як є, для кожного файлу й кожного поля окремо."
+}

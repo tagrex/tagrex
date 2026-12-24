@@ -11,16 +11,34 @@
 // have to be settled before the first paint). Changing it re-renders the
 // static text in place; anything a panel builds at runtime picks the new
 // language up the next time it renders.
-import { de } from "./i18n/de.js";
-import { en } from "./i18n/en.js";
-import { es } from "./i18n/es.js";
-import { fr } from "./i18n/fr.js";
-import { it } from "./i18n/it.js";
-import { ru } from "./i18n/ru.js";
-import { uk } from "./i18n/uk.js";
-import { langMode, resolveLang, saveLangMode } from "./prefs.js";
+//
+// The catalogues are JSON files (#1053), so a translation platform can read
+// and write them: flat keys, a string for a plain text, an object of plural
+// categories for a count. What a translation has to keep is written down in
+// docs/translating.md.
+import { LANGUAGES, langMode, resolveLang, saveLangMode } from "./prefs.js";
 
-const CATALOGUES = { de, en, es, fr, it, ru, uk };
+const CATALOGUES = Object.fromEntries(LANGUAGES.map((code) => [code, {}]));
+
+// Read every catalogue. `boot.js` waits for this before it loads the rest of
+// the interface, because modules ask for strings while they load.
+//
+// Fetched rather than imported: a JSON import needs a newer WebKit than the
+// oldest macOS the app runs on, and there it would stop every module. One
+// catalogue that cannot be read is left empty, which shows English for it.
+export async function loadCatalogues() {
+  await Promise.all(
+    LANGUAGES.map(async (code) => {
+      try {
+        const response = await fetch(new URL(`./i18n/${code}.json`, import.meta.url), { cache: "no-cache" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        CATALOGUES[code] = Object(await response.json());
+      } catch (e) {
+        console.error(`the ${code} catalogue could not be read:`, e);
+      }
+    })
+  );
+}
 
 let lang = resolveLang(langMode());
 
@@ -52,8 +70,12 @@ function entry(key) {
   if (active && Object.prototype.hasOwnProperty.call(active, key)) {
     return { value: active[key], lang };
   }
-  if (Object.prototype.hasOwnProperty.call(en, key)) return { value: en[key], lang: "en" };
+  if (inEnglish(key)) return { value: CATALOGUES.en[key], lang: "en" };
   return null;
+}
+
+function inEnglish(key) {
+  return Object.prototype.hasOwnProperty.call(CATALOGUES.en, key);
 }
 
 // A translated string. `vars` fills `{name}` placeholders.
@@ -96,7 +118,7 @@ export function list(items) {
 // older frontend against a newer backend shows a sentence rather than an
 // identifier (#268).
 export function tOr(key, fallback) {
-  if (!key || !Object.prototype.hasOwnProperty.call(en, key)) return fallback;
+  if (!key || !inEnglish(key)) return fallback;
   return t(key);
 }
 
@@ -109,7 +131,7 @@ export function tOr(key, fallback) {
 // from a newer backend must not put an identifier on screen.
 export function message(entry) {
   if (!entry || !entry.code) return "";
-  if (!Object.prototype.hasOwnProperty.call(en, entry.code)) return "";
+  if (!inEnglish(entry.code)) return "";
   return entry.count === null || entry.count === undefined
     ? t(entry.code, entry.args)
     : tn(entry.code, entry.count, entry.args);

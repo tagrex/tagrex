@@ -86,6 +86,10 @@ jobs:
       - name: Check for undeclared names in app/ui
         run: node tools/lint/check.js
 
+      # What a translation has to keep (#1053): placeholders, markup, plurals.
+      - name: Check the interface translations
+        run: node --test tests/unit/catalogues.test.js
+
   # A job that only compiles, on Windows (#223). A dependency can be
   # wrong for that platform alone — a feature flag it needs, a `cfg(windows)`
   # block that stopped building — while this workflow stays green, and until
