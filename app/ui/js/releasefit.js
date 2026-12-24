@@ -112,4 +112,15 @@ function pairingCounts(pairs) {
   return { titled, isrc, waits };
 }
 
-export { catnoKey, catnosOf, fitChips, pairingCounts, sharedYear, yearOf };
+// Whether the files of a release can be cut at other places than its tracklist
+// says with nothing here to show it (#1048): a mix, whose tracks run into each
+// other, that states no track length. Names and tags follow the printed list,
+// so a file can hold another track and still pair by its title.
+function cutsUnsure(release) {
+  const tracks = release?.tracks || [];
+  return (
+    tracks.length > 1 && (release.release_types || []).includes("dj-mix") && !tracks.some((track) => track.duration_secs)
+  );
+}
+
+export { catnoKey, catnosOf, cutsUnsure, fitChips, pairingCounts, sharedYear, yearOf };

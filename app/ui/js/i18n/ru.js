@@ -203,6 +203,7 @@ export const ru = {
   "online.loadingMore": "Загружаю ещё…",
   "online.scrollForMore": "Прокрутите дальше, чтобы загрузить ещё",
   "online.tracksUnknown": "— треков",
+  "online.cutsUnsure": "Миксованный релиз без длительностей. Файлы могут быть нарезаны не там, где указано в треклисте, поэтому послушайте их до импорта.",
   "online.automatch": "Автосопоставление",
   "online.automatchTitle": "Переставить выбранные файлы в порядок этого списка треков",
   "online.matchByLength": "По длительности",

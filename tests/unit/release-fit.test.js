@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 // releasefit.js has no imports, so it loads as it is.
-const { catnoKey, catnosOf, fitChips, pairingCounts, sharedYear, yearOf } = await import(
+const { catnoKey, catnosOf, cutsUnsure, fitChips, pairingCounts, sharedYear, yearOf } = await import(
   '../../app/ui/js/releasefit.js'
 );
 
@@ -72,4 +72,15 @@ test('pairing counts: titles and ISRC pair, waits are counted apart (#990)', () 
     null,
   ]);
   assert.deepEqual(counts, { titled: 4, isrc: 1, waits: 2 });
+});
+
+test('only a mix that states no length leaves the cuts unsure (#1048)', () => {
+  const tracks = [{ title: 'A', duration_secs: null }, { title: 'B' }];
+  const mix = { release_types: ['compilation', 'dj-mix'], tracks };
+  assert.equal(cutsUnsure(mix), true);
+  assert.equal(cutsUnsure({ ...mix, tracks: [tracks[0], { title: 'B', duration_secs: 200 }] }), false);
+  assert.equal(cutsUnsure({ ...mix, release_types: ['compilation'] }), false);
+  assert.equal(cutsUnsure({ ...mix, tracks: tracks.slice(0, 1) }), false);
+  assert.equal(cutsUnsure({ tracks }), false);
+  assert.equal(cutsUnsure(undefined), false);
 });

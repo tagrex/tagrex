@@ -203,6 +203,7 @@ export const en = {
   "online.loadingMore": "Loading more…",
   "online.scrollForMore": "Keep scrolling for more results",
   "online.tracksUnknown": "— tracks",
+  "online.cutsUnsure": "A mixed release without track lengths. The files can be cut at other places than the tracklist says, so listen to them before the import.",
   "online.automatch": "Auto-match",
   "online.automatchTitle": "Reorder the selected files to line up with this tracklist",
   "online.matchByLength": "Match by length",

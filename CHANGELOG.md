@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The open card of a mixed release that states no track lengths shows a note:
+  the files can be cut at other places than the tracklist says, so listen to
+  them before the import. The note blocks nothing
+  ([#1048](https://github.com/tagrex/tagrex/issues/1048)).
+
 ## [1.18.1] - 2026-12-19
 
 TagRex 1.18.1 makes it easier to find a release online. Beatport now finds a

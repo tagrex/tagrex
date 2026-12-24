@@ -1986,6 +1986,21 @@ function mockInvoke(cmd, args) {
           compilation: true,
         });
       }
+      // The second hit is a mixed CD that states no lengths (#1048).
+      if (String(args.releaseId) === "300002") {
+        return Promise.resolve({
+          id: "300002", artist: "Various", title: "La Bush - Mixed", year: 1997,
+          genres: ["Electronic"], styles: ["Trance"], format: "CD, Compilation, Mixed",
+          release_types: ["compilation", "dj-mix"], compilation: true, disc_total: 1,
+          tracks: [
+            { position: "1", artist: "The X Factor", title: "Desert Rain", duration_secs: null },
+            { position: "2", artist: "Wish Mountain", title: "Radio", duration_secs: null },
+            { position: "3", artist: "U-Hi?", title: "Feel It", duration_secs: null },
+          ],
+          labels: [{ name: "Antler-Subway", catalog_number: "AS 5700" }],
+          cover_image_url: null, images: [],
+        });
+      }
       return Promise.resolve({
         id: args.releaseId,
         artist: "Various",

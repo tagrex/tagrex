@@ -203,6 +203,7 @@ export const fr = {
   "online.loadingMore": "Chargement de la suite…",
   "online.scrollForMore": "Continuez à faire défiler pour plus de résultats",
   "online.tracksUnknown": "— pistes",
+  "online.cutsUnsure": "Une sortie mixée sans durées. Les fichiers peuvent être coupés à d'autres endroits que ne l'indique la liste des pistes : écoutez-les avant l'import.",
   "online.automatch": "Appariement auto",
   "online.automatchTitle": "Réordonne les fichiers sélectionnés pour qu'ils suivent cette liste de pistes",
   "online.matchByLength": "Apparier par durée",

@@ -204,6 +204,7 @@ export const uk = {
   "online.loadingMore": "Завантажую ще…",
   "online.scrollForMore": "Прокрутіть далі, щоб завантажити ще",
   "online.tracksUnknown": "— треків",
+  "online.cutsUnsure": "Міксований реліз без тривалостей. Файли можуть бути нарізані не там, де вказано в треклисті, тож послухайте їх до імпорту.",
   "online.automatch": "Автозіставлення",
   "online.automatchTitle": "Переставити вибрані файли в порядок цього списку треків",
   "online.matchByLength": "За тривалістю",

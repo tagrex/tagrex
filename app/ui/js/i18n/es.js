@@ -201,6 +201,7 @@ export const es = {
   "online.loadingMore": "Cargando más…",
   "online.scrollForMore": "Sigue desplazándote para ver más resultados",
   "online.tracksUnknown": "— pistas",
+  "online.cutsUnsure": "Un lanzamiento mezclado sin duraciones. Los archivos pueden estar cortados en otros puntos que los de la lista de pistas: escúchalos antes de importar.",
   "online.automatch": "Emparejar auto",
   "online.automatchTitle": "Reordena los archivos seleccionados para que coincidan con esta lista de pistas",
   "online.matchByLength": "Emparejar por duración",

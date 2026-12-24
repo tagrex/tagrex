@@ -199,6 +199,7 @@ export const de = {
   "online.loadingMore": "Weitere werden geladen…",
   "online.scrollForMore": "Weiterscrollen für weitere Ergebnisse",
   "online.tracksUnknown": "— Tracks",
+  "online.cutsUnsure": "Ein gemixtes Release ohne Titellängen. Die Dateien können an anderen Stellen geschnitten sein, als die Titelliste angibt. Hör sie vor dem Import an.",
   "online.automatch": "Automatisch zuordnen",
   "online.automatchTitle": "Sortiert die gewählten Dateien passend zu dieser Trackliste um",
   "online.matchByLength": "Nach Länge zuordnen",

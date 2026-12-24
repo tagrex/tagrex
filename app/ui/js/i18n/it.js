@@ -203,6 +203,7 @@ export const it = {
   "online.loadingMore": "Caricamento di altri…",
   "online.scrollForMore": "Continua a scorrere per altri risultati",
   "online.tracksUnknown": "— tracce",
+  "online.cutsUnsure": "Una pubblicazione mixata senza durate. I file possono essere tagliati in punti diversi da quelli della lista tracce: ascoltali prima dell'importazione.",
   "online.automatch": "Abbina auto",
   "online.automatchTitle": "Riordina i file selezionati in base a questa tracklist",
   "online.matchByLength": "Abbina per durata",

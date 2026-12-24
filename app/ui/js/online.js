@@ -18,7 +18,7 @@ import { MEDIA_GLYPH_SETS } from "./mediaglyphs.js";
 import { fitChipsEnabled, fitChipsHidden, mediaGlyphSet } from "./prefs.js";
 import { mediaKind } from "./vinyl.js";
 import { catnoQuery, compactCatno, hitsCarryCatno, parseFolderName, splitCatnoQuery } from "./foldername.js";
-import { fitChips, pairingCounts, sharedYear } from "./releasefit.js";
+import { cutsUnsure, fitChips, pairingCounts, sharedYear } from "./releasefit.js";
 import { fillEmptyPlan } from "./fillempty.js";
 import {
   edits,
@@ -1828,12 +1828,17 @@ function renderTracklist(card, release) {
              <button type="button" class="col-menu-row tk-menu-item" data-act="save-all">${t("online.saveAll", { images: tn("unit.image", images.length) })}</button>
            </div>
          </div>`;
+  // Said, not asked: the pairs and the import are the same with it (#1048).
+  const cutsNote = cutsUnsure(release)
+    ? `<p class="tk-cutsnote">${ico("alert")}<span>${escapeHtml(t("online.cutsUnsure"))}</span></p>`
+    : "";
   card.querySelector(".release-tracklist").innerHTML = `
     <div class="tracklist-actions">
       <button class="btn-sm" data-act="automatch" title="${escapeHtml(t("online.automatchTitle"))}">${t("online.automatch")}</button>
       <button class="btn-sm" data-act="embed" title="${escapeHtml(t("online.embedTitle"))}">${t("online.embed")}</button>
       ${saveBtn}
     </div>
+    ${cutsNote}
     <div class="tk-waitbar" hidden></div>
     ${labelPicker}
     <div class="tracklist-scroll"><table>

@@ -5450,6 +5450,22 @@ button.tk-art-btn > .ico:last-child {
 .release-tracklist tr.tk-wait.focus td {
   background: var(--wait-soft);
 }
+/* A mix without track lengths: its files can be cut elsewhere (#1048). A remark
+   in the panel's own text, not the wait bar's box: nothing here is asked. */
+.tk-cutsnote {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 10px 7px;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+.tk-cutsnote .ico {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--wait-ink);
+}
 .tk-waitbar {
   margin: 0 10px 7px;
   padding: 7px 9px;

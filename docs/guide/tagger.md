@@ -286,6 +286,12 @@ files. On a release split into discs or headed runs, clicking a heading (or
 Enter on it) ticks every track under it, or unticks them all when they are all
 ticked already, so importing one disc of a set is a click per other disc.
 
+The files of a mixed CD can be cut at other places than the printed tracklist
+says, and then a file with the name of one track holds another track. When a
+mixed release states no track lengths, TagRex cannot see this, and the open card
+shows a note above the tracklist. Listen to the files before the import. The note
+does not change the pairs and does not stop the import.
+
 ### Auto-match and pairs to check
 
 Auto-match works disc by disc. It pairs a file with a track by these rules, in
