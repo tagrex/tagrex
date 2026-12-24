@@ -44,7 +44,8 @@ function problems(code, catalogue, english) {
   const needed = new Set();
   // Forms that also stand for more than 0 and 1, such as the Russian `one` (21).
   const several = new Set();
-  for (let n = 0; n <= 200; n += 1) {
+  // A round million has a form of its own in Spanish, French and Italian (#1055).
+  for (const n of [...Array(201).keys(), 1000000]) {
     needed.add(rules.select(n));
     if (n > 1) several.add(rules.select(n));
   }
@@ -150,6 +151,8 @@ test('the check finds each kind of mistake (#1053)', () => {
   }
   // The Russian `one` is also 21, so the number has to stay.
   assert.equal(problems('ru', { count: { one: 'этот файл', few: '{n} файла', many: '{n} файлов' } }, source).length, 1);
+  // Spanish without the form for round millions.
+  assert.equal(problems('es', { count: { one: '{n} archivo', other: '{n} archivos' } }, source).length, 1);
   // Russian without its `few` form.
   assert.equal(problems('ru', { count: { one: '{n} файл', many: '{n} файлов' } }, source).length, 1);
 });

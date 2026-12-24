@@ -1,48 +1,59 @@
 {
   "unit.track": {
     "one": "{n} piste",
+    "many": "{n} de pistes",
     "other": "{n} pistes"
   },
   "unit.file": {
     "one": "{n} fichier",
+    "many": "{n} de fichiers",
     "other": "{n} fichiers"
   },
   "unit.cell": {
     "one": "{n} cellule",
+    "many": "{n} de cellules",
     "other": "{n} cellules"
   },
   "unit.line": {
     "one": "{n} ligne",
+    "many": "{n} de lignes",
     "other": "{n} lignes"
   },
   "unit.column": {
     "one": "{n} colonne",
+    "many": "{n} de colonnes",
     "other": "{n} colonnes"
   },
   "unit.value": {
     "one": "{n} valeur",
+    "many": "{n} de valeurs",
     "other": "{n} valeurs"
   },
   "unit.folderFile": {
     "one": "{n} fichier du dossier",
+    "many": "{n} de fichiers du dossier",
     "other": "{n} fichiers du dossier"
   },
   "unit.playlist": {
     "one": "{n} playlist",
+    "many": "{n} de playlists",
     "other": "{n} playlists"
   },
   "unit.rule": {
     "one": "{n} règle",
+    "many": "{n} de règles",
     "other": "{n} règles"
   },
   "unit.preset": {
     "one": "{n} préréglage",
+    "many": "{n} de préréglages",
     "other": "{n} préréglages"
   },
   "generator.chainBtn.some": "{rules} pour ce que produit ce panneau, cliquer pour modifier",
   "generator.chainBtn.none": "Règles à appliquer à ce que produit ce panneau — aucune",
   "unit.vinylPosition": {
     "one": "{n} position vinyle",
+    "many": "{n} de positions vinyle",
     "other": "{n} positions vinyle"
   },
   "subject.theseGroups": "Ces groupes",
@@ -54,14 +65,17 @@
   "toast.previewing": "Aperçu de {files} — cliquer sur Appliquer",
   "count.selected": {
     "one": "{n} sélectionné",
+    "many": "{n} sélectionnés",
     "other": "{n} sélectionnés"
   },
   "count.hiddenByFilter": {
     "one": "{n} masqué par le filtre",
+    "many": "{n} masqués par le filtre",
     "other": "{n} masqués par le filtre"
   },
   "count.stagedFiles": {
     "one": "{n} fichier en attente",
+    "many": "{n} de fichiers en attente",
     "other": "{n} fichiers en attente"
   },
   "generator.cleanUpStaged": "Nettoyer ce qui est en attente",
@@ -87,18 +101,22 @@
   "maskBuilder.noFile": "aucun fichier",
   "maskBuilder.trackCount": {
     "one": "{n} piste",
+    "many": "{n} de pistes",
     "other": "{n} pistes"
   },
   "maskBuilder.skippedCount": {
     "one": "{n} ligne ignorée",
+    "many": "{n} de lignes ignorées",
     "other": "{n} lignes ignorées"
   },
   "maskBuilder.noFileCount": {
     "one": "{n} piste sans fichier",
+    "many": "{n} de pistes sans fichier",
     "other": "{n} pistes sans fichier"
   },
   "maskBuilder.spareFilesCount": {
     "one": "{n} fichier sans piste",
+    "many": "{n} de fichiers sans piste",
     "other": "{n} fichiers sans piste"
   },
   "maskBuilder.fileName": "Nom du fichier",
@@ -107,18 +125,22 @@
   "maskBuilder.readAs": "Lu comme « {raw} »",
   "maskBuilder.readCount": {
     "one": "{n} lu",
+    "many": "{n} lus",
     "other": "{n} lus"
   },
   "maskBuilder.noFitCount": {
     "one": "{n} ne correspond pas",
+    "many": "{n} ne correspondent pas",
     "other": "{n} ne correspondent pas"
   },
   "maskBuilder.tidiedCount": {
     "one": "{n} valeur corrigée",
+    "many": "{n} de valeurs corrigées",
     "other": "{n} valeurs corrigées"
   },
   "maskBuilder.badCount": {
     "one": "{n} impossible à écrire",
+    "many": "{n} impossibles à écrire",
     "other": "{n} impossibles à écrire"
   },
   "maskBuilder.expression": "Masque",
@@ -130,18 +152,22 @@
   "maskBuilder.clash": "même nom qu'un autre fichier",
   "maskBuilder.changed": {
     "one": "{n} nouveau nom",
+    "many": "{n} de nouveaux noms",
     "other": "{n} nouveaux noms"
   },
   "maskBuilder.unchangedCount": {
     "one": "{n} inchangé",
+    "many": "{n} inchangés",
     "other": "{n} inchangés"
   },
   "maskBuilder.missingCount": {
     "one": "{n} avec un champ requis vide",
+    "many": "{n} avec un champ requis vide",
     "other": "{n} avec un champ requis vide"
   },
   "maskBuilder.clashCount": {
     "one": "{n} en conflit avec un autre fichier",
+    "many": "{n} en conflit avec d'autres fichiers",
     "other": "{n} en conflit avec d'autres fichiers"
   },
   "maskBuilder.limited": "affichage des {shown} premiers sur {total}",
@@ -199,6 +225,7 @@
   "dedup.key.size": "Taille en octets : {size}",
   "dedup.failed": {
     "one": "{n} fichier n'a pas pu être décodé",
+    "many": "{n} de fichiers n'ont pas pu être décodés",
     "other": "{n} fichiers n'ont pas pu être décodés"
   },
   "dedup.scan": "Analyser la bibliothèque",
@@ -313,12 +340,14 @@
   "lyrics.nothingNew": "Les fichiers ont déjà ces paroles",
   "lyrics.conflicts": {
     "one": "Un fichier .txt existe déjà : {files}. Le remplacer ?",
+    "many": "{n} de fichiers .txt existent déjà : {files}. Les remplacer ?",
     "other": "{n} fichiers .txt existent déjà : {files}. Les remplacer ?"
   },
   "lyrics.exported": "Paroles exportées : {files}",
   "lyrics.nothingExported": "Aucunes paroles exportées",
   "lyrics.without": {
     "one": "{n} fichier n'a pas de paroles",
+    "many": "{n} de fichiers n'ont pas de paroles",
     "other": "{n} fichiers n'ont pas de paroles"
   },
   "lyrics.sameName": "{file} a d'autres paroles que le fichier du même nom et n'a pas été exporté",
@@ -373,10 +402,12 @@
   "action.preview": "Aperçu",
   "unit.field": {
     "one": "{n} champ",
+    "many": "{n} de champs",
     "other": "{n} champs"
   },
   "unit.embeddedImage": {
     "one": "{n} image intégrée",
+    "many": "{n} d'images intégrées",
     "other": "{n} images intégrées"
   },
   "blocks.carrying": "Contient {block}",
@@ -560,6 +591,7 @@
   "preset.noMask": "Saisissez d'abord un masque, puis enregistrez-le.",
   "unit.pendingEdit": {
     "one": "{n} modification en cours",
+    "many": "{n} de modifications en cours",
     "other": "{n} modifications en cours"
   },
   "action.moveToTrash": "Placer dans la corbeille",
@@ -593,6 +625,7 @@
   "listing.finding": "Recherche des fichiers audio dans {folder}…",
   "listing.found": {
     "one": "{n} fichier trouvé pour l’instant",
+    "many": "{n} de fichiers trouvés pour l’instant",
     "other": "{n} fichiers trouvés pour l’instant"
   },
   "listing.reading": "Lecture des tags dans {folder}…",
@@ -624,10 +657,12 @@
   "toast.selectedSameEmpty": "{files} sélectionnés sans {field}",
   "unit.set": {
     "one": "{n} ensemble",
+    "many": "{n} d'ensembles",
     "other": "{n} ensembles"
   },
   "unit.step": {
     "one": "{n} étape",
+    "many": "{n} d'étapes",
     "other": "{n} étapes"
   },
   "dedup.none": "Aucun doublon trouvé",
@@ -638,26 +673,32 @@
   "online.foundNone": "0 entrée trouvée",
   "unit.disc": {
     "one": "{n} disque",
+    "many": "{n} de disques",
     "other": "{n} disques"
   },
   "unit.cassette": {
     "one": "{n} cassette",
+    "many": "{n} de cassettes",
     "other": "{n} cassettes"
   },
   "unit.entry": {
     "one": "{n} entrée",
+    "many": "{n} d'entrées",
     "other": "{n} entrées"
   },
   "unit.releaseTrack": {
     "one": "{n} piste de la parution",
+    "many": "{n} de pistes de la parution",
     "other": "{n} pistes de la parution"
   },
   "unit.lengthDisagrees": {
     "one": "{n} durée diverge",
+    "many": "{n} de durées divergent",
     "other": "{n} durées divergent"
   },
   "unit.fieldChange": {
     "one": "{n} changement de champ",
+    "many": "{n} de changements de champ",
     "other": "{n} changements de champ"
   },
   "online.found": "Résultats : {entries}",
@@ -676,6 +717,7 @@
   "toast.match.none": "Aucune correspondance sûre — l'ordre reste tel quel",
   "unit.pair": {
     "one": "{n} paire",
+    "many": "{n} de paires",
     "other": "{n} paires"
   },
   "match.waiting": "À vérifier avant l'import : {pairs}",
@@ -789,10 +831,12 @@
   "ph.noMatch": "Rien ne correspond à « {filter} ».",
   "unit.image": {
     "one": "{n} image",
+    "many": "{n} d'images",
     "other": "{n} images"
   },
   "unit.coverFile": {
     "one": "{n} fichier de pochette",
+    "many": "{n} de fichiers de pochette",
     "other": "{n} fichiers de pochette"
   },
   "cover.noSelection": "Aucune sélection",
@@ -828,14 +872,17 @@
   "toast.bpm.unchanged": "Tous les fichiers mesurés ont déjà leur BPM",
   "toast.bpm.tooLong": {
     "one": "{n} fichier long ignoré",
+    "many": "{n} de fichiers longs ignorés",
     "other": "{n} fichiers longs ignorés"
   },
   "toast.bpm.noTempo": {
     "one": "Pas de pulsation régulière dans {n} fichier",
+    "many": "Pas de pulsation régulière dans {n} de fichiers",
     "other": "Pas de pulsation régulière dans {n} fichiers"
   },
   "toast.bpm.failed": {
     "one": "{n} fichier n'a pas pu être décodé",
+    "many": "{n} de fichiers n'ont pas pu être décodés",
     "other": "{n} fichiers n'ont pas pu être décodés"
   },
   "toast.bpm.stopped": "Arrêté après {done} sur {total}",
@@ -1016,6 +1063,7 @@
   "error.beatportReauth": "{detail} — reconnectez-vous à Beatport",
   "unit.batch": {
     "one": "{n} disponible",
+    "many": "{n} disponibles",
     "other": "{n} disponibles"
   },
   "topbar.undoCount": "Annuler le dernier lot appliqué ({batches})",
@@ -1031,6 +1079,7 @@
   "plan.editTags": "Modifier les tags",
   "plan.editTagsWithCover": {
     "one": "Modifier tags + pochette sur {n} fichier",
+    "many": "Modifier tags + pochette sur {n} de fichiers",
     "other": "Modifier tags + pochette sur {n} fichiers"
   },
   "plan.clearTags": "Effacer les tags",
@@ -1039,6 +1088,7 @@
   "plan.embedFolderCovers": "Intégrer l'image de chaque dossier",
   "plan.setCoverImages": {
     "one": "Définir {n} image de pochette",
+    "many": "Définir {n} d'images de pochette",
     "other": "Définir {n} images de pochette"
   },
   "plan.shrinkCovers": "Adapter les pochettes à {rules}",
@@ -1056,36 +1106,44 @@
   "plan.importSoundeo": "Importer une parution Soundeo",
   "plan.carryingExtras": {
     "one": "avec {n} fichier supplémentaire",
+    "many": "avec {n} de fichiers supplémentaires",
     "other": "avec {n} fichiers supplémentaires"
   },
   "plan.cleanedUp": "nettoyé",
   "plan.coverNotShrunk": {
     "one": "{n} image trop grande pour être réduite est intégrée en taille réelle",
+    "many": "{n} d'images trop grandes pour être réduites sont intégrées en taille réelle",
     "other": "{n} images trop grandes pour être réduites sont intégrées en taille réelle"
   },
   "plan.coverNotFitted": {
     "one": "{n} image reste hors des réglages des pochettes",
+    "many": "{n} d'images restent hors des réglages des pochettes",
     "other": "{n} images restent hors des réglages des pochettes"
   },
   "plan.noFolderImage": {
     "one": "{n} fichier n'a pas d'image dans son dossier",
+    "many": "{n} de fichiers n'ont pas d'image dans leur dossier",
     "other": "{n} fichiers n'ont pas d'image dans leur dossier"
   },
   "plan.importLyrics": "Importer les paroles des fichiers",
   "plan.noLyricsFile": {
     "one": "{n} fichier n'a pas de fichier de paroles à côté",
+    "many": "{n} de fichiers n'ont pas de fichier de paroles à côté",
     "other": "{n} fichiers n'ont pas de fichier de paroles à côté"
   },
   "plan.lyricsFileUnread": {
     "one": "Le fichier de paroles de {n} fichier est illisible ou dépasse 1 Mo",
+    "many": "Les fichiers de paroles de {n} de fichiers sont illisibles ou dépassent 1 Mo",
     "other": "Les fichiers de paroles de {n} fichiers sont illisibles ou dépassent 1 Mo"
   },
   "plan.lyricsTimesRemoved": {
     "one": "horodatages retirés des paroles de {n} fichier",
+    "many": "horodatages retirés des paroles de {n} de fichiers",
     "other": "horodatages retirés des paroles de {n} fichiers"
   },
   "plan.notExtracted": {
     "one": "{n} fichier auquel le masque d'extraction ne correspond pas",
+    "many": "{n} de fichiers auxquels le masque d'extraction ne correspond pas",
     "other": "{n} fichiers auxquels le masque d'extraction ne correspond pas"
   },
   "plan.imagesSize": "images {before} → {after}",
@@ -1438,10 +1496,12 @@
   "app.redid": "Dernier lot rétabli",
   "app.undidKept": {
     "one": "{n} champ a été modifié depuis par une autre édition et a été laissé tel quel",
+    "many": "{n} de champs ont été modifiés depuis par une autre édition et ont été laissés tels quels",
     "other": "{n} champs ont été modifiés depuis par une autre édition et ont été laissés tels quels"
   },
   "app.undidKeptMore": {
     "one": "et {n} autre fichier",
+    "many": "et {n} d'autres fichiers",
     "other": "et {n} autres fichiers"
   },
   "undo.changed.title": "Des fichiers ont été modifiés après l’application de ce changement",
@@ -1484,6 +1544,7 @@
   "online.noCloseLengths": "Aucune durée assez proche pour ordonner — l'ordre est laissé tel quel",
   "online.conflicts": {
     "one": "{files} existe déjà dans ce dossier. Écraser ?",
+    "many": "{files} existent déjà dans ce dossier. Écraser ?",
     "other": "{files} existent déjà dans ce dossier. Écraser ?"
   },
   "online.overwrite": "Écraser",
@@ -1542,6 +1603,7 @@
   "grouping.noValue": "(sans {column})",
   "dedup.copies": {
     "one": "{n} copie",
+    "many": "{n} de copies",
     "other": "{n} copies"
   },
   "dedup.col.folder": "Dossier",
@@ -1558,6 +1620,7 @@
   "dedup.markUnlisted": "N'est plus dans la liste",
   "dedup.marked": {
     "one": "{n} marquée · {size}",
+    "many": "{n} marquées · {size}",
     "other": "{n} marquées · {size}"
   },
   "dedup.ctx.mark": "Marquer à retirer",
@@ -1672,6 +1735,7 @@
   "fillEmpty.nothingEmpty": "Chaque champ que ceci écrirait a déjà une valeur",
   "plan.filledKept": {
     "one": "{n} champ rempli conservé",
+    "many": "{n} de champs remplis conservés",
     "other": "{n} champs remplis conservés"
   },
   "settings.importTags": "Tags",

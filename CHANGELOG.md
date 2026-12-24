@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Spanish, French and Italian show a round million correctly, for example
+  "1000000 de pistas"
+  ([#1055](https://github.com/tagrex/tagrex/issues/1055)).
 - The **Titles** chip counts every file whose title fits its track. It showed
   `0/6` on the exact edition when the lengths made the pairs
   ([#1050](https://github.com/tagrex/tagrex/issues/1050)).

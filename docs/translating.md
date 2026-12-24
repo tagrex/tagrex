@@ -38,9 +38,10 @@ language. Keep the names of the categories:
 }
 ```
 
-- German, Spanish, French and Italian use `one` and `other`. Spanish, French and
-  Italian can also have `many` (for round millions). If `many` is missing, the
-  app uses `other`.
+- German uses `one` and `other`.
+- Spanish, French and Italian use `one`, `many` and `other`. Their `many` is for
+  round millions, where a noun has a preposition: `{n} de pistas`,
+  `{n} d'images`, `{n} di file`.
 - Russian and Ukrainian use `one`, `few` and `many`. Their `one` is also for 21,
   31 and so on, so keep `{n}` in it.
 
