@@ -229,6 +229,13 @@ in progress can be stopped: the magnifier turns into a stop square, and Escape
 also interrupts a sweep, which is what you want the moment the release you were
 after is already on screen.
 
+**Sort** sets the order of the results. **As found** keeps the order of the
+source. **Best fit** puts the release that fits the selected files best first. It
+uses the evidence of the chips on [the release card](#the-release-card), also of
+the chips that are off: titles, catalog number, lengths, number of files, ISRC,
+year and pairs to check. The cards move when the tracklists are loaded and
+compared. They do not move while the pointer is over the list or a card is open.
+
 Results show as a **list** or a **grid**; the grid is worth switching to when you
 are recognising a release by its sleeve.
 

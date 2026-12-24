@@ -94,6 +94,31 @@ function fitChips(facts) {
   return chips;
 }
 
+// How well a release fits the selection, for the "Best fit" order (#1049). It
+// adds up the evidence the chips show and is never shown itself. The titles
+// weigh most, and are counted over the selected files, so a single with one of
+// ten files does not outrank the album with nine. A catalog number tells apart
+// the editions of one album, and is not enough alone: two labels can use the
+// same one. Lengths count for the release when they agree and against it when
+// they do not, so a release that states none is not behind for it. A release
+// not loaded yet has only its number and year to go by.
+const FIT_STATE = { hit: 1, part: 0, miss: -1 };
+function fitScore(facts) {
+  const files = facts.files || 0;
+  const share = (n) => (files > 0 ? Math.min(n / files, 1) : 0);
+  let score = 0;
+  for (const chip of fitChips(facts)) {
+    if (chip.kind === "titles") score += 5 * share(chip.n);
+    else if (chip.kind === "lengths") score += 1.5 * ((2 * chip.n) / chip.of - 1);
+    else if (chip.kind === "isrc") score += share(chip.n);
+    else if (chip.kind === "waits") score -= share(chip.n);
+    else if (chip.kind === "catno") score += chip.state === "hit" ? 3 : -1;
+    else if (chip.kind === "year") score += FIT_STATE[chip.state] / 2;
+    else if (chip.kind === "files") score += FIT_STATE[chip.state];
+  }
+  return score;
+}
+
 // Count what a pairing says: files paired by title or ISRC, of those by ISRC,
 // and pairs that wait for the user. `pairs` is the engine's list, one entry
 // (or null) per file.
@@ -123,4 +148,4 @@ function cutsUnsure(release) {
   );
 }
 
-export { catnoKey, catnosOf, cutsUnsure, fitChips, pairingCounts, sharedYear, yearOf };
+export { catnoKey, catnosOf, cutsUnsure, fitChips, fitScore, pairingCounts, sharedYear, yearOf };

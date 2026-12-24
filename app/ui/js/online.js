@@ -18,7 +18,7 @@ import { MEDIA_GLYPH_SETS } from "./mediaglyphs.js";
 import { fitChipsEnabled, fitChipsHidden, mediaGlyphSet } from "./prefs.js";
 import { mediaKind } from "./vinyl.js";
 import { catnoQuery, compactCatno, hitsCarryCatno, parseFolderName, splitCatnoQuery } from "./foldername.js";
-import { cutsUnsure, fitChips, pairingCounts, sharedYear } from "./releasefit.js";
+import { cutsUnsure, fitChips, fitScore, pairingCounts, sharedYear } from "./releasefit.js";
 import { fillEmptyPlan } from "./fillempty.js";
 import {
   edits,
@@ -68,6 +68,18 @@ function searchPerPagePref() {
   }
 }
 let searchPerPage = searchPerPagePref();
+// The order of the cards (#1049): "found", as the source answered, or "fit",
+// the release that fits the selected files best first.
+const SORT_STORAGE_KEY = "tagrex.releaseSort";
+function releaseSortPref() {
+  try {
+    return localStorage.getItem(SORT_STORAGE_KEY) === "fit" ? "fit" : "found";
+  } catch (e) {
+    return "found";
+  }
+}
+let releaseSort = releaseSortPref();
+let foundCount = 0; // numbers the hits in the order the source gave them
 let searchPage = 0; // last page fetched (0 = none yet)
 let searchHasMore = false; // provider likely has another page
 let searchGen = 0; // generation token
@@ -145,6 +157,7 @@ function stopLoading() {
   prefetching = false;
   autoMorePaused = true; // stopped on purpose: scrolling does not restart it
   updateLoadMoreUi();
+  scheduleFitPairing(); // compare and sort what did load (#1049)
   toast(t("toast.online.stopped"));
 }
 
@@ -241,6 +254,7 @@ async function runSearch(reset) {
     // Append, skipping ids already shown in case pages overlap.
     const seen = new Set(releaseCandidates.map((c) => c.id));
     const added = hits.filter((c) => !seen.has(c.id));
+    for (const c of added) c.foundAt = foundCount++;
     releaseCandidates.push(...added);
     renderReleaseList();
     prefetchReleaseCounts(added, gen); // count only the newly added page
@@ -902,6 +916,7 @@ async function prefetchReleaseCounts(items, gen) {
   if (gen === undefined || gen === searchGen) {
     prefetching = false;
     updateLoadMoreUi();
+    scheduleFitPairing(); // everything is loaded: the cards can take their order (#1049)
   }
 }
 
@@ -919,6 +934,7 @@ async function toggleCard(card) {
   card.querySelector(".release-caret").innerHTML = ico(expanded ? "chevron-right" : "caret-down");
   if (expanded) {
     expandedIds.delete(id);
+    sortIfWaiting();
     return;
   }
   expandedIds.add(id);
@@ -1276,16 +1292,8 @@ function fitTitle(chip, ctx, releaseCatnos) {
   }
 }
 
-function paintFit(c, ctx = fitContext()) {
-  const line = cardEl(c.id)?.querySelector(".release-fit");
-  if (!line) return;
-  // Chips switched off in Settings: the card shows only what the release says.
-  if (!fitChipsEnabled()) {
-    line.innerHTML = "";
-    line.hidden = true;
-    paintCountFit(c.id, null);
-    return;
-  }
+// What is known about how a release fits the selection, and its catalog numbers.
+function fitFacts(c, ctx) {
   const release = releaseCache.get(c.id);
   const releaseCatnos = [c.catalog_number, ...(release?.labels || []).map((label) => label.catalog_number)].filter(
     Boolean,
@@ -1306,6 +1314,20 @@ function paintFit(c, ctx = fitContext()) {
       if (fitPairingsFor === selectionSignature()) Object.assign(facts, fitPairings.get(c.id) || {});
     }
   }
+  return { facts, releaseCatnos };
+}
+
+function paintFit(c, ctx = fitContext()) {
+  const line = cardEl(c.id)?.querySelector(".release-fit");
+  if (!line) return;
+  // Chips switched off in Settings: the card shows only what the release says.
+  if (!fitChipsEnabled()) {
+    line.innerHTML = "";
+    line.hidden = true;
+    paintCountFit(c.id, null);
+    return;
+  }
+  const { facts, releaseCatnos } = fitFacts(c, ctx);
   const hidden = new Set(fitChipsHidden());
   const chips = fitChips(facts).filter((chip) => !hidden.has(chip.kind));
   const shown = [...new Set(releaseCatnos)];
@@ -1407,7 +1429,7 @@ function paintAllFits() {
 // background loads becomes one run.
 function scheduleFitPairing() {
   clearTimeout(fitTimer);
-  if (!fitChipsEnabled()) return; // nothing would show what it finds
+  if (!fitChipsEnabled() && releaseSort !== "fit") return; // nothing would show what it finds
   fitTimer = setTimeout(runFitPairing, 250);
 }
 
@@ -1450,7 +1472,45 @@ async function runFitPairing() {
     fitRunning = false;
   }
   if (fitAgain) runFitPairing();
+  else sortReleaseCards();
 }
+
+// ---- the order of the cards (#1049) ----
+// Whether the user is working in the list: a card is open, or the pointer or
+// the keyboard focus is in it. A card must not move away from under them.
+function releaseListInUse() {
+  const scroll = releaseList().parentElement;
+  // A click leaves the focus on what it pressed; only a keyboard's focus counts.
+  return expandedIds.size > 0 || scroll.matches(":hover") || !!scroll.querySelector(":focus-visible");
+}
+
+// Put the cards in the chosen order. On its own it waits for the background
+// loads and for the list to be free; `now` is the user asking for the order.
+let sortWaits = false;
+function sortReleaseCards(now = false) {
+  if (releaseCandidates.length < 2 || (releaseSort !== "fit" && !now)) return;
+  if (!now && (loadingResults || prefetching)) return; // their end comes back here
+  sortWaits = !now && releaseListInUse();
+  if (sortWaits) return;
+  const ctx = fitContext();
+  const score = new Map(
+    releaseCandidates.map((c) => [c, releaseSort === "fit" ? fitScore(fitFacts(c, ctx).facts) : 0]),
+  );
+  const order = [...releaseCandidates].sort((a, b) => score.get(b) - score.get(a) || a.foundAt - b.foundAt);
+  if (order.every((c, i) => c === releaseCandidates[i])) return;
+  releaseCandidates = order;
+  // The cards move as they are, so an open tracklist keeps its ticks and pairs.
+  releaseList().append(...order.map((c) => cardEl(c.id)).filter(Boolean));
+  scheduleTracklistWindows();
+}
+
+// The list is free again: do the move that waited for it.
+function sortIfWaiting() {
+  if (sortWaits) sortReleaseCards();
+}
+releaseList().parentElement.addEventListener("pointerleave", sortIfWaiting);
+// The new focus is known only after the event.
+releaseList().parentElement.addEventListener("focusout", () => setTimeout(sortIfWaiting, 0));
 
 // ---- the drawn window of a tracklist ----
 // A release can list thousands of tracks (USB "editions" of 1,017 and 3,353),
@@ -2838,6 +2898,19 @@ el("search-per-page").addEventListener("change", (e) => {
   }
   // Re-run from page 1 at the new page size if we already have results.
   if (releaseCandidates.length) discogsSearch();
+});
+
+el("release-sort").value = releaseSort;
+el("release-sort").addEventListener("change", (e) => {
+  releaseSort = e.target.value === "fit" ? "fit" : "found";
+  try {
+    localStorage.setItem(SORT_STORAGE_KEY, releaseSort);
+  } catch (err) {
+    /* localStorage unavailable — preference just won't persist */
+  }
+  sortReleaseCards(true);
+  // With the chips off nothing was compared so far.
+  if (releaseSort === "fit") scheduleFitPairing();
 });
 
 // Media-type filter (#103): re-run the search from page 1 when it changes and

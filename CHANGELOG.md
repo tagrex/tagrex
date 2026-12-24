@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Sort** above the online results puts the release that fits the selected
+  files best first, by the evidence of the chips on the cards. The cards do not
+  move while the pointer is over the list or a card is open. **As found**, the
+  order of the source, stays the default
+  ([#1049](https://github.com/tagrex/tagrex/issues/1049)).
 - The open card of a mixed release that states no track lengths shows a note:
   the files can be cut at other places than the tracklist says, so listen to
   them before the import. The note blocks nothing

@@ -597,6 +597,12 @@
               <div class="release-toolbar" id="release-toolbar" hidden>
                 <span class="hint muted" id="release-found" data-i18n="online.foundNone">Found 0 entries</span>
                 <div class="spacer"></div>
+                <label class="hint muted per-page"><span data-i18n="online.sort">Sort</span>
+                  <select id="release-sort" data-i18n-title="online.sortTitle" title="Best fit puts the release that fits the selected files best first. The cards do not move while the pointer is over the list or a card is open.">
+                    <option value="found" data-i18n="online.sortFound" selected>As found</option>
+                    <option value="fit" data-i18n="online.sortFit">Best fit</option>
+                  </select>
+                </label>
                 <label class="hint muted per-page"><span data-i18n="online.show">Show</span>
                   <select id="search-per-page" data-i18n-title="online.perPage" title="Results per page">
                     <option value="5" selected>5</option>

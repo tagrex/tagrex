@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 // releasefit.js has no imports, so it loads as it is.
-const { catnoKey, catnosOf, cutsUnsure, fitChips, pairingCounts, sharedYear, yearOf } = await import(
+const { catnoKey, catnosOf, cutsUnsure, fitChips, fitScore, pairingCounts, sharedYear, yearOf } = await import(
   '../../app/ui/js/releasefit.js'
 );
 
@@ -83,4 +83,26 @@ test('only a mix that states no length leaves the cuts unsure (#1048)', () => {
   assert.equal(cutsUnsure({ ...mix, tracks: tracks.slice(0, 1) }), false);
   assert.equal(cutsUnsure({ tracks }), false);
   assert.equal(cutsUnsure(undefined), false);
+});
+
+test('the best fit ranks by the evidence of the chips (#1049)', () => {
+  const ten = { files: 10, wantYear: '1998', releaseYear: '1998' };
+  const better = (a, b, why) => assert.ok(fitScore(a) > fitScore(b), why);
+  const album = { ...ten, tracks: 10, titled: 10 };
+  better(album, { ...album, titled: 6 }, 'more titles');
+  better({ ...album, titled: 9 }, { ...ten, tracks: 1, titled: 1 }, 'the album over a single with one of the files');
+  better(album, { ...album, tracks: 25 }, 'as many tracks as files');
+  better({ ...album, lengthHits: 10, lengthTotal: 10 }, { ...album, lengthHits: 2, lengthTotal: 10 }, 'lengths');
+  better(album, { ...album, titled: 7, lengthHits: 7, lengthTotal: 10 }, 'all titles without lengths over some of both');
+  better(album, { ...album, lengthHits: 0, lengthTotal: 10 }, 'no lengths over lengths that disagree');
+  better(album, { ...album, waits: 4 }, 'no pairs to check');
+  better(album, { ...album, releaseYear: '2004' }, 'the year');
+  const withNumber = { ...album, folderCatno: 'AA 8815' };
+  better({ ...withNumber, titled: 9, releaseCatnos: ['AA8815'] }, { ...withNumber, releaseCatnos: ['BB 1'] }, 'the edition by its number');
+  better(
+    { ...withNumber, releaseCatnos: ['BB 1'] },
+    { ...withNumber, titled: 0, releaseCatnos: ['AA 8815'] },
+    'the same number on another label is not enough',
+  );
+  assert.equal(fitScore({}), 0);
 });
