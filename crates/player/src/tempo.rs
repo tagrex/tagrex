@@ -152,7 +152,7 @@ pub fn fitted_bpm(beats: &[f32]) -> Option<f64> {
         variance += offset * offset;
     }
     let period = covariance / variance;
-    (period > 0.0).then(|| 60.0 / period)
+    (period > 0.0).then_some(60.0 / period)
 }
 
 /// An ONNX graph on `rten`, loaded from bytes in the binary. The tracker's own

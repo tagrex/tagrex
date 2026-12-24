@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - The **Titles** chip counts every file whose title fits its track. It showed
   `0/6` on the exact edition when the lengths made the pairs
   ([#1050](https://github.com/tagrex/tagrex/issues/1050)).
+- The code passes the checks of Rust 1.101
+  ([#1051](https://github.com/tagrex/tagrex/issues/1051)).
 
 ## [1.18.1] - 2026-12-19
 
