@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The interface can be translated in a browser on
+  [Hosted Weblate](https://hosted.weblate.org/projects/tagrex/). The README and
+  [Translating TagRex](docs/translating.md) tell how
+  ([#1054](https://github.com/tagrex/tagrex/issues/1054)).
 - **Sort** above the online results puts the release that fits the selected
   files best first, by the evidence of the chips on the cards. The cards do not
   move while the pointer is over the list or a card is open. **As found**, the

@@ -48,6 +48,11 @@
 > [user guide](docs/guide/README.md); the design is written up in
 > [docs/architecture.md](docs/architecture.md); user-visible changes are in
 > [CHANGELOG.md](CHANGELOG.md).
+>
+> **Translations** are made on
+> [Hosted Weblate](https://hosted.weblate.org/projects/tagrex/), in the browser.
+> To correct a word or to review a language, start there. The rules are in
+> [Translating TagRex](docs/translating.md).
 
 ## Install
 

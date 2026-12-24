@@ -5,6 +5,21 @@ language, for example `de.json`. English (`en.json`) is the source: all other
 files have the same keys. If a key is missing in a language, the interface shows
 the English text.
 
+## Where to translate
+
+Use [Hosted Weblate](https://hosted.weblate.org/projects/tagrex/). You translate
+in the browser and need no Git. Weblate sends the changes to this repository as a
+pull request. The changes come into TagRex after a maintainer merges it.
+
+You can also change the JSON file yourself and send a pull request.
+
+Weblate does not add new languages at this time. To propose a new language, open
+an [issue](https://github.com/tagrex/tagrex/issues). The English texts are part of
+the code, so you cannot change them in Weblate. Open an issue for them too.
+
+The sections below are for both ways. Weblate takes care of the layout of the
+file.
+
 ## What to change
 
 Change only the text on the right side of a key:
