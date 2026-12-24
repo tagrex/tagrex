@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Translators can start a new language on Hosted Weblate and finish it step by
+  step. The app offers it when all texts are translated
+  ([#1056](https://github.com/tagrex/tagrex/issues/1056)).
 - The interface translations are JSON files now, one for each language, so a
   translation platform can work with them. A test finds a translation that loses
   a placeholder, a tag or a plural form. See

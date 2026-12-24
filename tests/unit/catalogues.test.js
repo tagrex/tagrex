@@ -11,6 +11,12 @@ const languages = readdirSync(dir)
   .filter((name) => name.endsWith('.json'))
   .map((name) => name.slice(0, -5));
 
+// The languages the app offers. A catalogue of any other language is a
+// translation in progress (#1056): it may have gaps, but no mistakes.
+const offered = JSON.parse(
+  readFileSync(new URL('../prefs.js', dir), 'utf8').match(/^const LANGUAGES = (\[.*\]);$/m)[1],
+);
+
 const PLURALS = ['zero', 'one', 'two', 'few', 'many', 'other'];
 
 // Texts where a translation says the same with other marks.
@@ -37,10 +43,15 @@ function marks(key, text) {
   return found.sort();
 }
 
-// Every mistake in one catalogue, as readable lines.
-function problems(code, catalogue, english) {
+// Every mistake in one catalogue, as readable lines. With `complete` a gap is a
+// mistake too: a missing plural form or an empty text.
+function problems(code, catalogue, english, complete = true) {
   const found = [];
-  const rules = new Intl.PluralRules(code);
+  // A file name can have an underscore (pt_BR), a language tag cannot.
+  const tag = code.replaceAll('_', '-');
+  // For a language Node has no rules for, it would take those of the system.
+  const known = Intl.PluralRules.supportedLocalesOf([tag]).length > 0;
+  const rules = new Intl.PluralRules(known ? tag : 'en');
   const needed = new Set();
   // Forms that also stand for more than 0 and 1, such as the Russian `one` (21).
   const several = new Set();
@@ -49,7 +60,7 @@ function problems(code, catalogue, english) {
     needed.add(rules.select(n));
     if (n > 1) several.add(rules.select(n));
   }
-  const allowed = new Set([...rules.resolvedOptions().pluralCategories, 'other']);
+  const allowed = new Set(known ? [...rules.resolvedOptions().pluralCategories, 'other'] : PLURALS);
 
   for (const [key, value] of Object.entries(catalogue)) {
     const say = (what) => found.push(`${code} ${key}: ${what}`);
@@ -67,22 +78,24 @@ function problems(code, catalogue, english) {
       say(plural ? 'has plural forms, English has none' : 'has no plural forms');
       continue;
     }
+    if (!complete && forms(value).every((text) => text === '')) continue;
     if (plural) {
-      for (const form of needed) if (!(form in value)) say(`no form "${form}"`);
+      if (complete) for (const form of needed) if (!(form in value)) say(`no form "${form}"`);
       for (const form of Object.keys(value)) {
         if (!PLURALS.includes(form) || !allowed.has(form)) say(`unknown form "${form}"`);
       }
     }
-    if (forms(value).some((text) => typeof text !== 'string' || !text.trim())) {
+    if (forms(value).some((text) => typeof text !== 'string' || (!text.trim() && (complete || text !== '')))) {
       say('an empty text');
       continue;
     }
     // The other forms of English say the same as `other`, which is the general one.
     const want = marks(key, plural ? source.other : source);
     for (const [form, text] of plural ? Object.entries(value) : [['', value]]) {
+      if (text === '') continue;
       const have = marks(key, text);
       // "This file has…" needs no number, as long as the form is for one thing.
-      const free = plural && !several.has(form) && !have.includes('{n}');
+      const free = plural && !(known && several.has(form)) && !have.includes('{n}');
       const expected = free ? want.filter((mark) => mark !== '{n}') : want;
       if (have.join(' ') !== expected.join(' ')) {
         say(`${form && `form "${form}" `}has [${have.join(' ')}], English has [${want.join(' ')}]`);
@@ -94,10 +107,12 @@ function problems(code, catalogue, english) {
 
 const english = JSON.parse(read('en'));
 
-test('there is one catalogue for each language of the interface (#1053)', () => {
-  const prefs = readFileSync(new URL('../prefs.js', dir), 'utf8');
-  const listed = JSON.parse(prefs.match(/^const LANGUAGES = (\[.*\]);$/m)[1]);
-  assert.deepEqual([...languages].sort(), [...listed].sort());
+test('each language the app offers has a catalogue, and an entry in Settings (#1053)', () => {
+  assert.deepEqual(offered.filter((code) => !languages.includes(code)), []);
+  const page = readFileSync(new URL('../../index.html', dir), 'utf8');
+  const select = page.match(/<select id="set-lang"[\s\S]*?<\/select>/)[0];
+  const listed = [...select.matchAll(/<option value="([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(listed.sort(), ['auto', ...offered].sort());
 });
 
 for (const code of languages) {
@@ -113,7 +128,7 @@ for (const code of languages) {
   });
 
   test(`${code}.json keeps placeholders, markup and plural forms (#1053)`, () => {
-    assert.deepEqual(problems(code, JSON.parse(read(code)), english), []);
+    assert.deepEqual(problems(code, JSON.parse(read(code)), english, offered.includes(code)), []);
   });
 }
 
@@ -155,4 +170,36 @@ test('the check finds each kind of mistake (#1053)', () => {
   assert.equal(problems('es', { count: { one: '{n} archivo', other: '{n} archivos' } }, source).length, 1);
   // Russian without its `few` form.
   assert.equal(problems('ru', { count: { one: '{n} файл', many: '{n} файлов' } }, source).length, 1);
+});
+
+test('a translation in progress may have gaps, but no mistakes (#1056)', () => {
+  const source = { plain: 'Save {files} as <b>%artist%</b>', count: { one: '{n} file', other: '{n} files' } };
+  const check = (catalogue, code = 'pl') => problems(code, catalogue, source, false);
+  for (const gap of [
+    {},
+    { plain: '' },
+    { plain: 'Zapisz {files} jako <b>%artist%</b>' },
+    { count: { one: '', other: '' } },
+    { count: { one: '{n} plik', few: '', many: '' } },
+    { count: { one: '{n} plik' } },
+  ]) {
+    assert.deepEqual(check(gap), [], JSON.stringify(gap));
+  }
+  for (const mistake of [
+    { plain: 'Zapisz jako <b>%artist%</b>' },
+    { plain: 'Zapisz {files} jako %artist%' },
+    { plain: ' ' },
+    { plain: null },
+    { count: '{n} pliki' },
+    { count: { one: '{n} plik', few: 'pliki', many: '' } },
+    { count: { one: '{n} plik', two: '{n} pliki' } },
+    { extra: 'Więcej' },
+  ]) {
+    assert.equal(check(mistake).length, 1, JSON.stringify(mistake));
+  }
+  // A region in the file name, and a language without plural rules in Node.
+  for (const code of ['pt_BR', 'pt-BR', 'tlh']) {
+    assert.deepEqual(check({ count: { one: '{n} a', other: '{n} b' } }, code), [], code);
+    assert.equal(check({ plain: 'x' }, code).length, 1, code);
+  }
 });

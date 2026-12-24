@@ -13,12 +13,23 @@ pull request. The changes come into TagRex after a maintainer merges it.
 
 You can also change the JSON file yourself and send a pull request.
 
-Weblate does not add new languages at this time. To propose a new language, open
-an [issue](https://github.com/tagrex/tagrex/issues). The English texts are part of
-the code, so you cannot change them in Weblate. Open an issue for them too.
+The English texts are part of the code, so you cannot change them in Weblate. To
+propose a different English text, open an
+[issue](https://github.com/tagrex/tagrex/issues).
 
 The sections below are for both ways. Weblate takes care of the layout of the
 file.
+
+## New languages
+
+Start a new language in Weblate. You do not have to translate all texts at once.
+The test looks only at the texts that you translated.
+
+The language comes into the list in **Settings** when all texts are translated.
+Then a maintainer adds its code to `LANGUAGES` and `LANG_MODES` in
+`app/ui/js/prefs.js`, its name to the list `set-lang` in `app/ui/index.html`, and
+the key `settings.language.<code>` to all catalogues. From that time the test asks
+for all texts.
 
 ## What to change
 
