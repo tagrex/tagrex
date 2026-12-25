@@ -38,7 +38,7 @@
 
 ---
 
-> **Status: 1.18.x.** Stable for day-to-day use: table editing, rename masks
+> **Status: 1.19.x.** Stable for day-to-day use: table editing, rename masks
 > with a function language, tags read back out of file names and text lists,
 > text transforms, online lookups, BPM detection from the audio, cover art,
 > lyrics, tag block conversion, duplicate detection, exports, a preview player, a
@@ -187,8 +187,8 @@ with a count; choosing one narrows the table to the files it flags.
   self-released electronic music the databases don't carry. Paged search (a
   release id, a release page link or a `catno:` read from the folder name finds
   the release itself), release cards with cover browser and tracklist and chips
-  that say how well each release fits the selected files, and auto-numbering on
-  import. Files are paired with tracks by evidence (ISRC, disc, length, title)
+  that say how well each release fits the selected files (the list can be sorted
+  by it), and auto-numbering on import. Files are paired with tracks by evidence (ISRC, disc, length, title)
   and a pair the evidence does not settle waits for your decision instead of
   being guessed. An import also writes the composer,
   lyricist and remixer credits, the original date, the release type and the

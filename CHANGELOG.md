@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-25
+
+TagRex 1.19.0 helps you choose the right release online. **Sort** can put the
+release that fits your files best first, the **Titles** chip counts correctly,
+and a mixed release without track lengths tells you to listen before the import.
+The interface can now be translated in a browser on Hosted Weblate, and new
+languages are welcome.
+
 ### Added
 
 - The interface can be translated in a browser on
