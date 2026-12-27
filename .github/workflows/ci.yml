@@ -57,10 +57,6 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
-      # A standalone ES-module regression, with no npm install or frontend build.
-      - name: Check field-lock submission order
-        run: node --test tests/unit/field-lock-order.test.js
-
       # The Linux media session (#516) exports MPRIS on the session bus; its
       # tests are ignored by default because a plain `cargo test` has no bus.
       # dbus-run-session gives this step a private one.
@@ -86,9 +82,13 @@ jobs:
       - name: Check for undeclared names in app/ui
         run: node tools/lint/check.js
 
-      # What a translation has to keep (#1053): placeholders, markup, plurals.
-      - name: Check the interface translations
-        run: node --test tests/unit/catalogues.test.js
+      # The interface logic and what a translation has to keep (#1053, #1064):
+      # every file in tests/unit, with no npm install or frontend build. `ls`
+      # fails when there is none, where `node --test` would pass with 0 tests.
+      - name: Test the interface logic
+        run: |
+          ls tests/unit/*.test.js
+          node --test tests/unit/*.test.js
 
   # A job that only compiles, on Windows (#223). A dependency can be
   # wrong for that platform alone — a feature flag it needs, a `cfg(windows)`

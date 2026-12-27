@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `zbus`, a library that only the Linux build uses. The fix must wait for a new
   version of the single-instance plugin. All other advisories still fail the
   check ([#1062](https://github.com/tagrex/tagrex/issues/1062)).
+- Every change runs all tests of the interface logic on GitHub. Before, only 2
+  of the 21 test files ran there
+  ([#1064](https://github.com/tagrex/tagrex/issues/1064)).
 
 ## [1.19.1] - 2026-12-27
 
