@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   dropped folder was one group, and a sort by file name mixed its discs. A
   folder that **Add folder** adds to such a set is split in the same way
   ([#1058](https://github.com/tagrex/tagrex/issues/1058)).
+- With grouping on, every operation takes the selected files in the order that
+  the table shows. Before, a sort by file name mixed the discs of an album in
+  the list under the groups. An import could then write the tags of one disc to
+  the files of another, without a warning when the release had no lengths. The
+  same order was used by FROM TEXT, track numbers, and the playlist and CUE
+  exports ([#1059](https://github.com/tagrex/tagrex/issues/1059)).
 
 ## [1.19.0] - 2026-12-25
 

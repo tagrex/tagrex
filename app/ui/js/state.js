@@ -12,8 +12,9 @@
 // selection set, the edit buffer) need no setter and are plain exports.
 
 import { closeGuard } from "./closeguard.js";
+import { groupOrder, shownOrder } from "./shownorder.js";
 
-// The open library's tracks, in mapping order (never reordered by grouping),
+// The open library's tracks, in list order (never reordered by grouping),
 // with a path index kept beside them (#184). Nothing should scan the array to
 // find one file: on a library of a few thousand, the tag-field grid did exactly
 // that once per selected path and again per field, and a single row click cost a
@@ -25,10 +26,47 @@ export function setTracks(value) {
   reindexTracks();
 }
 
+// The open library's rows by group (#1059): the group key of each file, and the
+// keys in the order they first appear in the list. The table and the selection
+// both read them here, so they cannot disagree, and each key is worked out once
+// for a list and not for every question about the selection. Forgotten when the
+// list or the grouping changes, and when the table is built again after a value
+// was written in place: that row stays in its group until then, as shown.
+let groupView = { keyOf: null, labelOf: null };
+let groupKeys = new Map();
+let groupsInList = null;
+export function setGroupView(value) {
+  groupView = value; // from grouping.js, which reads this module
+  forgetGroups();
+}
+export function forgetGroups() {
+  groupKeys = new Map();
+  groupsInList = null;
+}
+function groupKey(track) {
+  let key = groupKeys.get(track.path);
+  if (key === undefined) groupKeys.set(track.path, (key = groupView.keyOf(track)));
+  return key;
+}
+// The order in which the groups first appear in the whole list, which is how the
+// table shows them with no sorted column.
+function listedGroups() {
+  if (!groupsInList) groupsInList = groupOrder(tracks, groupKey, groupView.labelOf, 0);
+  return groupsInList;
+}
+// The keys of the groups that hold `files`, in the order the table shows them.
+export function shownGroups(files) {
+  if (sortKey) return groupOrder(files, groupKey, groupView.labelOf, sortDir);
+  const held = new Set(files.map(groupKey));
+  return listedGroups().filter((key) => held.has(key));
+}
+export { groupKey };
+
 // Rebuild the index after the list is reordered in place (the drag reorder does
 // that) — the entries are the same, but their order is what the table shows.
 export function reindexTracks() {
   trackIndex = new Map(tracks.map((t) => [t.path, t]));
+  forgetGroups();
 }
 
 // The staged ChangePlan, and what produced it — apply() uses the source to
@@ -87,16 +125,22 @@ export const edits = new Map();
 // auto-match, staging edits) never silently wipes or widens the selection.
 export const selection = new Set();
 
-// Selected paths in `tracks` (mapping) order — NOT the visual/DOM order. This
-// keeps position-based mapping (rename masks, Discogs import) tied to the real
-// file order even when the view is grouped (#20). Reads the `selection` set, so
-// it survives re-renders.
+// Selected paths in the order the table shows them, group after group (#1059):
+// the order every position-based operation takes the files in (an import, FROM
+// TEXT, track numbers, a playlist). Files a match has placed keep the order of
+// the list, which is the match. Reads the `selection` set, so it survives
+// re-renders.
 export function selectedPaths() {
-  // In mapping order, which is what every operation downstream assumes — so
-  // this walks the list rather than the selection. Cheap next to what it used
+  // This walks the list rather than the selection. Cheap next to what it used
   // to sit in front of (#184), and skipped outright when nothing is selected.
   if (selection.size === 0) return [];
-  return tracks.filter((t) => selection.has(t.path)).map((t) => t.path);
+  return shownOrder(tracks, selection, {
+    keyOf: groupBy ? groupKey : null,
+    labelOf: groupView.labelOf,
+    sortDir: sortKey ? sortDir : 0,
+    placed: placedBy,
+    groups: groupBy && !sortKey ? listedGroups : null,
+  });
 }
 
 // The file table's columns are user-configurable (#43): "file" (always first,
@@ -122,6 +166,7 @@ export function setColumnWidths(value) {
 export let sortKey = null;
 export function setSortKey(value) {
   sortKey = value;
+  forgetGroups(); // a sort reorders the list in place
 }
 export let sortDir = 1;
 export function setSortDir(value) {
@@ -136,6 +181,51 @@ export function setSortDir(value) {
 export let manualOrder = false;
 export function setManualOrder(value) {
   manualOrder = value;
+  if (!value) placedBy.clear();
+}
+
+// Which match put a file in its place (#1059): path -> the match's number. The
+// files of one match are used in the order of the list even when that crosses
+// the groups the table shows. A sort ends it, with the hand-made order.
+export const placedBy = new Map();
+let matchCount = 0;
+export function placeByMatch(paths) {
+  matchCount += 1;
+  for (const path of paths) placedBy.set(path, matchCount);
+}
+
+// The order a re-read has to keep (#776): the files as placed by hand, by a
+// match or a drag, or `null` when nothing was, with the match that placed each
+// (#1059). `renamed` maps an old path to the new one an apply gave it, so a
+// renamed file keeps its place too.
+export function handOrder(renamed) {
+  if (!manualOrder) return null;
+  const now = (path) => (renamed && renamed.get(path)) || path;
+  return {
+    paths: tracks.map((t) => now(t.path)),
+    placed: [...placedBy].map(([path, match]) => [now(path), match]),
+  };
+}
+
+// Put a list just read from disk, and sorted, back into a hand-made order: the
+// files placed by hand take the slots the sort gives them in the order they
+// had. A file the list did not hold before is placed by the sort, and a match
+// it once belonged to no longer counts for it: an undo and a redo of a rename
+// bring back a path whose place is gone.
+export function restoreHandOrder(order) {
+  if (!order) return;
+  const rank = new Map(order.paths.map((path, i) => [path, i]));
+  const placed = tracks
+    .filter((t) => rank.has(t.path))
+    .sort((a, b) => rank.get(a.path) - rank.get(b.path));
+  let next = 0;
+  tracks.splice(0, tracks.length, ...tracks.map((t) => (rank.has(t.path) ? placed[next++] : t)));
+  reindexTracks();
+  setManualOrder(true);
+  placedBy.clear();
+  for (const [path, match] of order.placed) {
+    if (rank.has(path) && trackIndex.has(path)) placedBy.set(path, match);
+  }
 }
 
 // The filter box (#44). `filterQuery` is the compiled form (re-derived by
@@ -165,12 +255,13 @@ export function setFilterQuery(value) {
 }
 
 // Grouping is purely a view concern (#20): "" | "folder" | "artist" | "album".
-// It regroups rows visually but never reorders the `tracks` array, so the file
-// order used by mapping (rename masks, Discogs import) is unaffected. Collapsed
+// It regroups rows visually but never reorders the `tracks` array; operations on
+// the selection follow the groups through `selectedPaths` (#1059). Collapsed
 // group keys persist across renders.
 export let groupBy = "folder";
 export function setGroupByValue(value) {
   groupBy = value;
+  forgetGroups();
 }
 export const collapsedGroups = new Set();
 
@@ -181,6 +272,7 @@ export const collapsedGroups = new Set();
 export let dropFolders = null;
 export function setDropFolders(value) {
   dropFolders = value;
+  forgetGroups();
 }
 
 // The root of the currently open session (the opened/dropped folder, or a

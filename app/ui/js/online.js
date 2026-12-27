@@ -22,6 +22,7 @@ import { cutsUnsure, fitChips, fitScore, pairingCounts, sharedYear } from "./rel
 import { fillEmptyPlan } from "./fillempty.js";
 import {
   edits,
+  placeByMatch,
   previewPlan,
   savedSettings,
   selectedPaths,
@@ -2019,6 +2020,7 @@ function applyMatchOrder(card, paths, matchedPairs, unmatched) {
   // the column sort (#198). Cancelling it also released the folder order, so
   // lining up three files reshuffled every folder in the library.
   setManualOrder(true);
+  placeByMatch(paths); // this order is used as it is, across the groups (#1059)
   hooks.renderTracks();
 }
 
@@ -2652,6 +2654,7 @@ function orderSelectedFiles(paths, order) {
   let next = 0;
   setTracks(tracks.map((track) => (selected.has(track.path) ? byPath.get(order[next++]) : track)));
   setManualOrder(true);
+  placeByMatch(paths);
   hooks.renderTracks();
 }
 

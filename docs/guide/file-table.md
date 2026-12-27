@@ -78,6 +78,10 @@ one in use: **None**, **Folder**, **Album**, **Album Artist**, **Artist**,
 (**Release id** and every other field), and it is already open when the key in
 use is one of them.
 
+With grouping on, "table order" goes group after group, as the table shows it.
+Files that Auto-match put in order keep the order of the release, until you sort
+by a column.
+
 Grouping is also a view. The Group by button tints while it is on, and a
 button in the toolbar appears to collapse or expand every group at once.
 

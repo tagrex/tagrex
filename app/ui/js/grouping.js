@@ -3,13 +3,14 @@
 // Grouping is a view overlay: it decides which bucket a track falls in and what
 // that bucket is called, and never touches the order of `tracks` itself. Kept
 // apart from the table renderer because GENERATOR reads the same keys when it
-// numbers tracks per group.
+// numbers tracks per group, and because the selection is read in the order of
+// the groups (`selectedPaths` in state.js).
 import { fileName } from "./dom.js";
 import { dropGroupDir, dropGroupName } from "./dropgroup.js";
 import { t } from "./i18n.js";
 import { DROP_LOOSE_KEY } from "./fields.js";
 import { columnLabel } from "./columns.js";
-import { dropFolders, groupBy, sessionRoot } from "./state.js";
+import { dropFolders, groupBy, sessionRoot, setGroupView } from "./state.js";
 
 // The grouping-key value for a track under the active `groupBy`.
 function groupKeyOf(track) {
@@ -73,5 +74,7 @@ function groupLabel(key) {
   }
   return key;
 }
+
+setGroupView({ keyOf: groupKeyOf, labelOf: groupLabel });
 
 export { groupKeyOf, folderGroupLabel, groupLabel };

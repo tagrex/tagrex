@@ -99,7 +99,7 @@ import {
   renderTableHead,
   setGroupBy,
 } from "./js/columns.js";
-import { folderGroupLabel, groupKeyOf, groupLabel } from "./js/grouping.js";
+import { folderGroupLabel, groupLabel } from "./js/grouping.js";
 import {
   findOnline,
   loadSavedToken,
@@ -231,7 +231,8 @@ import {
   DEFAULT_COLUMNS, visibleColumns, setVisibleColumns,
   columnWidths, setColumnWidths,
   sortKey, setSortKey, sortDir, setSortDir,
-  manualOrder, setManualOrder,
+  manualOrder, setManualOrder, handOrder, restoreHandOrder,
+  forgetGroups, groupKey, shownGroups,
   filterText, setFilterText,
   filterRegex, setFilterRegex,
   filterCase, setFilterCase,
@@ -1153,27 +1154,23 @@ function buildViewModel() {
       groupPaths.set(key, paths);
     }
   } else if (groupBy) {
-    // Groups in first-appearance order over the (mapping-ordered) track list,
-    // so grouping never reorders the underlying files.
-    const order = [];
+    // Grouping never reorders the underlying files. The order of the groups is
+    // shared with the operations on the selection (#1059).
+    // A value written in place moves its row now (`refreshTrackInPlace`).
+    if (writtenInPlace) forgetGroups();
+    writtenInPlace = false;
     const byKey = new Map();
     for (const track of visible) {
-      const key = groupKeyOf(track);
-      if (!byKey.has(key)) {
-        byKey.set(key, []);
-        order.push(key);
-      }
+      const key = groupKey(track);
+      if (!byKey.has(key)) byKey.set(key, []);
       byKey.get(key).push(track);
     }
     // Group order (#196): with a column sort active, first appearance means "the
     // folder whose first file sorts first", which reads as random. So the
     // folders take their own order, in the sort's direction. With nothing
     // sorted, first appearance is the scan order — what opening a folder implies.
-    if (sortKey) {
-      order.sort(
-        (a, b) => groupLabel(a).localeCompare(groupLabel(b), undefined, { numeric: true }) * sortDir,
-      );
-    }
+    // It counts over the whole list, so a filter does not move the groups.
+    const order = shownGroups(visible);
     for (const key of order) {
       viewGroups.push(key);
       viewItems.push({ kind: "group", key, count: byKey.get(key).length });
@@ -1733,11 +1730,17 @@ function cellWriteNote(asked, plan) {
 // the edited row stays under the pointer even when its column is the sort key,
 // and moves the next time the table is sorted or filtered. Only that file is
 // read again, not the whole library (#943).
+let writtenInPlace = false;
 async function refreshTrackInPlace(path) {
   try {
     const fresh = (await invoke("list_track_rows", { paths: [path] })).find((track) => track.path === path);
     const track = trackAt(path);
-    if (fresh && track) Object.assign(track, fresh);
+    if (fresh && track) {
+      // Its group as shown, before the value it is grouped by changes (#1059).
+      if (groupBy) groupKey(track);
+      Object.assign(track, fresh);
+      writtenInPlace = true;
+    }
   } catch (e) {
     toast(String(e), true);
   }
@@ -4905,14 +4908,6 @@ function sortTracks() {
   );
 }
 
-// The order a re-read has to keep (#776): the files as placed by hand, by a
-// match or a drag, or `null` when nothing was. `renamed` maps an old path to the
-// new one an apply gave it, so a renamed file keeps its place too.
-function handOrder(renamed) {
-  if (!manualOrder) return null;
-  return tracks.map((t) => (renamed && renamed.get(t.path)) || t.path);
-}
-
 // `sortTracks` for a list just read from disk, keeping a hand-made order
 // (#776). The ticks of a match pair the i-th ticked track with the i-th file,
 // so a re-read that sorted the files back by name (an apply, an undo, a
@@ -4921,15 +4916,7 @@ function handOrder(renamed) {
 // order they had. A file the list did not hold before is placed by the sort.
 function sortKeepingHandOrder(order) {
   sortTracks();
-  if (!order) return;
-  const rank = new Map(order.map((path, i) => [path, i]));
-  const placed = tracks
-    .filter((t) => rank.has(t.path))
-    .sort((a, b) => rank.get(a.path) - rank.get(b.path));
-  let next = 0;
-  tracks.splice(0, tracks.length, ...tracks.map((t) => (rank.has(t.path) ? placed[next++] : t)));
-  reindexTracks();
-  setManualOrder(true);
+  restoreHandOrder(order);
 }
 
 // Sort clicks are delegated on the header so dynamically-built columns (#43)
