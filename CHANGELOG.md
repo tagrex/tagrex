@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   the files of another, without a warning when the release had no lengths. The
   same order was used by FROM TEXT, track numbers, and the playlist and CUE
   exports ([#1059](https://github.com/tagrex/tagrex/issues/1059)).
+- Auto-match pairs the files of a CD release with several discs disc by disc.
+  Before, it did not get the disc of each track, so it ignored folders such as
+  `cd1` and `cd2`, left files without a track, and asked about tracks of the
+  other disc ([#1060](https://github.com/tagrex/tagrex/issues/1060)).
 
 ## [1.19.0] - 2026-12-25
 

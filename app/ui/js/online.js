@@ -20,6 +20,7 @@ import { mediaKind } from "./vinyl.js";
 import { catnoQuery, compactCatno, hitsCarryCatno, parseFolderName, splitCatnoQuery } from "./foldername.js";
 import { cutsUnsure, fitChips, fitScore, pairingCounts, sharedYear } from "./releasefit.js";
 import { fillEmptyPlan } from "./fillempty.js";
+import { releaseTrackRefs } from "./releaserefs.js";
 import {
   edits,
   placeByMatch,
@@ -2239,17 +2240,6 @@ function resolveSameLengths(release, paths, ambiguous, matchedPairs, byName, off
     const free = paths.filter((path) => !taken.has(path) && near(path, track));
     if (free.length === 1) place(free[0], track);
   }
-}
-
-// The release's tracks as the backend's alignment takes them.
-function releaseTrackRefs(release) {
-  return release.tracks.map((t) => ({
-    position: t.position,
-    artist: t.artist || release.artist,
-    title: t.title,
-    duration_secs: t.duration_secs ?? null,
-    isrc: t.isrc ?? null,
-  }));
 }
 
 async function autoMatchToRelease(card) {
