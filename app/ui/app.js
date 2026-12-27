@@ -99,7 +99,7 @@ import {
   renderTableHead,
   setGroupBy,
 } from "./js/columns.js";
-import { dropGroupKey, folderGroupLabel, groupKeyOf, groupLabel } from "./js/grouping.js";
+import { folderGroupLabel, groupKeyOf, groupLabel } from "./js/grouping.js";
 import {
   findOnline,
   loadSavedToken,

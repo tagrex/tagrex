@@ -537,6 +537,12 @@ function mockInvoke(cmd, args) {
       dirs.forEach((base, di) => {
         all.push(mk(`${base}/01 track.mp3`, `Folder ${di + 1}`, "Track 1"));
         all.push(mk(`${base}/02 track.mp3`, `Folder ${di + 1}`, "Track 2"));
+        // The first folder has discs inside, the others none (#1058).
+        if (di === 0) {
+          all.push(mk(`${base}/CD1/01 a.mp3`, "Folder 1", "Disc 1 A"));
+          all.push(mk(`${base}/CD1/02 b.mp3`, "Folder 1", "Disc 1 B"));
+          all.push(mk(`${base}/CD2/01 c.mp3`, "Folder 1", "Disc 2 C"));
+        }
       });
       files.forEach((f) => all.push(mk(`/dropped/${f}`, "Loose", f)));
       s.tracks = all;

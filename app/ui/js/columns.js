@@ -471,7 +471,8 @@ function maybeAutofit() {
 setGroupByValue(groupByPref());
 // The dropped directories of a file-set drag-and-drop (#127), or null for an
 // ordinary library. When set, the table's "drop" grouping buckets each track
-// under the dropped folder it came from, with loose files under "Files".
+// under the folder it is in, named from the dropped folder down (#1058), with
+// loose files under "Files".
 // The root of the currently open session (the opened/dropped folder, or a
 // file-set's common ancestor). Folder-group headers show the path relative to
 // it — starting with the root's own name — so nested folders read like a tree

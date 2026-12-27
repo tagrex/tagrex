@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Several folders dropped together show their subfolders as separate groups,
+  for example `Album/cd1` and `Album/cd2`, as one folder does. Before, each
+  dropped folder was one group, and a sort by file name mixed its discs. A
+  folder that **Add folder** adds to such a set is split in the same way
+  ([#1058](https://github.com/tagrex/tagrex/issues/1058)).
+
 ## [1.19.0] - 2026-12-25
 
 TagRex 1.19.0 helps you choose the right release online. **Sort** can put the

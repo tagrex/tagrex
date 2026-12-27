@@ -5,6 +5,7 @@
 // apart from the table renderer because GENERATOR reads the same keys when it
 // numbers tracks per group.
 import { fileName } from "./dom.js";
+import { dropGroupDir, dropGroupName } from "./dropgroup.js";
 import { t } from "./i18n.js";
 import { DROP_LOOSE_KEY } from "./fields.js";
 import { columnLabel } from "./columns.js";
@@ -14,9 +15,9 @@ import { dropFolders, groupBy, sessionRoot } from "./state.js";
 function groupKeyOf(track) {
   switch (groupBy) {
     case "drop":
-      // A file-set drop (#127): bucket under the longest dropped folder that is
-      // an ancestor of the file; loose files fall through to the Files bucket.
-      return dropGroupKey(track.path);
+      // A file-set drop (#127): bucket under the folder the file is in, when it
+      // came with a dropped folder (#1058); loose files go to the Files bucket.
+      return dropGroupDir(track.path, dropFolders) ?? DROP_LOOSE_KEY;
     case "folder": {
       const i = Math.max(track.path.lastIndexOf("/"), track.path.lastIndexOf("\\"));
       return i >= 0 ? track.path.slice(0, i) : "";
@@ -40,19 +41,6 @@ function groupKeyOf(track) {
   }
 }
 
-// The dropped folder a file belongs to (longest ancestor wins so nested dropped
-// folders bucket correctly), or DROP_LOOSE_KEY when it's a loose dropped file.
-function dropGroupKey(path) {
-  let best = null;
-  for (const folder of dropFolders || []) {
-    if ((path.startsWith(folder + "/") || path.startsWith(folder + "\\")) &&
-        (best === null || folder.length > best.length)) {
-      best = folder;
-    }
-  }
-  return best === null ? DROP_LOOSE_KEY : best;
-}
-
 // A folder-group header (#129): the group directory's path relative to the
 // session root, starting with the root's own name (e.g. "Album/CD1"), so nested
 // folders read as a tree rather than a bare leaf. Falls back to the leaf name
@@ -71,7 +59,7 @@ function folderGroupLabel(key) {
 // Human label for a group header ("(no artist)" etc.; folder shows its path).
 function groupLabel(key) {
   if (groupBy === "drop") {
-    return key === DROP_LOOSE_KEY ? t("grouping.files") : fileName(key);
+    return key === DROP_LOOSE_KEY ? t("grouping.files") : dropGroupName(key, dropFolders);
   }
   if (key === "") {
     if (groupBy === "folder") return t("grouping.noFolder");
@@ -86,4 +74,4 @@ function groupLabel(key) {
   return key;
 }
 
-export { groupKeyOf, dropGroupKey, folderGroupLabel, groupLabel };
+export { groupKeyOf, folderGroupLabel, groupLabel };

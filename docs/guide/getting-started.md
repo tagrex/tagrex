@@ -13,9 +13,10 @@ Three ways in, all equivalent:
 - Drag a folder from your file manager onto the window.
 
 Dragging is the most flexible: a single folder opens as a library rooted there,
-while a mix of loose files and several folders opens as a *file set* — the
-dropped folders become table groups, and anything not under one of them collects
-under "Files".
+while a mix of loose files and several folders opens as a *file set*. The table
+then has a group for each folder that holds files, with a name that starts at the
+dropped folder, for example `Album/CD1`. Files that are not in a dropped folder
+are together under "Files".
 
 To bring in more music without losing what is already open, press the
 folder-with-a-plus button next to **Re-read** and pick another folder. Its files

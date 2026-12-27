@@ -176,7 +176,8 @@ export const collapsedGroups = new Set();
 
 // The dropped directories of a file-set drag-and-drop (#127), or null for an
 // ordinary library. When set, the table's "drop" grouping buckets each track
-// under the dropped folder it came from, with loose files under "Files".
+// under the folder it is in, named from the dropped folder down (#1058), with
+// loose files under "Files".
 export let dropFolders = null;
 export function setDropFolders(value) {
   dropFolders = value;
