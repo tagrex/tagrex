@@ -43,5 +43,9 @@ jobs:
       # Only vulnerabilities fail this step. The unmaintained and unsound
       # warnings come from transitive crates of the desktop stack, which cannot
       # be acted on here, so they stay warnings in the log.
+      #
+      # RUSTSEC-2026-0724 (zbus 5, Linux only) is ignored for now: the fix needs
+      # zbus 6 and the latest single-instance plugin still requires zbus 5.
+      # Remove this flag together with that update (#1062).
       - name: Check for published advisories
-        run: cargo audit
+        run: cargo audit --ignore RUSTSEC-2026-0724

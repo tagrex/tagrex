@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The weekly security check of the dependencies skips one known advisory in
+  `zbus`, a library that only the Linux build uses. The fix must wait for a new
+  version of the single-instance plugin. All other advisories still fail the
+  check ([#1062](https://github.com/tagrex/tagrex/issues/1062)).
+
 ## [1.19.1] - 2026-12-27
 
 TagRex 1.19.1 corrects errors that could write the tags of one disc to the
