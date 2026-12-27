@@ -2281,6 +2281,8 @@ async function autoMatchToRelease(card) {
           byLength: pair.by_length ?? null,
           byTitle: pair.by_title ?? null,
           noDisc: !!pair.no_disc,
+          sameTitle: !!pair.same_title,
+          lengthFar: !!pair.length_far,
           partner: pair.partner != null ? paths[pair.partner] : null,
         });
       }
@@ -2372,6 +2374,8 @@ function dropEngineMatch(card) {
 
 function waitReason(state, i, wait) {
   const pos = (k) => state.release.tracks[k]?.position || String(k + 1);
+  if (wait.sameTitle) return t("pair.why.sameTitle");
+  if (wait.lengthFar) return t("pair.why.lengthFar");
   switch (wait.basis) {
     case "number":
       return t("pair.why.number");

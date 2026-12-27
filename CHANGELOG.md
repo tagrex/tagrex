@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Auto-match uses the length when several tracks of a disc have the same title,
+  for example two tracks "Intro". Before, the file got the first of them, and an
+  import could write the tags of the wrong track without a warning. When the
+  length and the track number do not settle which track it is, the pair waits
+  for you. A pair by title also waits when the lengths are more than a minute
+  apart ([#1063](https://github.com/tagrex/tagrex/issues/1063)).
+
 ### Changed
 
 - The weekly security check of the dependencies skips one known advisory in

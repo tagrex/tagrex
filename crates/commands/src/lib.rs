@@ -2171,6 +2171,13 @@ pub struct PairDto {
     /// why the pair waits.
     #[serde(default)]
     pub no_disc: bool,
+    /// For a pair by title that waits: several tracks have this title, and
+    /// neither the length nor the position says which one it is (#1063).
+    #[serde(default)]
+    pub same_title: bool,
+    /// For a pair by title that waits: the lengths are far apart (#1063).
+    #[serde(default)]
+    pub length_far: bool,
     /// For `disagree`: the track the length fits and the one the title fits.
     #[serde(default)]
     pub by_length: Option<usize>,
@@ -7446,6 +7453,8 @@ impl App {
                             && pairing::title_similarity(&file.title, &release[pair.track].title)
                                 >= pairing::CLOSE_TITLE,
                         no_disc: pair.basis == pairing::Basis::LengthNoDisc,
+                        same_title: pair.doubt == Some(pairing::TitleDoubt::Shared),
+                        length_far: pair.doubt == Some(pairing::TitleDoubt::LengthFar),
                         by_length,
                         by_title,
                         partner,

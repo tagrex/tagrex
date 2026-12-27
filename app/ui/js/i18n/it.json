@@ -729,6 +729,8 @@
   "pair.why.number": "Solo per numero: né durata né titolo lo confermano",
   "pair.why.lengthMoved": "Per durata in un'altra posizione; le durate dei vinili sono spesso sbagliate",
   "pair.why.lengthNoDisc": "Solo per durata; il disco di questo file non è noto",
+  "pair.why.sameTitle": "Più tracce hanno questo titolo; durata e numero non chiariscono quale sia",
+  "pair.why.lengthFar": "Il titolo corrisponde, ma le durate differiscono di oltre un minuto",
   "pair.why.disagree": "La durata corrisponde a {length}, il titolo a {title}",
   "pair.why.moved": "Spostato qui dalla tua ultima scelta",
   "pair.file": "File: {name}",

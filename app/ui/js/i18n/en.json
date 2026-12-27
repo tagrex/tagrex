@@ -687,6 +687,8 @@
   "pair.why.number": "Number only: no length or title confirms it",
   "pair.why.lengthMoved": "Paired by length at another position; vinyl lengths are often off",
   "pair.why.lengthNoDisc": "Paired by length alone; the disc of this file is not known",
+  "pair.why.sameTitle": "Several tracks have this title; length and track number do not settle which one",
+  "pair.why.lengthFar": "The title fits, but the lengths are more than a minute apart",
   "pair.why.disagree": "Length fits {length}, title fits {title}",
   "pair.why.moved": "Moved here by your last choice",
   "pair.file": "File: {name}",

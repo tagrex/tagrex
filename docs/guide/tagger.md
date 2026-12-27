@@ -308,7 +308,9 @@ this order:
 2. The disc, from the disc tag or from a `CD1` or `Disc 2` folder.
 3. The same length at the same position.
 4. The same title. Case, punctuation and diacritics do not count, and any script
-   works. A placeholder title such as "Track 7" counts as no title.
+   works. A placeholder title such as "Track 7" counts as no title. When several
+   tracks of the disc have this title, the length and the track number of the
+   file say which one it is.
 5. A check for two tracks that changed places.
 6. The same length at another position.
 7. The track number.
@@ -324,6 +326,10 @@ waits for you. These pairs wait:
 - A pair where the length fits one track and the title fits another.
 - A vinyl pair by length at another position. Vinyl lengths are often wrong on
   the source.
+- A pair by title when several tracks have this title, and the length and the
+  track number do not settle which one it is.
+- A pair by title when the lengths are more than a minute apart. The file can be
+  another recording.
 - On a release with several discs, a pair by length alone when the disc of the
   file is not known.
 

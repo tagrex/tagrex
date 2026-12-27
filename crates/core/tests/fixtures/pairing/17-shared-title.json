@@ -1,0 +1,25 @@
+{
+  "name": "One title on several tracks: the length chooses, then the position, or the pair waits",
+  "files": [
+    { "title": "Intro", "track": "1", "disc": "", "folder": "Album", "secs": 121 },
+    { "title": "Skit", "track": "2", "disc": "", "folder": "Album", "secs": null },
+    { "title": "Interlude", "track": "3", "disc": "", "folder": "Album", "secs": 90 },
+    { "title": "Golden Hour", "track": "4", "disc": "", "folder": "Album", "secs": 420 }
+  ],
+  "tracks": [
+    { "position": "1", "disc": 1, "title": "Intro", "secs": 45 },
+    { "position": "2", "disc": 1, "title": "Skit", "secs": 30 },
+    { "position": "3", "disc": 1, "title": "Night Drive", "secs": 300 },
+    { "position": "4", "disc": 1, "title": "Golden Hour", "secs": 210 },
+    { "position": "5", "disc": 1, "title": "Intro", "secs": 120 },
+    { "position": "6", "disc": 1, "title": "Skit", "secs": 60 },
+    { "position": "7", "disc": 1, "title": "Interlude", "secs": 50 },
+    { "position": "8", "disc": 1, "title": "Interlude", "secs": 110 }
+  ],
+  "expect": [
+    { "track": 4, "basis": "moved-title", "waits": false },
+    { "track": 1, "basis": "title", "waits": false },
+    { "track": 7, "basis": "moved-title", "waits": true },
+    { "track": 3, "basis": "title", "waits": true }
+  ]
+}

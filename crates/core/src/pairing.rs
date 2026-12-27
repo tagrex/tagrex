@@ -27,7 +27,9 @@
 //!    unless the title clearly fits another track: then the two disagree.
 //! 4. **Title**: equal, or close (a similarity of [`CLOSE_TITLE`] with a lead
 //!    of [`TITLE_LEAD`] over the runner-up). A placeholder title such as
-//!    "Track 7" counts as no title.
+//!    "Track 7" counts as no title. Where several tracks of the disc share the
+//!    title, the length chooses between them, then the number of the file; when
+//!    neither settles it, the pair waits (#1063).
 //! 5. **Swap check**: two title pairs whose lengths each fit the other's
 //!    track disagree with the lengths, and both wait.
 //! 6. **Length at another position**, when exactly one free track fits. On a
@@ -37,6 +39,9 @@
 //!    by the only free track whose length fits, and that pair waits. They have no
 //!    position, so rank and number say nothing about them.
 //! 9. Whatever is left stays unpaired.
+//!
+//! A pair by title whose lengths are more than [`FAR_LENGTH_SECS`] apart waits,
+//! whichever step made it (#1063).
 //!
 //! The thresholds were checked by hand against three real libraries (about
 //! 450 files with the right track marked for each), where these rules made no
@@ -49,8 +54,14 @@ use regex::Regex;
 use unicode_normalization::char::is_combining_mark;
 use unicode_normalization::UnicodeNormalization;
 
+use crate::provider::disc_from_position;
+
 /// Two lengths this close (seconds) are the same recording for pairing.
 pub const LENGTH_TOLERANCE_SECS: u64 = 3;
+/// A title pair whose lengths differ by more than this (seconds) waits: it may
+/// be another recording. Right pairs do differ a lot (vinyl, mixed CDs): of 243
+/// checked by hand 19 were more than 10 seconds off, but only 2 more than 60.
+pub const FAR_LENGTH_SECS: u64 = 60;
 /// The title similarity that makes a close pair, with [`TITLE_LEAD`].
 pub const CLOSE_TITLE: f64 = 0.7;
 /// The title similarity that lets a file's title overrule its disc tag.
@@ -114,6 +125,16 @@ pub enum Basis {
     Number,
 }
 
+/// Why a pair by title waits (#1063).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleDoubt {
+    /// Several tracks have this title, and neither the length nor the position
+    /// says which one it is.
+    Shared,
+    /// The lengths are more than [`FAR_LENGTH_SECS`] apart.
+    LengthFar,
+}
+
 /// A file's pair: the index of its track in the release, and why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Pair {
@@ -121,6 +142,8 @@ pub struct Pair {
     pub basis: Basis,
     /// The user must keep or undo this pair before it is used.
     pub waits: bool,
+    /// Set for a [`Basis::Title`] pair that waits.
+    pub doubt: Option<TitleDoubt>,
 }
 
 /// Where the discs of the files came from.
@@ -192,11 +215,25 @@ pub fn pair(files: &[PairFile], tracks: &[PairTrack]) -> Pairing {
                 _ => track_discs[j] == disc,
             })
             .collect();
-        pair_disc(&ctx, &fi, &ti, vinyl, one_disc, &mut pairs);
+        let before = match source {
+            DiscSource::One => 0,
+            _ => track_discs.iter().filter(|&&d| d < disc).count(),
+        };
+        pair_disc(&ctx, &fi, &ti, before, vinyl, one_disc, &mut pairs);
     }
     let every: Vec<usize> = (0..files.len()).collect();
     pair_by_isrc(files, tracks, &strays, &every, &mut pairs);
     pair_strays(&ctx, &strays, &mut pairs);
+    for (i, pair) in pairs.iter_mut().enumerate() {
+        let Some(pair) = pair else { continue };
+        let far = ctx
+            .apart(i, pair.track)
+            .is_some_and(|secs| secs > FAR_LENGTH_SECS);
+        if far && !pair.waits && matches!(pair.basis, Basis::Title { .. }) {
+            pair.waits = true;
+            pair.doubt = Some(TitleDoubt::LengthFar);
+        }
+    }
     Pairing {
         pairs,
         discs: source,
@@ -247,6 +284,7 @@ fn pair_by_isrc(
                 track: j,
                 basis: Basis::Isrc,
                 waits: false,
+                doubt: None,
             });
         }
     }
@@ -265,11 +303,38 @@ impl Context<'_> {
         dice(&self.titles[i], &self.track_titles[j])
     }
 
+    /// How far apart the two lengths are, `None` when either is not known.
+    fn apart(&self, i: usize, j: usize) -> Option<u64> {
+        Some(self.files[i].secs?.abs_diff(self.tracks[j].secs?))
+    }
+
     fn near(&self, i: usize, j: usize) -> bool {
-        match (self.files[i].secs, self.tracks[j].secs) {
-            (Some(a), Some(b)) => a.abs_diff(b) <= LENGTH_TOLERANCE_SECS,
-            _ => false,
-        }
+        self.apart(i, j)
+            .is_some_and(|secs| secs <= LENGTH_TOLERANCE_SECS)
+    }
+
+    /// The tracks among `candidates` that share the title of file `i`, when
+    /// there are several, and its similarity to it: equal, or close with a lead
+    /// over every other title (#1063).
+    fn shared_title(&self, i: usize, candidates: &[usize]) -> Option<(Vec<usize>, f64)> {
+        let best = self.best(i, candidates, &HashSet::new());
+        let title = &self.track_titles[best.track?];
+        let (same, others): (Vec<usize>, Vec<usize>) = candidates
+            .iter()
+            .partition(|&&j| self.track_titles[j] == *title);
+        let rival = others.iter().map(|&j| self.sim(i, j)).fold(0.0, f64::max);
+        let fits = Best {
+            lead: best.score - rival,
+            ..best
+        };
+        (same.len() > 1 && fits.close()).then_some((same, best.score))
+    }
+
+    /// Sorts the tracks by how well their length fits file `i`: the closest
+    /// first, one that states no length last.
+    fn length_order(&self, i: usize, j: usize) -> (bool, u64) {
+        let apart = self.apart(i, j);
+        (apart.is_none(), apart.unwrap_or(0))
     }
 
     /// The best title among `candidates` (skipping `used`), its similarity
@@ -313,12 +378,14 @@ fn pair_disc(
     ctx: &Context<'_>,
     fi: &[usize],
     ti: &[usize],
+    before: usize,
     vinyl: bool,
     by_disc_tag: bool,
     pairs: &mut [Option<Pair>],
 ) {
     let rank = ranks(ctx.files, fi, by_disc_tag);
     let at_rank = |i: usize| rank.get(&i).and_then(|&r| ti.get(r)).copied();
+    let positions = own_positions(ctx, fi, ti, before, &rank);
     // Tracks an ISRC already paired are taken; files paired by one are done.
     let mut used: HashSet<usize> = pairs.iter().flatten().map(|p| p.track).collect();
     let none: HashSet<usize> = HashSet::new();
@@ -333,7 +400,28 @@ fn pair_disc(
             continue;
         }
         let own = ctx.sim(i, j);
-        let best = ctx.best(i, ti, &none);
+        let mut best = ctx.best(i, ti, &none);
+        if let Some((same, score)) = ctx.shared_title(i, ti) {
+            // Another track with this title fits by length as well, or has the
+            // number of the file: this place alone does not settle it.
+            let own = positions.get(&i).copied();
+            let other = |k: usize| {
+                ctx.near(i, k)
+                    || own == Some(k) && ctx.apart(i, k).is_none_or(|secs| secs <= FAR_LENGTH_SECS)
+            };
+            if same.contains(&j) && own != Some(j) && same.iter().any(|&k| k != j && other(k)) {
+                continue;
+            }
+            // The tracks with this title do not count against each other.
+            best.lead = TITLE_LEAD;
+            best.track = if same.contains(&j) {
+                Some(j)
+            } else {
+                same.into_iter()
+                    .min_by_key(|&k| (ctx.length_order(i, k), k))
+            };
+            best.score = score;
+        }
         let basis = match best.track {
             Some(other) if other != j && best.close() && best.score - own >= TITLE_LEAD => {
                 Basis::Disagree {
@@ -348,9 +436,12 @@ fn pair_disc(
             track: j,
             basis,
             waits: matches!(basis, Basis::Disagree { .. }),
+            doubt: None,
         });
         used.insert(j);
     }
+
+    pair_shared_titles(ctx, fi, ti, &rank, &positions, &mut used, pairs);
 
     // Title: equal, or close with a lead.
     for &i in fi {
@@ -366,6 +457,7 @@ fn pair_disc(
                     moved: at_rank(i) != Some(j),
                 },
                 waits: false,
+                doubt: None,
             });
             used.insert(j);
         }
@@ -408,6 +500,7 @@ fn pair_disc(
                     partner: Some(other),
                 },
                 waits: true,
+                doubt: None,
             });
         }
     }
@@ -426,6 +519,7 @@ fn pair_disc(
                 track: j,
                 basis: Basis::LengthMoved,
                 waits: vinyl,
+                doubt: None,
             });
             used.insert(j);
         }
@@ -444,8 +538,137 @@ fn pair_disc(
             track: j,
             basis: Basis::Number,
             waits: true,
+            doubt: None,
         });
         used.insert(j);
+    }
+}
+
+/// Pair the files of a disc whose title several of its tracks share (#1063).
+/// The length says which track it is, then the number of the file; when
+/// neither does, the closest length is taken and the pair waits. The order of
+/// the files never decides.
+fn pair_shared_titles(
+    ctx: &Context<'_>,
+    fi: &[usize],
+    ti: &[usize],
+    rank: &std::collections::HashMap<usize, usize>,
+    positions: &std::collections::HashMap<usize, usize>,
+    used: &mut HashSet<usize>,
+    pairs: &mut [Option<Pair>],
+) {
+    let position = |i: usize| positions.get(&i).copied();
+    let at_rank = |i: usize| rank.get(&i).and_then(|&r| ti.get(r)).copied();
+    let mut open: Vec<(usize, Vec<usize>, f64)> = fi
+        .iter()
+        .filter(|&&i| pairs[i].is_none())
+        .filter_map(|&i| {
+            ctx.shared_title(i, ti)
+                .map(|(same, score)| (i, same, score))
+        })
+        .collect();
+    let mut give = |i: usize, j: usize, score: f64, doubt: Option<TitleDoubt>| {
+        pairs[i] = Some(Pair {
+            track: j,
+            basis: Basis::Title {
+                close: score != 1.0,
+                moved: position(i) != Some(j),
+            },
+            waits: doubt.is_some(),
+            doubt,
+        });
+    };
+
+    // Two files whose length says the same track: neither gets it unasked.
+    let mut contested: HashSet<usize> = HashSet::new();
+    loop {
+        let by_length: Vec<(usize, usize, f64)> = open
+            .iter()
+            .filter_map(|(i, same, score)| {
+                let fits = |j: &usize| !used.contains(j) && ctx.near(*i, *j);
+                only(same.iter().copied().filter(fits)).map(|j| (*i, j, *score))
+            })
+            .collect();
+        // The number of the file says another free track with this title, and the
+        // length does not rule that one out: the two disagree.
+        let disagrees = |i: usize, j: usize| {
+            position(i).is_some_and(|own| {
+                own != j
+                    && !used.contains(&own)
+                    && ctx.track_titles[own] == ctx.track_titles[j]
+                    && ctx.apart(i, own).is_none_or(|secs| secs <= FAR_LENGTH_SECS)
+            })
+        };
+        // Such a file does not hold back the one that has the number of the track.
+        let owned = |j: usize| {
+            by_length
+                .iter()
+                .any(|c| c.1 == j && position(c.0) == Some(j))
+        };
+        let claims = |j: usize| {
+            by_length
+                .iter()
+                .filter(|c| c.1 == j && !(owned(j) && disagrees(c.0, j)))
+                .count()
+        };
+        contested.extend(by_length.iter().map(|c| c.1).filter(|&j| claims(j) > 1));
+        let mut settled = by_length.clone();
+        settled.retain(|c| !contested.contains(&c.1) && !disagrees(c.0, c.1));
+        if settled.is_empty() {
+            settled = open
+                .iter()
+                .filter_map(|(i, same, score)| {
+                    let own = position(*i).filter(|j| {
+                        same.contains(j) && !used.contains(j) && !contested.contains(j)
+                    })?;
+                    let contradicted = match ctx.apart(*i, own) {
+                        Some(secs) => {
+                            secs > FAR_LENGTH_SECS
+                                || same
+                                    .iter()
+                                    .any(|&j| ctx.apart(*i, j).is_some_and(|other| other < secs))
+                        }
+                        None => same.iter().any(|&j| ctx.near(*i, j)),
+                    };
+                    let elsewhere = at_rank(*i).is_some_and(|j| {
+                        j != own
+                            && same.contains(&j)
+                            && ctx.length_order(*i, own) >= ctx.length_order(*i, j)
+                    });
+                    (!contradicted && !elsewhere).then_some((*i, own, *score))
+                })
+                .collect();
+        }
+        if settled.is_empty() {
+            break;
+        }
+        for (i, j, score) in settled {
+            give(i, j, score, None);
+            used.insert(j);
+            open.retain(|o| o.0 != i);
+        }
+    }
+
+    let mut left: Vec<_> = open
+        .iter()
+        .flat_map(|(i, same, score)| same.iter().map(move |&j| (*i, j, *score)))
+        .collect();
+    left.sort_by_key(|&(i, j, score)| {
+        (
+            ctx.length_order(i, j),
+            position(i) != Some(j),
+            j,
+            // Which of two files comes first must not depend on the list.
+            (std::cmp::Reverse(score.to_bits()), ctx.files[i].secs),
+            number_key(&ctx.files[i]),
+        )
+    });
+    let mut done: HashSet<usize> = HashSet::new();
+    for (i, j, score) in left {
+        if !used.contains(&j) && done.insert(i) {
+            give(i, j, score, Some(TitleDoubt::Shared));
+            used.insert(j);
+        }
     }
 }
 
@@ -522,6 +745,7 @@ fn pair_strays(ctx: &Context<'_>, strays: &[usize], pairs: &mut [Option<Pair>]) 
                     moved: true,
                 },
                 waits: false,
+                doubt: None,
             });
             used.insert(j);
         }
@@ -546,6 +770,7 @@ fn pair_strays(ctx: &Context<'_>, strays: &[usize], pairs: &mut [Option<Pair>]) 
                 track: j,
                 basis: Basis::LengthNoDisc,
                 waits: true,
+                doubt: None,
             });
         }
     }
@@ -580,6 +805,88 @@ fn ranks(
         }
     }
     rank
+}
+
+/// The track each file of a disc names by its own number, for the files whose
+/// title alone does not say which track it is (#1063). The place among the
+/// selected files is weaker: it says nothing when a part of the disc is
+/// selected, or when only the order of the list gave it. It counts for a whole
+/// disc with a number of its own on every file, and only when the release
+/// numbers its tracks in another way: files 1 to 8 on sides A and B, files that
+/// count on over discs whose tracks start again, or the other way round. The
+/// two never mix, so no track is named twice. `before` is how many tracks the
+/// release has on the discs before this one.
+fn own_positions(
+    ctx: &Context<'_>,
+    fi: &[usize],
+    ti: &[usize],
+    before: usize,
+    rank: &std::collections::HashMap<usize, usize>,
+) -> std::collections::HashMap<usize, usize> {
+    let file_keys: Vec<Option<(u32, u32)>> =
+        fi.iter().map(|&i| number_key(&ctx.files[i])).collect();
+    // A track for which the release gives no number has the one of its place.
+    let track_keys: Vec<Option<(u32, u32)>> = ti
+        .iter()
+        .enumerate()
+        .map(|(place, &j)| match ctx.tracks[j].position.trim() {
+            "" => Some((0, place as u32 + 1)),
+            position => position_key(position),
+        })
+        .collect();
+    let own = |key: &Option<(u32, u32)>| {
+        key.is_some() && file_keys.iter().filter(|other| *other == key).count() == 1
+    };
+    // Where the numbers of the release start again, one that occurs once does so
+    // by chance: the last tracks of the longer disc.
+    let mut seen: HashSet<(u32, u32)> = HashSet::new();
+    let starts_again = track_keys.iter().flatten().any(|key| !seen.insert(*key));
+    let named: std::collections::HashMap<usize, usize> = fi
+        .iter()
+        .zip(&file_keys)
+        .filter(|(_, key)| !starts_again && own(key))
+        .filter_map(|(&i, key)| {
+            let place = track_keys.iter().position(|track| track == key)?;
+            Some((i, ti[place]))
+        })
+        .collect();
+    let whole = fi.len() == ti.len() && file_keys.iter().all(own);
+    // From 1, or on from the disc before it.
+    let count_from = |keys: &[Option<(u32, u32)>], first: usize| {
+        (first..first + keys.len()).all(|number| keys.contains(&Some((0, number as u32))))
+    };
+    let counted_apart = [1, before + 1]
+        .iter()
+        .any(|&first| count_from(&file_keys, first) && !count_from(&track_keys, first));
+    if !whole || (!named.is_empty() && !counted_apart) {
+        return named;
+    }
+    fi.iter()
+        .filter_map(|&i| Some((i, *ti.get(*rank.get(&i)?)?)))
+        .collect()
+}
+
+/// The side and number a file carries, without its disc.
+fn number_key(file: &PairFile) -> Option<(u32, u32)> {
+    rank_key(file).map(|(_, side, number)| (side, number))
+}
+
+/// The side and number of a track position: `"3"`, `"1-03"`, `"CD2-3"`,
+/// `"B2"`, `"B-2"`. A disc before the number is left out, a side is not.
+fn position_key(position: &str) -> Option<(u32, u32)> {
+    let position = position.trim();
+    let track = match position.split_once(['-', '.', '/']) {
+        Some((_, track)) if disc_from_position(position).is_some() => track.to_string(),
+        Some((side, track)) if side.bytes().all(|b| b.is_ascii_alphabetic()) => {
+            format!("{side}{track}")
+        }
+        Some(_) => return None,
+        None => position.to_string(),
+    };
+    number_key(&PairFile {
+        track,
+        ..PairFile::default()
+    })
 }
 
 /// (disc tag, side, number) of a file, or `None` when its track tag holds
