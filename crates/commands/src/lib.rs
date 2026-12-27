@@ -2167,6 +2167,10 @@ pub struct PairDto {
     /// False for a `disagree` whose `by_title` is another track.
     #[serde(default)]
     pub title_fits: bool,
+    /// For `length-moved`: the disc of the file is not known (#1061), which is
+    /// why the pair waits.
+    #[serde(default)]
+    pub no_disc: bool,
     /// For `disagree`: the track the length fits and the one the title fits.
     #[serde(default)]
     pub by_length: Option<usize>,
@@ -7421,7 +7425,9 @@ impl App {
                             ("close-title", None, None, None)
                         }
                         pairing::Basis::Title { .. } => ("title", None, None, None),
-                        pairing::Basis::LengthMoved => ("length-moved", None, None, None),
+                        pairing::Basis::LengthMoved | pairing::Basis::LengthNoDisc => {
+                            ("length-moved", None, None, None)
+                        }
                         pairing::Basis::Disagree {
                             by_length,
                             by_title,
@@ -7439,6 +7445,7 @@ impl App {
                             && !pairing::is_placeholder_title(&file.title)
                             && pairing::title_similarity(&file.title, &release[pair.track].title)
                                 >= pairing::CLOSE_TITLE,
+                        no_disc: pair.basis == pairing::Basis::LengthNoDisc,
                         by_length,
                         by_title,
                         partner,

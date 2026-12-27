@@ -13,13 +13,16 @@
 //!
 //! 0. **ISRC**, before everything and across discs: a file and a track that
 //!    share one, and share it with nothing else on either side.
-//! 1. **Disc.** The disc tags, when every file has one, they name as many
-//!    discs as the release has discs with tracks, and no file whose title
-//!    clearly fits a track of the whole release sits on another disc.
-//!    Otherwise the subfolder (`CD1`, `Disc 2`), otherwise one disc.
-//! 2. **Rank.** Files on a disc are ranked by disc tag, then by track number
-//!    or vinyl side and number (a double-A side ranks as side B). The rank,
-//!    not the raw number, is a file's position.
+//! 1. **Disc.** The disc tags, when they name as many discs as the release
+//!    has discs with tracks, and no file whose title clearly fits a track of
+//!    the whole release sits on another disc. Otherwise the subfolder
+//!    (`CD1`, `Disc 2`), otherwise one disc. On a release of several discs a
+//!    file without a tag or such a folder has no known disc (#1061); it
+//!    leaves the discs of the others alone and is paired after step 7.
+//! 2. **Rank.** Files on a disc are ranked by track number or vinyl side and
+//!    number (a double-A side ranks as side B); where everything counts as one
+//!    disc, by disc tag first. The rank, not the raw number, is a file's
+//!    position.
 //! 3. **Length at the same position**, within [`LENGTH_TOLERANCE_SECS`],
 //!    unless the title clearly fits another track: then the two disagree.
 //! 4. **Title**: equal, or close (a similarity of [`CLOSE_TITLE`] with a lead
@@ -30,7 +33,10 @@
 //! 6. **Length at another position**, when exactly one free track fits. On a
 //!    vinyl release that pair waits, since vinyl lengths are often far off.
 //! 7. **Track number**: the free track at the file's rank. Always waits.
-//! 8. Whatever is left stays unpaired.
+//! 8. **Files without a known disc**, on any disc: by ISRC, by title, or else
+//!    by the only free track whose length fits, and that pair waits. They have no
+//!    position, so rank and number say nothing about them.
+//! 9. Whatever is left stays unpaired.
 //!
 //! The thresholds were checked by hand against three real libraries (about
 //! 450 files with the right track marked for each), where these rules made no
@@ -92,6 +98,9 @@ pub enum Basis {
     Title { close: bool, moved: bool },
     /// The only free track whose length fits, at another position.
     LengthMoved,
+    /// The only free track whose length fits a file without a known disc
+    /// (#1061).
+    LengthNoDisc,
     /// Length and title point to different tracks: at the same position, or
     /// as a swap of two title pairs (`partner` is the other file of the
     /// swap). The pair is made with one of the two tracks; the other is
@@ -164,13 +173,18 @@ pub fn pair(files: &[PairFile], tracks: &[PairTrack]) -> Pairing {
         .any(|t| side_of_position(&t.position).is_some());
 
     let mut pairs: Vec<Option<Pair>> = vec![None; files.len()];
-    pair_by_isrc(files, tracks, &mut pairs);
-    let mut discs: Vec<u32> = file_discs.clone();
+    let (known, strays): (Vec<usize>, Vec<usize>) =
+        (0..files.len()).partition(|&i| file_discs[i].is_some());
+    pair_by_isrc(files, tracks, &known, &known, &mut pairs);
+    // On one of several discs the files are ranked without the disc tag: only
+    // some may have it, and a tag that was set aside must not count again.
+    let one_disc = source == DiscSource::One || track_discs.iter().all(|d| *d == track_discs[0]);
+    let mut discs: Vec<u32> = file_discs.iter().copied().flatten().collect();
     discs.sort_unstable();
     discs.dedup();
     for disc in discs {
         let fi: Vec<usize> = (0..files.len())
-            .filter(|&i| file_discs[i] == disc)
+            .filter(|&i| file_discs[i] == Some(disc))
             .collect();
         let ti: Vec<usize> = (0..tracks.len())
             .filter(|&j| match source {
@@ -178,8 +192,11 @@ pub fn pair(files: &[PairFile], tracks: &[PairTrack]) -> Pairing {
                 _ => track_discs[j] == disc,
             })
             .collect();
-        pair_disc(&ctx, &fi, &ti, vinyl, &mut pairs);
+        pair_disc(&ctx, &fi, &ti, vinyl, one_disc, &mut pairs);
     }
+    let every: Vec<usize> = (0..files.len()).collect();
+    pair_by_isrc(files, tracks, &strays, &every, &mut pairs);
+    pair_strays(&ctx, &strays, &mut pairs);
     Pairing {
         pairs,
         discs: source,
@@ -187,24 +204,45 @@ pub fn pair(files: &[PairFile], tracks: &[PairTrack]) -> Pairing {
     }
 }
 
+/// An ISRC without the dashes and spaces some taggers write in it.
+fn isrc_key(isrc: &str) -> String {
+    isrc.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
+}
+
 /// An ISRC names one recording, so a file and a track that share one, and
 /// share it with nothing else on either side, are a pair before any other
-/// rule looks at them.
-fn pair_by_isrc(files: &[PairFile], tracks: &[PairTrack], pairs: &mut [Option<Pair>]) {
-    let key = |isrc: &str| -> String {
-        isrc.chars()
-            .filter(|c| c.is_ascii_alphanumeric())
-            .map(|c| c.to_ascii_uppercase())
-            .collect()
-    };
-    let file_keys: Vec<String> = files.iter().map(|f| key(&f.isrc)).collect();
-    let track_keys: Vec<String> = tracks.iter().map(|t| key(&t.isrc)).collect();
-    for (i, k) in file_keys.iter().enumerate() {
-        if k.is_empty() || file_keys.iter().filter(|other| *other == k).count() > 1 {
+/// rule looks at them. `these` are the files to pair and `among` the ones the
+/// code must be unique in: a file without a known disc neither takes a track
+/// from one that has it nor makes its code ambiguous (#1061).
+fn pair_by_isrc(
+    files: &[PairFile],
+    tracks: &[PairTrack],
+    these: &[usize],
+    among: &[usize],
+    pairs: &mut [Option<Pair>],
+) {
+    let used: HashSet<usize> = pairs.iter().flatten().map(|p| p.track).collect();
+    let file_keys: Vec<String> = files.iter().map(|f| isrc_key(&f.isrc)).collect();
+    let track_keys: Vec<String> = tracks.iter().map(|t| isrc_key(&t.isrc)).collect();
+    for &i in these {
+        let k = &file_keys[i];
+        if k.is_empty()
+            || among
+                .iter()
+                .filter(|&&other| file_keys[other] == *k)
+                .count()
+                > 1
+        {
             continue;
         }
         let mut hits = track_keys.iter().enumerate().filter(|(_, t)| *t == k);
         if let (Some((j, _)), None) = (hits.next(), hits.next()) {
+            if used.contains(&j) {
+                continue;
+            }
             pairs[i] = Some(Pair {
                 track: j,
                 basis: Basis::Isrc,
@@ -276,9 +314,10 @@ fn pair_disc(
     fi: &[usize],
     ti: &[usize],
     vinyl: bool,
+    by_disc_tag: bool,
     pairs: &mut [Option<Pair>],
 ) {
-    let rank = ranks(ctx.files, fi);
+    let rank = ranks(ctx.files, fi, by_disc_tag);
     let at_rank = |i: usize| rank.get(&i).and_then(|&r| ti.get(r)).copied();
     // Tracks an ISRC already paired are taken; files paired by one are done.
     let mut used: HashSet<usize> = pairs.iter().flatten().map(|p| p.track).collect();
@@ -410,13 +449,125 @@ fn pair_disc(
     }
 }
 
+/// Pair the files whose disc is not known with the tracks the discs left free
+/// (#1061). A title says which track a file is; a length alone does not, on a
+/// release of several discs, so that pair waits. Where two of these files
+/// claim one track, what decides is the title and then the length, never the
+/// order of the files.
+fn pair_strays(ctx: &Context<'_>, strays: &[usize], pairs: &mut [Option<Pair>]) {
+    let mut used: HashSet<usize> = pairs.iter().flatten().map(|p| p.track).collect();
+    let every: Vec<usize> = (0..ctx.tracks.len()).collect();
+    // A copy of a file that has its track is not another track with a similar
+    // title. A file whose ISRC the release states goes to a track with that
+    // code or to none, and a title that names a taken track rules the others
+    // out.
+    let codes: Vec<String> = ctx.tracks.iter().map(|t| isrc_key(&t.isrc)).collect();
+    let code_allows = |i: usize, j: usize| {
+        let code = isrc_key(&ctx.files[i].isrc);
+        code.is_empty() || codes[j] == code || !codes.contains(&code)
+    };
+    let names_taken = |i: usize, j: Option<usize>, score: f64, used: &HashSet<usize>| {
+        used.iter().any(|&u| {
+            let taken = ctx.sim(i, u);
+            if score == 1.0 && taken == 1.0 {
+                // The same title on two discs: only the length tells them apart.
+                !j.is_some_and(|j| ctx.near(i, j)) || ctx.near(i, u)
+            } else {
+                score != 1.0 && taken > score - TITLE_LEAD
+            }
+        })
+    };
+
+    // Best title first, over all files, and again after each round: a track
+    // that is taken can settle what was open between two.
+    loop {
+        let claims: Vec<(usize, usize, f64)> = strays
+            .iter()
+            .filter(|&&i| pairs[i].is_none())
+            .filter_map(|&i| {
+                let best = ctx.best(i, &every, &used);
+                // The same title can be free on two discs: the length chooses.
+                let equal = |j: &usize| !used.contains(j) && ctx.sim(i, *j) == best.score;
+                let track = only(every.iter().copied().filter(equal)).or_else(|| {
+                    only(
+                        every
+                            .iter()
+                            .copied()
+                            .filter(|j| equal(j) && ctx.near(i, *j)),
+                    )
+                });
+                track
+                    .filter(|_| best.close() && !names_taken(i, track, best.score, &used))
+                    .filter(|&j| code_allows(i, j))
+                    .map(|j| (i, j, best.score))
+            })
+            .collect();
+        let settled: Vec<(usize, usize, f64)> = claims
+            .iter()
+            .copied()
+            .filter(|&(i, j, score)| {
+                let rivals = || claims.iter().filter(move |c| c.0 != i && c.1 == j);
+                rivals()
+                    .all(|c| c.2 < score || (c.2 == score && ctx.near(i, j) && !ctx.near(c.0, j)))
+            })
+            .collect();
+        if settled.is_empty() {
+            break;
+        }
+        for (i, j, score) in settled {
+            pairs[i] = Some(Pair {
+                track: j,
+                basis: Basis::Title {
+                    close: score != 1.0,
+                    moved: true,
+                },
+                waits: false,
+            });
+            used.insert(j);
+        }
+    }
+
+    let claims: Vec<(usize, usize)> = strays
+        .iter()
+        .filter(|&&i| {
+            let best = ctx.best(i, &every, &used);
+            pairs[i].is_none() && (!best.close() || names_taken(i, best.track, best.score, &used))
+        })
+        .filter_map(|&i| {
+            let fits = |j: &usize| !used.contains(j) && ctx.near(i, *j);
+            only(every.iter().copied().filter(fits))
+                .filter(|&j| code_allows(i, j))
+                .map(|j| (i, j))
+        })
+        .collect();
+    for &(i, j) in &claims {
+        if claims.iter().filter(|c| c.1 == j).count() == 1 {
+            pairs[i] = Some(Pair {
+                track: j,
+                basis: Basis::LengthNoDisc,
+                waits: true,
+            });
+        }
+    }
+}
+
+/// The one item of `items`, or `None` when there are none or several.
+fn only(mut items: impl Iterator<Item = usize>) -> Option<usize> {
+    items.next().filter(|_| items.next().is_none())
+}
+
 /// Each file's place on its disc: files with a usable number first, by disc
-/// tag, side and number (ties keep the given order), then the rest in the
+/// tag (`by_disc_tag`), side and number (ties keep the given order), then the rest in the
 /// given order.
-fn ranks(files: &[PairFile], fi: &[usize]) -> std::collections::HashMap<usize, usize> {
+fn ranks(
+    files: &[PairFile],
+    fi: &[usize],
+    by_disc_tag: bool,
+) -> std::collections::HashMap<usize, usize> {
     let mut keyed: Vec<((u32, u32, u32), usize)> = fi
         .iter()
         .filter_map(|&i| rank_key(&files[i]).map(|key| (key, i)))
+        .map(|((disc, side, number), i)| ((if by_disc_tag { disc } else { 0 }, side, number), i))
         .collect();
     keyed.sort();
     let mut rank = std::collections::HashMap::new();
@@ -506,45 +657,61 @@ fn side_of_position(position: &str) -> Option<String> {
     None
 }
 
-/// The disc of each file and where it came from.
-fn file_discs(ctx: &Context<'_>, track_discs: &[u32]) -> (Vec<u32>, DiscSource) {
+/// The disc of each file, `None` when it is not known, and where the discs came
+/// from.
+fn file_discs(ctx: &Context<'_>, track_discs: &[u32]) -> (Vec<Option<u32>>, DiscSource) {
     let files = ctx.files;
     let tags: Vec<Option<u32>> = files.iter().map(|f| leading_number(&f.disc)).collect();
     let mut release: Vec<u32> = track_discs.to_vec();
     release.sort_unstable();
     release.dedup();
+    let folders: Vec<Option<u32>> = files
+        .iter()
+        .map(|f| disc_of_folder(&f.folder).filter(|d| release.contains(d)))
+        .collect();
+    // One file without a disc must not turn the discs of the others off
+    // (#1061). With one disc in the release there is nothing to mix up.
+    let known = |discs: &[Option<u32>]| {
+        if release.len() > 1 {
+            discs.iter().any(Option::is_some)
+        } else {
+            !discs.is_empty() && discs.iter().all(Option::is_some)
+        }
+    };
 
-    if tags.iter().all(Option::is_some) && !files.is_empty() {
-        let tags: Vec<u32> = tags.into_iter().flatten().collect();
-        let mut named = tags.clone();
+    // Where the folders say more than the tags do, tags that contradict their
+    // own folders are not the ones to trust. A file outside the disc folders
+    // has no say in it.
+    let each = || tags.iter().zip(&folders);
+    let against_folder = each().any(|(tag, dir)| tag.is_none() && dir.is_some())
+        && each().any(|(tag, dir)| tag.is_some() && dir.is_some() && tag != dir);
+
+    if known(&tags) && !against_folder {
+        let mut named: Vec<u32> = tags.iter().copied().flatten().collect();
         named.sort_unstable();
         named.dedup();
         let every: Vec<usize> = (0..ctx.tracks.len()).collect();
         let none = HashSet::new();
         let consistent = named.len() == release.len()
-            && (0..files.len()).all(|i| {
+            && (0..files.len()).filter(|&i| tags[i].is_some()).all(|i| {
                 let best = ctx.best(i, &every, &none);
                 match best.track {
                     Some(j) if best.score >= CLEAR_TITLE && best.lead >= TITLE_LEAD => {
-                        track_discs[j] == tags[i]
+                        Some(track_discs[j]) == tags[i]
                     }
                     _ => true,
                 }
             });
         if consistent {
-            return (tags, DiscSource::Tags);
+            let discs = tags.iter().zip(&folders).map(|(tag, dir)| tag.or(*dir));
+            return (discs.collect(), DiscSource::Tags);
         }
     }
 
-    let folders: Vec<Option<u32>> = files.iter().map(|f| disc_of_folder(&f.folder)).collect();
-    if !files.is_empty()
-        && folders
-            .iter()
-            .all(|d| d.is_some_and(|d| release.contains(&d)))
-    {
-        return (folders.into_iter().flatten().collect(), DiscSource::Folders);
+    if known(&folders) {
+        return (folders, DiscSource::Folders);
     }
-    (vec![1; files.len()], DiscSource::One)
+    (vec![Some(1); files.len()], DiscSource::One)
 }
 
 static DISC_FOLDER: LazyLock<Regex> = LazyLock::new(|| {

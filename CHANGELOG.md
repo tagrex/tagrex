@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   Before, it did not get the disc of each track, so it ignored folders such as
   `cd1` and `cd2`, left files without a track, and asked about tracks of the
   other disc ([#1060](https://github.com/tagrex/tagrex/issues/1060)).
+- One file outside the disc folders, or without a disc tag, no longer stops
+  Auto-match from pairing the other files disc by disc. Such a file takes a
+  free track with its title. If only the length fits, the pair waits for you.
+  When only some files have a disc tag, the others keep their place on the disc
+  ([#1061](https://github.com/tagrex/tagrex/issues/1061)).
 
 ## [1.19.0] - 2026-12-25
 

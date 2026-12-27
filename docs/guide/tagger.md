@@ -313,6 +313,10 @@ this order:
 6. The same length at another position.
 7. The track number.
 
+A file with no disc tag and no such folder can be selected with the files of a
+release on several discs. Auto-match pairs it last, with a track that is still
+free: by its title, or by its length.
+
 No pair is made on a guess. When the evidence does not settle a pair, the pair
 waits for you. These pairs wait:
 
@@ -320,6 +324,8 @@ waits for you. These pairs wait:
 - A pair where the length fits one track and the title fits another.
 - A vinyl pair by length at another position. Vinyl lengths are often wrong on
   the source.
+- On a release with several discs, a pair by length alone when the disc of the
+  file is not known.
 
 A pair that waits has a mark on its row. A bar above the tracklist counts the
 pairs to check, says why each one waits, and moves from one to the next. Click

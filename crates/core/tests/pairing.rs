@@ -77,7 +77,7 @@ fn basis_name(basis: &Basis) -> &'static str {
             moved: false,
         } => "close-title",
         Basis::Title { moved: true, .. } => "moved-title",
-        Basis::LengthMoved => "length-moved",
+        Basis::LengthMoved | Basis::LengthNoDisc => "length-moved",
         Basis::Disagree { .. } => "disagree",
         Basis::Number => "number",
     }

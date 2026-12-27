@@ -728,6 +728,7 @@
   "pair.next": "Par siguiente",
   "pair.why.number": "Solo por número: ni la duración ni el título lo confirman",
   "pair.why.lengthMoved": "Por duración en otra posición; las duraciones de vinilo suelen fallar",
+  "pair.why.lengthNoDisc": "Solo por duración; no se conoce el disco de este archivo",
   "pair.why.disagree": "La duración encaja con {length}, el título con {title}",
   "pair.why.moved": "Movido aquí por tu última elección",
   "pair.file": "Archivo: {name}",

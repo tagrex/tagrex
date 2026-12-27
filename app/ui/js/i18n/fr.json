@@ -728,6 +728,7 @@
   "pair.next": "Paire suivante",
   "pair.why.number": "Par numéro seulement : ni la durée ni le titre ne le confirment",
   "pair.why.lengthMoved": "Par durée à une autre position ; les durées des vinyles sont souvent fausses",
+  "pair.why.lengthNoDisc": "Par durée seulement ; le disque de ce fichier est inconnu",
   "pair.why.disagree": "La durée correspond à {length}, le titre à {title}",
   "pair.why.moved": "Déplacé ici par votre dernier choix",
   "pair.file": "Fichier : {name}",

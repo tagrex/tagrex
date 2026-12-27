@@ -686,6 +686,7 @@
   "pair.next": "Nächstes Paar",
   "pair.why.number": "Nur nach Nummer: weder Länge noch Titel bestätigen es",
   "pair.why.lengthMoved": "Nach Länge an anderer Position; Vinyl-Längen weichen oft ab",
+  "pair.why.lengthNoDisc": "Nur nach Länge; die Disc dieser Datei ist nicht bekannt",
   "pair.why.disagree": "Länge passt zu {length}, Titel zu {title}",
   "pair.why.moved": "Durch deine letzte Wahl hierher verschoben",
   "pair.file": "Datei: {name}",

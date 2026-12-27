@@ -2280,6 +2280,7 @@ async function autoMatchToRelease(card) {
           basis: pair.basis,
           byLength: pair.by_length ?? null,
           byTitle: pair.by_title ?? null,
+          noDisc: !!pair.no_disc,
           partner: pair.partner != null ? paths[pair.partner] : null,
         });
       }
@@ -2375,7 +2376,7 @@ function waitReason(state, i, wait) {
     case "number":
       return t("pair.why.number");
     case "length-moved":
-      return t("pair.why.lengthMoved");
+      return t(wait.noDisc ? "pair.why.lengthNoDisc" : "pair.why.lengthMoved");
     case "disagree":
       return t("pair.why.disagree", { length: pos(wait.byLength), title: pos(wait.byTitle) });
     default:
