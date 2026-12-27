@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.19.1] - 2026-12-27
+
+TagRex 1.19.1 corrects errors that could write the tags of one disc to the
+files of another. An import now takes the files in the order that the table
+shows, and Auto-match pairs a release with several discs disc by disc. We
+recommend this update to everyone who tags albums with more than one disc.
+
 ### Fixed
 
 - Several folders dropped together show their subfolders as separate groups,
