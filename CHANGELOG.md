@@ -69,6 +69,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - The tests of Auto-match prepare their files faster, so the check of a change on
   Windows does not take more than an hour
   ([#1068](https://github.com/tagrex/tagrex/issues/1068)).
+- The undo journal is made, and upgraded from an older version, in one step. The
+  first start is faster, and a stop in the middle of an upgrade leaves the journal
+  as it was. Two programs that open a new or an older journal at the same time do
+  not disturb each other
+  ([#1074](https://github.com/tagrex/tagrex/issues/1074)).
 
 ## [1.19.1] - 2026-12-27
 

@@ -217,11 +217,7 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-fn column_exists(
-    conn: &rusqlite::Connection,
-    table: &str,
-    column: &str,
-) -> Result<bool, JournalError> {
+fn column_exists(conn: &rusqlite::Connection, table: &str, column: &str) -> rusqlite::Result<bool> {
     let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
@@ -443,9 +439,35 @@ impl SqliteJournal {
     /// Open (creating if needed) the journal database at `path` and run
     /// migrations.
     pub fn open(path: &Path) -> Result<Self, JournalError> {
-        let conn = rusqlite::Connection::open(path)?;
+        use rusqlite::{ErrorCode, TransactionBehavior};
+        let mut conn = rusqlite::Connection::open(path)?;
         // ON DELETE CASCADE below depends on this being enabled per connection.
         conn.pragma_update(None, "foreign_keys", true)?;
+        // One transaction (#1074): a new journal waits for the disk once instead of
+        // once for each table, and an upgrade is there completely or not at all. It
+        // starts as a read, so an up-to-date journal opens without a write lock.
+        // When another program holds the lock at the moment this one needs it,
+        // SQLite reports that at once, because two readers that both want to write
+        // would wait for each other. Then the second try takes the lock first,
+        // waits for it as usual, and finds what the other program made.
+        let tx = conn.transaction()?;
+        match Self::migrate(&tx) {
+            Ok(()) => tx.commit()?,
+            Err(rusqlite::Error::SqliteFailure(failure, _))
+                if failure.code == ErrorCode::DatabaseBusy =>
+            {
+                drop(tx);
+                let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                Self::migrate(&tx)?;
+                tx.commit()?;
+            }
+            Err(error) => return Err(error.into()),
+        }
+        Ok(Self { conn })
+    }
+
+    /// Create what a journal needs and is not there yet.
+    fn migrate(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS batches (
                  id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -605,7 +627,7 @@ impl SqliteJournal {
         // older build is a real thing to open — a whole point of this file is
         // surviving restarts. `CREATE TABLE IF NOT EXISTS` cannot add it, so add
         // the column only when it is missing; every existing row is a move.
-        if !column_exists(&conn, "file_changes", "copied")? {
+        if !column_exists(conn, "file_changes", "copied")? {
             conn.execute_batch(
                 "ALTER TABLE file_changes ADD COLUMN copied INTEGER NOT NULL DEFAULT 0",
             )?;
@@ -614,26 +636,26 @@ impl SqliteJournal {
         // before it holds NULL and keeps showing the English it was written
         // with — there is nothing to recover a code from, and matching the
         // prose to guess one would be inventing what a batch was.
-        if !column_exists(&conn, "batches", "message")? {
+        if !column_exists(conn, "batches", "message")? {
             conn.execute_batch("ALTER TABLE batches ADD COLUMN message TEXT")?;
         }
         // The write-ahead mark (#659), added the same way. Every existing row
         // was recorded after its write had finished.
-        if !column_exists(&conn, "batches", "interrupted")? {
+        if !column_exists(conn, "batches", "interrupted")? {
             conn.execute_batch(
                 "ALTER TABLE batches ADD COLUMN interrupted INTEGER NOT NULL DEFAULT 0",
             )?;
         }
         // The rewrite of a block's text in Unicode (#698), added the same way.
         // Every existing row is some other change.
-        if !column_exists(&conn, "block_changes", "text_to_unicode")? {
+        if !column_exists(conn, "block_changes", "text_to_unicode")? {
             conn.execute_batch(
                 "ALTER TABLE block_changes ADD COLUMN text_to_unicode INTEGER NOT NULL DEFAULT 0",
             )?;
         }
         // Whether a batch names the lyrics by their portable name (#1034),
         // added the same way. Every existing row was recorded before.
-        if !column_exists(&conn, "batches", "portable_lyrics")? {
+        if !column_exists(conn, "batches", "portable_lyrics")? {
             conn.execute_batch(
                 "ALTER TABLE batches ADD COLUMN portable_lyrics INTEGER NOT NULL DEFAULT 0",
             )?;
@@ -667,8 +689,7 @@ impl SqliteJournal {
              CREATE INDEX IF NOT EXISTS idx_id3v1_tags_batch ON id3v1_tags(batch_id);
              CREATE INDEX IF NOT EXISTS idx_lyrics_frames_batch ON lyrics_frames(batch_id);
              CREATE INDEX IF NOT EXISTS idx_folder_renames_batch ON folder_renames(batch_id);",
-        )?;
-        Ok(Self { conn })
+        )
     }
 }
 
