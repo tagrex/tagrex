@@ -913,6 +913,14 @@ button.io > .ico,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A file name shows whole (#1079). */
+.hover-card .hc-whole {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.hover-card .hc-file {
+  margin-top: 4px;
+}
 .hover-card .hc-path {
   margin-top: 4px;
   color: var(--muted);

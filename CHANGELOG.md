@@ -63,6 +63,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Auto-match asks you when a second copy of a track stands at the place of a track
   with a similar title and has its length. Before, on a whole disc, the copy got that
   track without a warning ([#1077](https://github.com/tagrex/tagrex/issues/1077)).
+- The card with the file details shows the whole file name when the table cuts it off
+  ([#1079](https://github.com/tagrex/tagrex/issues/1079)).
 
 ### Changed
 

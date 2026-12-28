@@ -83,9 +83,15 @@ function row(label, value) {
   return value ? `<dt>${escapeHtml(label)}</dt><dd>${value}</dd>` : "";
 }
 
-function render(track, info) {
+// Whether the row cuts the file name off, or has no column for it (#1079).
+function nameCutOff(target) {
+  const name = target.parentElement.querySelector(":scope > td.file");
+  return !name || name.scrollWidth > name.clientWidth;
+}
+
+function render(track, info, cutOff) {
   const tags = track.tags || {};
-  const title = tags.title || track.path.split(/[\\/]/).pop();
+  const name = track.path.split(/[\\/]/).pop();
   const audio = [
     track.format,
     info && info.bitrate_kbps ? `${info.bitrate_kbps} kbps` : "",
@@ -106,8 +112,9 @@ function render(track, info) {
     : `<span class="hc-cover hc-cover-none"></span>`;
   card().innerHTML =
     `<div class="hc-head">${image}<div class="hc-names">` +
-    `<div class="hc-title">${escapeHtml(title)}</div>` +
+    `<div class="${tags.title ? "hc-title" : "hc-title hc-whole"}">${escapeHtml(tags.title || name)}</div>` +
     (tags.artist ? `<div class="hc-artist">${escapeHtml(tags.artist)}</div>` : "") +
+    (tags.title && cutOff ? `<div class="hc-file hc-whole">${escapeHtml(name)}</div>` : "") +
     `<div class="hc-path">${crumbs(track.path)}</div>` +
     `</div></div>` +
     `<dl class="hc-facts">` +
@@ -139,7 +146,7 @@ async function open(target, track) {
   const info = await readDetails(track);
   // The pointer moved on, or something closed the card, while it was read.
   if (cell !== target || !target.isConnected) return;
-  render(track, info);
+  render(track, info, nameCutOff(target));
   const box = card();
   box.hidden = false;
   shown = true;
