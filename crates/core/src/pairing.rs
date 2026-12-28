@@ -496,9 +496,9 @@ fn pair_disc(
             };
             best.score = score;
         }
-        // An equal title is clear, however similar the title of `j` is. A whole
-        // disc keeps the older rule: the lead alone (#1065).
-        let clear = best.score - own >= TITLE_LEAD || part && best.score == 1.0;
+        // An equal title is clear, however similar the title of `j` is (#1065): the
+        // file can be a second copy of the track that the title names (#1077).
+        let clear = best.score - own >= TITLE_LEAD || best.score == 1.0;
         let basis = match best.track {
             Some(other) if other != j && best.close() && clear => {
                 // Where only the place in the list says `j`, the title decides

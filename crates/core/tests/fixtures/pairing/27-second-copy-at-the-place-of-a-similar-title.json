@@ -1,0 +1,18 @@
+{
+  "name": "a second copy at the position of a similar title waits, also when the length fits",
+  "files": [
+    { "title": "Silver Lake (Extended Mix A)", "track": "", "secs": 381 },
+    { "title": "Silver Lake (Extended Mix A)", "track": "", "secs": 381 },
+    { "title": "Other", "track": "", "secs": 200 }
+  ],
+  "tracks": [
+    { "position": "1", "title": "Silver Lake (Extended Mix A)", "secs": 380 },
+    { "position": "2", "title": "Silver Lake (Extended Mix B)", "secs": 382 },
+    { "position": "3", "title": "Other", "secs": 200 }
+  ],
+  "expect": [
+    { "track": 0, "basis": "length", "waits": false },
+    { "track": 1, "basis": "disagree", "waits": true },
+    { "track": 2, "basis": "length", "waits": false }
+  ]
+}

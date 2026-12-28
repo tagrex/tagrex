@@ -60,6 +60,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   Auto-match, and the files stay selected. Before, the renamed files went back to
   the order of the sorted column
   ([#1075](https://github.com/tagrex/tagrex/issues/1075)).
+- Auto-match asks you when a second copy of a track stands at the place of a track
+  with a similar title and has its length. Before, on a whole disc, the copy got that
+  track without a warning ([#1077](https://github.com/tagrex/tagrex/issues/1077)).
 
 ### Changed
 
