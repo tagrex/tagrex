@@ -1,0 +1,19 @@
+{
+  "name": "disc tags that name a disc the release does not have do not count",
+  "discs": "one",
+  "files": [
+    { "title": "", "track": "1", "disc": "2/2", "folder": "Album", "secs": 180 },
+    { "title": "", "track": "2", "disc": "2/2", "folder": "Album", "secs": 240 },
+    { "title": "", "track": "3", "disc": "2/2", "folder": "Album", "secs": null }
+  ],
+  "tracks": [
+    { "position": "1", "disc": 1, "title": "Alpha", "secs": 181 },
+    { "position": "2", "disc": 1, "title": "Beta", "secs": 240 },
+    { "position": "3", "disc": 1, "title": "Gamma", "secs": 300 }
+  ],
+  "expect": [
+    { "track": 0, "basis": "length", "waits": false },
+    { "track": 1, "basis": "length", "waits": false },
+    { "track": 2, "basis": "number", "waits": true }
+  ]
+}

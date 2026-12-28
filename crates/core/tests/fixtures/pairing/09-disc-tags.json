@@ -1,5 +1,5 @@
 {
-  "name": "disc tags are trusted when they name as many discs as the release has",
+  "name": "disc tags are trusted when they name the discs of the release",
   "discs": "tags",
   "files": [
     { "title": "", "track": "1", "disc": "1", "folder": "Album", "secs": null },

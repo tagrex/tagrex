@@ -38,6 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   says another free track. Before, the file got the track of the length without a
   warning, also when the release stated a wrong length. The bar offers both tracks
   ([#1069](https://github.com/tagrex/tagrex/issues/1069)).
+- Auto-match pairs files whose disc tag names a disc that the release does not
+  have, for example disc 2 of a set that a source lists as a release of its own.
+  Before, no file got a track, although the lengths and the track numbers were
+  right ([#1070](https://github.com/tagrex/tagrex/issues/1070)).
 
 ### Changed
 

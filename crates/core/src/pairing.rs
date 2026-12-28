@@ -13,8 +13,8 @@
 //!
 //! 0. **ISRC**, before everything and across discs: a file and a track that
 //!    share one, and share it with nothing else on either side.
-//! 1. **Disc.** The disc tags, when they name as many discs as the release
-//!    has discs with tracks, and no file whose title clearly fits a track of
+//! 1. **Disc.** The disc tags, when they name the same discs as the release
+//!    (#1070), and no file whose title clearly fits a track of
 //!    the whole release sits on another disc. Otherwise the subfolder
 //!    (`CD1`, `Disc 2`), otherwise one disc. On a release of several discs a
 //!    file without a tag or such a folder has no known disc (#1061); it
@@ -1328,7 +1328,7 @@ fn file_discs(ctx: &Context<'_>, track_discs: &[u32]) -> (Vec<Option<u32>>, Disc
         named.dedup();
         let every: Vec<usize> = (0..ctx.tracks.len()).collect();
         let none = HashSet::new();
-        let consistent = named.len() == release.len()
+        let consistent = named == release
             && (0..files.len()).filter(|&i| tags[i].is_some()).all(|i| {
                 let best = ctx.best(i, &every, &none);
                 match best.track {

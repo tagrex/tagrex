@@ -305,7 +305,8 @@ Auto-match works disc by disc. It pairs a file with a track by these rules, in
 this order:
 
 1. The same ISRC.
-2. The disc, from the disc tag or from a `CD1` or `Disc 2` folder.
+2. The disc, from the disc tag or from a `CD1` or `Disc 2` folder. The disc tags
+   count only when they name the same discs as the release.
 3. The same length at the same position.
 4. The same title. Case, punctuation and diacritics do not count, and any script
    works. A placeholder title such as "Track 7" counts as no title. When several
