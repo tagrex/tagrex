@@ -1021,7 +1021,9 @@ fn a_missing_file_and_a_replaced_one_are_two_questions() {
         let both = options(UndoMode::KeepChanged, true);
         let done = undo(&mut case.library.app, case.id, both, context);
         let mut expected = case.undone_but(&bytes);
-        expected.remove(MATE).unwrap();
+        expected
+            .remove(&key(&Path::new("Locked").join("mate.flac")))
+            .unwrap();
         assert_tree(&case.library.tree(), &expected, context);
         assert_eq!(sorted_list(&done, "missing"), keys(&[&gone]));
         assert_eq!(kept(&done), case.kept(), "{context}");

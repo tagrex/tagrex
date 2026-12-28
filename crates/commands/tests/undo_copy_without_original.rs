@@ -94,6 +94,11 @@ fn copies(library: &Library, files: &[(&Path, &str)]) -> PlanDto {
     plan
 }
 
+/// The name of a file in a tree, as this system spells it.
+fn native(name: &str) -> String {
+    name.replace('/', std::path::MAIN_SEPARATOR_STR)
+}
+
 fn artist(path: &Path) -> Option<String> {
     field(path, &TagField::Artist)
 }
@@ -103,10 +108,10 @@ fn artist(path: &Path) -> Option<String> {
 fn left_by(mixed: &Mixed, gone: &[&str], stay: &[&str]) -> Tree {
     let mut tree = mixed.undone.clone();
     for name in gone {
-        tree.remove(*name).unwrap();
+        tree.remove(&native(name)).unwrap();
     }
     for name in stay {
-        tree.insert(name.to_string(), mixed.applied[*name].clone());
+        tree.insert(native(name), mixed.applied[&native(name)].clone());
         tree.insert("Copies".to_string(), Entry::Folder);
     }
     tree
@@ -196,7 +201,7 @@ fn an_original_that_was_moved_away_is_not_there() {
         std::fs::rename(&to, from).unwrap();
         run(&mut library.app, id, STRICT).unwrap();
         let left: Vec<String> = library.tree().into_keys().collect();
-        assert_eq!(left, ["Альбом", "Альбом/Песня.mp3"]);
+        assert_eq!(left, ["Альбом", "Альбом/Песня.mp3"].map(native));
     }
 }
 
@@ -292,15 +297,15 @@ fn the_last_copy_of_every_format_stays() {
             let name = key(Path::new(path.file_name().unwrap()));
             if n % 2 == odd {
                 std::fs::remove_file(path).unwrap();
-                expected.remove(&name).unwrap();
+                expected.remove(&native(&name)).unwrap();
                 gone.push(path.as_path());
                 let copy = library.dir.join(format!("Copies/{ext}/{name}"));
                 assert_eq!(artist(&copy).as_deref(), Some("Batch"));
             } else {
                 // The copy goes, and so does the folder that was made for it.
                 let copy = format!("Copies/{ext}/{name}");
-                expected.remove(&copy).unwrap();
-                expected.remove(&format!("Copies/{ext}")).unwrap();
+                expected.remove(&native(&copy)).unwrap();
+                expected.remove(&native(&format!("Copies/{ext}"))).unwrap();
             }
         }
         let done = undo_others(&mut library.app, id, "formats");
@@ -340,8 +345,8 @@ fn a_copy_outside_the_library_stays() {
     assert_tree(&tree(&outside), &expected, "refused");
     let done = undo_others(&mut library.app, id, "outside");
     assert_eq!(sorted_list(&done, "missing"), keys(&[&one]));
-    expected.remove("Other/two.flac").unwrap();
-    expected.remove("Other").unwrap();
+    expected.remove(&native("Other/two.flac")).unwrap();
+    expected.remove(&native("Other")).unwrap();
     assert_tree(&tree(&outside), &expected, "the last file");
     assert!(two.is_file());
 }
@@ -392,11 +397,13 @@ fn every_file_next_to_the_track_stays_with_its_copy() {
         let mut expected = library.tree();
         let original = source.with_extension(gone);
         std::fs::remove_file(&original).unwrap();
-        expected.remove(&format!("Песня.{gone}")).unwrap();
+        expected.remove(&native(&format!("Песня.{gone}"))).unwrap();
         if gone != "flac" {
             // Only this file is the last one.
             for ext in ["flac", "cue", "lrc"].iter().filter(|ext| **ext != gone) {
-                expected.remove(&format!("Copies/CD 1/Song.{ext}")).unwrap();
+                expected
+                    .remove(&native(&format!("Copies/CD 1/Song.{ext}")))
+                    .unwrap();
             }
         }
         let refused = assert_refused(&mut library, id, &original, gone);
@@ -460,9 +467,9 @@ fn a_folder_or_a_link_to_the_copy_is_not_the_original() {
             assert_refused(&mut library, id, &original, &context);
 
             let done = undo_others(&mut library.app, id, &context);
-            expected.remove("Copies/other.flac").unwrap();
+            expected.remove(&native("Copies/other.flac")).unwrap();
             if lyrics {
-                expected.remove("Copies/source.flac").unwrap();
+                expected.remove(&native("Copies/source.flac")).unwrap();
             }
             assert_tree(&library.tree(), &expected, &context);
             assert_eq!(sorted_list(&done, "missing"), keys(&[&original]));
@@ -509,8 +516,8 @@ fn a_link_to_the_moved_original_is_the_original() {
     std::fs::rename(&source, &moved).unwrap();
     std::os::unix::fs::symlink(&moved, &source).unwrap();
     let mut expected = library.tree();
-    expected.remove("Copies/source.flac").unwrap();
-    expected.remove("Copies").unwrap();
+    expected.remove(&native("Copies/source.flac")).unwrap();
+    expected.remove(&native("Copies")).unwrap();
     let done = run(&mut library.app, id, STRICT).unwrap();
     assert_tree(&library.tree(), &expected, "a link");
     assert_eq!(done["missing"], json!([]));
@@ -598,8 +605,8 @@ fn a_later_edit_of_the_copy_that_stays_does_not_matter() {
             let mut expected = library.tree();
             assert_refused(&mut library, id, &source, &context);
             let done = undo_others(&mut library.app, id, &context);
-            expected.remove("Rest/other.flac").unwrap();
-            expected.remove("Rest").unwrap();
+            expected.remove(&native("Rest/other.flac")).unwrap();
+            expected.remove(&native("Rest")).unwrap();
             assert_tree(&library.tree(), &expected, &context);
             assert_eq!(sorted_list(&done, "missing"), keys(&[&source]));
             assert_eq!(done["kept"], json!([]), "{context}");
@@ -626,7 +633,7 @@ fn an_original_that_was_edited_is_still_there() {
     std::fs::set_permissions(&source, before).unwrap();
     let done = done.unwrap();
     for name in ["Copies/source.flac", "Copies/source.lrc", "Copies"] {
-        expected.remove(name).unwrap();
+        expected.remove(&native(name)).unwrap();
     }
     assert_tree(&library.tree(), &expected, "edited");
     assert_eq!(done["missing"], json!([]));
