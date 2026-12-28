@@ -1912,6 +1912,10 @@ pub struct UndoReportDto {
     /// what the table reads again instead of the whole library.
     #[serde(default)]
     pub touched: Vec<String>,
+    /// The files the undo gave their old name back, each with its path before and
+    /// after (#1075): the table keeps their place and their selection by it.
+    #[serde(default)]
+    pub renamed: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -1937,6 +1941,14 @@ impl From<&UndoReport> for UndoReportDto {
                 }))
                 .collect(),
             touched: Vec::new(),
+            renamed: report
+                .renamed
+                .iter()
+                .map(|(from, to)| {
+                    let text = |path: &Path| path.to_string_lossy().into_owned();
+                    (text(from), text(to))
+                })
+                .collect(),
         }
     }
 }
@@ -1958,6 +1970,10 @@ pub struct BatchDto {
     /// just applied again by Redo (#943); empty in the history list.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub touched: Vec<String>,
+    /// The files that Redo renamed again, each with its path before and after
+    /// (#1075); empty in the history list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub renamed: Vec<(String, String)>,
 }
 
 /// What to search a provider for.
@@ -7248,6 +7264,7 @@ impl App {
         self.redo_plans.pop();
         let mut dto = BatchDto::from(&batch);
         dto.touched = touched_paths(&plan);
+        dto.renamed = renamed_paths(&plan);
         Ok(Some(dto))
     }
 
@@ -8831,6 +8848,22 @@ fn touched_paths(plan: &ChangePlan) -> Vec<String> {
     paths
 }
 
+/// The files a plan renames or moves, each with its path before and after. A copy
+/// leaves its file where it is.
+fn renamed_paths(plan: &ChangePlan) -> Vec<(String, String)> {
+    let moved = plan.changes.iter().filter(|change| !change.copy);
+    moved
+        .filter_map(|change| Some((&change.path, change.rename_to.as_ref()?)))
+        .filter(|(from, to)| from != to)
+        .map(|(from, to)| {
+            (
+                from.to_string_lossy().into_owned(),
+                to.to_string_lossy().into_owned(),
+            )
+        })
+        .collect()
+}
+
 /// Order two paths the way a file manager lists them (#526): runs of digits as
 /// numbers, so `2 Fired Up` comes before `10 Throw`, and letters without regard
 /// to case. This is the folder order the table shows with no column sort, and
@@ -9629,6 +9662,7 @@ impl From<&BatchHeader> for BatchDto {
             notes,
             applied_at: batch.applied_at,
             touched: Vec::new(),
+            renamed: Vec::new(),
         }
     }
 }
@@ -18294,6 +18328,7 @@ mod tests {
                 field: TagField::Genre,
             }],
             kept_covers: vec![PathBuf::from("/music/b.flac")],
+            renamed: Vec::new(),
         };
         let dto = UndoReportDto::from(&report);
         let kept: Vec<_> = dto

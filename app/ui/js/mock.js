@@ -26,6 +26,13 @@ function emitMockEvent(name, payload) {
 }
 let mockDupCancel = false;
 let mockListStop = false;
+// Gives files another path, as an undo and a redo of a rename do (#1075). All
+// at once, because two files can change names with each other.
+function moveMockTracks(s, renamed) {
+  const to = new Map(renamed);
+  for (const t of s.tracks) t.path = to.get(t.path) || t.path;
+}
+
 function plan(description, message, changes, notes = []) {
   return { description, message: { args: {}, count: null, ...message }, notes, changes };
 }
@@ -1133,6 +1140,7 @@ function mockInvoke(cmd, args) {
           applied_at: 0,
           folder_rename: args.plan.folder_rename || null,
           files: changes.map((c) => c.rename_to || c.path),
+          renames: changes.filter((c) => c.rename_to && !c.copy).map((c) => [c.path, c.rename_to]),
         });
         s.redo = []; // a new change ends what could be redone (#775)
         return { id: s.history.length, description: args.plan.description, applied_at: 0 };
@@ -1195,6 +1203,8 @@ function mockInvoke(cmd, args) {
         }
         s.root = folder.from;
       }
+      const renamed = ((batch && batch.renames) || []).map(([from, to]) => [to, from]);
+      if (!folder) moveMockTracks(s, renamed);
       // A step per file, so the card's undo progress can be watched (#843).
       return (async () => {
         const files = (batch && batch.files) || [];
@@ -1203,11 +1213,12 @@ function mockInvoke(cmd, args) {
           await new Promise((resolve) => setTimeout(resolve, 200));
         }
         // The paths the batch touched (#943), for the table to read again.
-        return { kept: [], touched: folder ? [] : files };
+        return { kept: [], touched: folder ? [] : [...files, ...renamed.flat()], renamed };
       })();
     }
     // Redo (#775): the batch undone last comes back on top of the history. The
-    // mock does not rewrite tags either way, as its undo does not.
+    // mock does not rewrite tags either way, as its undo does not; a rename goes
+    // both ways.
     case "redo": {
       const batch = (s.redo || []).pop();
       if (batch) s.history.unshift(batch);
@@ -1218,7 +1229,10 @@ function mockInvoke(cmd, args) {
         }
         s.root = folder.to;
       }
-      return Promise.resolve(batch ? { ...batch, touched: folder ? [] : batch.files || [] } : null);
+      const renamed = (batch && batch.renames) || [];
+      if (!folder) moveMockTracks(s, renamed);
+      const touched = folder ? [] : [...((batch && batch.files) || []), ...renamed.flat()];
+      return Promise.resolve(batch ? { ...batch, touched, renamed } : null);
     }
     case "redo_count":
       return Promise.resolve((s.redo || []).length);

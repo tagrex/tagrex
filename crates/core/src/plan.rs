@@ -479,11 +479,12 @@ impl Executor {
     /// interrupted batch whose rename never happened is, means nothing to do.
     fn undo_folder_rename(
         journal: &mut dyn UndoJournal,
-        batch_id: BatchId,
+        batch: &AppliedBatch,
         folder: &FolderRename,
         roots: &[PathBuf],
         progress: &mut dyn FnMut(&ApplyProgress),
     ) -> Result<UndoReport, PlanError> {
+        let mut report = UndoReport::default();
         ensure_sibling(folder)?;
         let undone =
             folder.from.is_dir() && (!folder.to.exists() || folds_onto(&folder.from, &folder.to));
@@ -496,9 +497,16 @@ impl Executor {
                 path: folder.to.clone(),
             });
             std::fs::rename(&folder.to, &folder.from).map_err(PlanError::Io)?;
+            report.renamed = batch
+                .plan
+                .changes
+                .iter()
+                .filter_map(|change| Some((effective_rename(change)?, &change.path)))
+                .map(|(target, path)| (target.to_path_buf(), path.clone()))
+                .collect();
         }
-        journal.rollback(batch_id)?;
-        Ok(UndoReport::default())
+        journal.rollback(batch.id)?;
+        Ok(report)
     }
 
     /// The write half of [`Executor::apply`]: tags, then moves and copies, then
@@ -650,7 +658,7 @@ impl Executor {
             }
         }
         if let Some(folder) = &batch.plan.folder_rename {
-            return Self::undo_folder_rename(journal, batch_id, folder, &roots, progress);
+            return Self::undo_folder_rename(journal, &batch, folder, &roots, progress);
         }
 
         // Put back the folders the batch emptied, before anything moves: a file
@@ -728,6 +736,10 @@ impl Executor {
                 steps.begin(target)?;
                 if !is_untransferred(target, &change.path, change.copy) {
                     untransfer(target, &change.path, change.copy)?;
+                    if !change.copy {
+                        let renamed = (target.to_path_buf(), change.path.clone());
+                        report.renamed.push(renamed);
+                    }
                 }
                 steps.done();
             }
@@ -795,7 +807,7 @@ pub enum UndoMode {
     Overwrite,
 }
 
-/// What an undo left as it found it: empty unless it ran as
+/// What an undo did. The kept values are empty unless it ran as
 /// [`UndoMode::KeepChanged`] over fields changed after the batch.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UndoReport {
@@ -803,6 +815,9 @@ pub struct UndoReport {
     /// Files whose images an undo kept as it found them (#922), where the file
     /// is once undone.
     pub kept_covers: Vec<PathBuf>,
+    /// The files that this undo gave their old path back, each with its path
+    /// before and after (#1075). A file that was back already is not one of them.
+    pub renamed: Vec<(PathBuf, PathBuf)>,
 }
 
 /// One field an undo kept: where the file was when the undo looked, and which

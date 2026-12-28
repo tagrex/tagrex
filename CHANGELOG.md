@@ -56,6 +56,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   files. When the length of one of the two files fits the track of its title,
   Auto-match does not ask about them
   ([#1073](https://github.com/tagrex/tagrex/issues/1073)).
+- An undo or a redo of a rename keeps the order that you made with a drag or with
+  Auto-match, and the files stay selected. Before, the renamed files went back to
+  the order of the sorted column
+  ([#1075](https://github.com/tagrex/tagrex/issues/1075)).
 
 ### Changed
 

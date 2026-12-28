@@ -231,7 +231,7 @@ import {
   DEFAULT_COLUMNS, visibleColumns, setVisibleColumns,
   columnWidths, setColumnWidths,
   sortKey, setSortKey, sortDir, setSortDir,
-  manualOrder, setManualOrder, handOrder, restoreHandOrder,
+  manualOrder, setManualOrder, handOrder, withWholeFolder, restoreHandOrder,
   forgetGroups, groupKey, shownGroups,
   filterText, setFilterText,
   filterRegex, setFilterRegex,
@@ -3112,10 +3112,13 @@ async function undo(expectedId = null) {
     resetEdits();
     const folderUndone = undoneBatch.message?.code === FOLDER_RENAME_CODE;
     if (folderUndone) await followLibraryRoot();
-    const order = handOrder();
+    // The files that have their old names again keep their place (#1075).
+    let renamed = new Map((result && result.renamed) || []);
+    if (folderUndone) renamed = withWholeFolder(renamed);
+    const order = handOrder(renamed);
     await rereadAfterBatch(folderUndone ? null : result && result.touched);
     sortKeepingHandOrder(order); // the list came back in scan order (#196)
-    carrySelection();
+    carrySelection(renamed);
     invalidateCustomColumns();
     // exitDiffState() also clears previewPlan/previewSource and repaints.
     exitDiffState();
@@ -3146,10 +3149,12 @@ async function redo() {
     resetEdits();
     const folderRedone = batch.message?.code === FOLDER_RENAME_CODE;
     if (folderRedone) await followLibraryRoot();
-    const order = handOrder();
+    let renamed = new Map(batch.renamed || []); // as after an undo (#1075)
+    if (folderRedone) renamed = withWholeFolder(renamed);
+    const order = handOrder(renamed);
     await rereadAfterBatch(folderRedone ? null : batch.touched);
     sortKeepingHandOrder(order); // the list came back in scan order (#196)
-    carrySelection();
+    carrySelection(renamed);
     invalidateCustomColumns();
     exitDiffState();
     syncSelectionUI();

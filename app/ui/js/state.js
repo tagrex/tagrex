@@ -196,8 +196,8 @@ export function placeByMatch(paths) {
 
 // The order a re-read has to keep (#776): the files as placed by hand, by a
 // match or a drag, or `null` when nothing was, with the match that placed each
-// (#1059). `renamed` maps an old path to the new one an apply gave it, so a
-// renamed file keeps its place too.
+// (#1059). `renamed` maps the path a file had in the list to the one that an
+// apply, an undo or a redo gave it (#1075), so a renamed file keeps its place too.
 export function handOrder(renamed) {
   if (!manualOrder) return null;
   const now = (path) => (renamed && renamed.get(path)) || path;
@@ -207,11 +207,35 @@ export function handOrder(renamed) {
   };
 }
 
+// A rename of the open folder takes every file in it along, also one that came
+// after the rename was planned and that the batch does not name (#1075). The
+// other files of the list get their new path from the folder of a file it names.
+export function withWholeFolder(renamed) {
+  const [first] = renamed;
+  if (!first) return renamed;
+  const [from, to] = first;
+  // What both paths end with, from a separator on: the part inside the folder.
+  let same = 0;
+  let inside = 0;
+  while (same < from.length && from.at(-1 - same) === to.at(-1 - same)) {
+    same += 1;
+    if (/[\\/]/.test(from.at(-same))) inside = same;
+  }
+  const [oldFolder, newFolder] = [from, to].map((path) => path.slice(0, path.length - inside));
+  const separator = from.at(-inside);
+  const all = new Map(renamed);
+  for (const { path } of tracks) {
+    if (inside && !all.has(path) && path.startsWith(oldFolder + separator)) {
+      all.set(path, newFolder + path.slice(oldFolder.length));
+    }
+  }
+  return all;
+}
+
 // Put a list just read from disk, and sorted, back into a hand-made order: the
 // files placed by hand take the slots the sort gives them in the order they
 // had. A file the list did not hold before is placed by the sort, and a match
-// it once belonged to no longer counts for it: an undo and a redo of a rename
-// bring back a path whose place is gone.
+// it once belonged to no longer counts for it.
 export function restoreHandOrder(order) {
   if (!order) return;
   const rank = new Map(order.paths.map((path, i) => [path, i]));

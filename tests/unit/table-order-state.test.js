@@ -298,6 +298,64 @@ test('after an undo and a redo of a rename the order is the match or the table (
   }
 });
 
+test('an undo and a redo that say what they renamed keep the order (#1075)', async () => {
+  const names = [
+    ['/m/cd2/02.mp3', '/m/cd2/n3.mp3'],
+    ['/m/cd1/01.mp3', '/m/cd1/n1.mp3'],
+    // Two files change names with each other.
+    ['/m/cd2/01.mp3', '/m/cd1/02.mp3'],
+    ['/m/cd1/02.mp3', '/m/cd2/01.mp3'],
+  ];
+  const redo = new Map(names);
+  const undo = new Map(names.map(([from, to]) => [to, from]));
+  const now = (path) => redo.get(path) ?? path;
+  const after = MATCH.map(now);
+  for (const sortKey of ['file', null]) {
+    const { s } = await openTable(scan(), { sortKey });
+    match(s, MATCH);
+    drag(s, EXTRA[1], EXTRA[0]);
+    reread(s, scan(ALL.map(now).sort()), redo);
+    const rows = pathsOf(s.tracks);
+    for (let round = 1; round <= 2; round += 1) {
+      reread(s, scan(), undo);
+      assert.deepEqual(select(s, MATCH), MATCH, `undo ${round}`);
+      assert.deepEqual(select(s, MATCH.slice(1)), MATCH.slice(1), `undo ${round}, a part`);
+      assert.deepEqual(select(s, EXTRA), EXTRA.toReversed(), `undo ${round}, the drag`);
+      reread(s, scan(ALL.map(now).sort()), redo);
+      assert.deepEqual(select(s, after), after, `redo ${round}`);
+      assert.deepEqual(pathsOf(s.tracks), rows, `redo ${round}, the whole list`);
+    }
+    // Without an order made by hand there is nothing to keep.
+    sortBy(s, 'file', 1);
+    reread(s, scan(), undo);
+    assert.deepEqual(select(s, MATCH), DISCS);
+  }
+});
+
+test('a rename of the open folder takes along the files that its batch does not name (#1075)', async () => {
+  const cases = [
+    ['/m/New Seed', '/m/Old Seed', '/'],
+    ['/m/x', '/m/x x', '/'],
+    ['C:\\m\\New', 'C:\\m\\Old', '\\'],
+  ];
+  for (const [from, to, sep] of cases) {
+    const inside = [`cd1${sep}01.mp3`, `cd1${sep}added.mp3`, 'added.mp3'];
+    const paths = inside.map((name) => from + sep + name);
+    const outside = `${from}er${sep}01.mp3`;
+    const { s } = await openTable(scan([...paths, outside]), { groupBy: '' });
+    const order = [paths[2], paths[0], paths[1]];
+    match(s, order);
+    const renamed = s.withWholeFolder(new Map([[paths[0], to + sep + inside[0]]]));
+    const wanted = paths.map((path, i) => [path, to + sep + inside[i]]);
+    assert.deepEqual([...renamed].toSorted(), wanted.toSorted());
+    const now = order.map((path) => renamed.get(path));
+    reread(s, scan([outside, ...now.toSorted()]), renamed);
+    assert.deepEqual(select(s, now), now);
+    // The folder was back already: nothing was renamed.
+    assert.equal(s.withWholeFolder(new Map()).size, 0);
+  }
+});
+
 test('an undo keeps the place of the files it does not rename (#1059)', async () => {
   const renamed = new Map([
     ['/m/cd1/01.mp3', '/m/cd1/n1.mp3'],
