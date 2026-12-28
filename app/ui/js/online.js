@@ -2283,6 +2283,7 @@ async function autoMatchToRelease(card) {
           noDisc: !!pair.no_disc,
           sameTitle: !!pair.same_title,
           lengthFar: !!pair.length_far,
+          sameFileTitle: !!pair.same_file_title,
           partner: pair.partner != null ? paths[pair.partner] : null,
         });
       }
@@ -2376,6 +2377,7 @@ function waitReason(state, i, wait) {
   const pos = (k) => state.release.tracks[k]?.position || String(k + 1);
   if (wait.sameTitle) return t("pair.why.sameTitle");
   if (wait.lengthFar) return t("pair.why.lengthFar");
+  if (wait.sameFileTitle) return t("pair.why.sameFileTitle");
   switch (wait.basis) {
     case "number":
       return t("pair.why.number");

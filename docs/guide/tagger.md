@@ -315,6 +315,10 @@ this order:
 6. The same length at another position.
 7. The track number.
 
+The position of a file is its place on the disc by track number. When you select
+only some files of a disc, the position is the track that has the number of the
+file.
+
 A file with no disc tag and no such folder can be selected with the files of a
 release on several discs. Auto-match pairs it last, with a track that is still
 free: by its title, or by its length.
@@ -323,11 +327,15 @@ No pair is made on a guess. When the evidence does not settle a pair, the pair
 waits for you. These pairs wait:
 
 - A pair that only the track number supports.
-- A pair where the length fits one track and the title fits another.
+- A pair where the length fits one track and the title fits another, also when
+  another file has the track of the title.
 - A vinyl pair by length at another position. Vinyl lengths are often wrong on
   the source.
 - A pair by title when several tracks have this title, and the length and the
   track number do not settle which one it is.
+- A pair by title when a part of a disc is selected, several files have this
+  title, and the length and the track number do not settle which one it is. Files
+  of the same length are copies of one recording, and then the pair does not wait.
 - A pair by title when the lengths are more than a minute apart. The file can be
   another recording.
 - On a release with several discs, a pair by length alone when the disc of the

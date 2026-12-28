@@ -689,6 +689,7 @@
   "pair.why.lengthNoDisc": "Paired by length alone; the disc of this file is not known",
   "pair.why.sameTitle": "Several tracks have this title; length and track number do not settle which one",
   "pair.why.lengthFar": "The title fits, but the lengths are more than a minute apart",
+  "pair.why.sameFileTitle": "Several files have this title; length and track number do not settle which one belongs here",
   "pair.why.disagree": "Length fits {length}, title fits {title}",
   "pair.why.moved": "Moved here by your last choice",
   "pair.file": "File: {name}",

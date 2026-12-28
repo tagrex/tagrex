@@ -731,6 +731,7 @@
   "pair.why.lengthNoDisc": "Solo per durata; il disco di questo file non è noto",
   "pair.why.sameTitle": "Più tracce hanno questo titolo; durata e numero non chiariscono quale sia",
   "pair.why.lengthFar": "Il titolo corrisponde, ma le durate differiscono di oltre un minuto",
+  "pair.why.sameFileTitle": "Più file hanno questo titolo; durata e numero non chiariscono quale vada qui",
   "pair.why.disagree": "La durata corrisponde a {length}, il titolo a {title}",
   "pair.why.moved": "Spostato qui dalla tua ultima scelta",
   "pair.file": "File: {name}",

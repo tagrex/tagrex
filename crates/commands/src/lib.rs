@@ -2178,6 +2178,10 @@ pub struct PairDto {
     /// For a pair by title that waits: the lengths are far apart (#1063).
     #[serde(default)]
     pub length_far: bool,
+    /// Set when a pair by title waits because several files have this title, and
+    /// neither the length nor the number says which one it is (#1065).
+    #[serde(default)]
+    pub same_file_title: bool,
     /// For `disagree`: the track the length fits and the one the title fits.
     #[serde(default)]
     pub by_length: Option<usize>,
@@ -7455,6 +7459,7 @@ impl App {
                         no_disc: pair.basis == pairing::Basis::LengthNoDisc,
                         same_title: pair.doubt == Some(pairing::TitleDoubt::Shared),
                         length_far: pair.doubt == Some(pairing::TitleDoubt::LengthFar),
+                        same_file_title: pair.doubt == Some(pairing::TitleDoubt::Rival),
                         by_length,
                         by_title,
                         partner,

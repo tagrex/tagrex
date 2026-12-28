@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   length and the track number do not settle which track it is, the pair waits
   for you. A pair by title also waits when the lengths are more than a minute
   apart ([#1063](https://github.com/tagrex/tagrex/issues/1063)).
+- Auto-match uses the track number of a file when only some files of a disc are
+  selected. Before, it used the place of the file in the selection, and two
+  tracks of nearly the same length could get the tags of each other without a
+  warning. A pair by length alone also waits when the title of the file names
+  another track, and so does a pair by title when several files have this title
+  and nothing says which one it is
+  ([#1065](https://github.com/tagrex/tagrex/issues/1065)).
 - An answer about two files that changed places does not remove the question
   about a file that an earlier answer moved to another track. Before, the import
   could run with this pair, and nobody had confirmed it

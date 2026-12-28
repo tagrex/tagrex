@@ -622,10 +622,11 @@ fn a_file_too_many_pairs_as_before() {
         ("Evening Boat", 500),
         ("Silver Lake", 600),
     ]);
-    // By its number, or by the length of a free track at another position.
+    // By its number, or by the length of a free track at another position. That
+    // length disagrees with the title, so the pair waits (#1065).
     for (secs, want) in [
         (300, is(2, "number", WAITS)),
-        (600, is(3, "length-moved", SURE)),
+        (600, is(3, "disagree", WAITS)),
     ] {
         check(
             "too-many",
@@ -796,7 +797,8 @@ fn the_same_title_on_two_discs_is_not_shared() {
             "two-discs",
             &tracks,
             &[("cd1", "Intro", secs), ("cd2", "Silver Lake", 600)],
-            &[is(0, "title", state), is(2, "length", SURE)],
+            // The second file has number 2 of its disc, which is "Intro" (#1065).
+            &[is(0, "title", state), is(2, "moved-title", SURE)],
         );
     }
 }
@@ -859,7 +861,8 @@ fn two_records_share_a_title_only_when_the_disc_is_not_known() {
         track("D1", "Silver Lake", 600),
     ];
     let on_record = [("cd1", "Intro", 150), ("cd2", "Intro", 100)];
-    let want = [is(0, "title", SURE), is(2, "title", SURE)];
+    // One file of two tracks each, and no number has a side: no position (#1065).
+    let want = [is(0, "moved-title", SURE), is(2, "moved-title", SURE)];
     check("records", &tracks, &on_record, &want);
     check(
         "records",
@@ -1802,15 +1805,16 @@ fn first_and_fifth(first: u64, fifth: u64) -> Vec<ImportTrackDto> {
     ])
 }
 
-// One file, so its place is track 1, and its length fits both tracks.
+// One file, so its place is track 1, and its length fits both tracks. A length
+// that fits at the number settles it, also when the other one is closer (#1065).
 #[test]
 fn a_length_at_the_same_place_needs_the_number() {
     let tracks = first_and_fifth(118, 120);
     for (number, secs, want) in [
         ("5", 120, (4, SURE)),
         ("5", 121, (4, SURE)),
-        ("5", 119, (4, SAME)), // as close to the track at the place
-        ("5", 118, (0, SAME)), // closer to it
+        ("5", 119, (4, SURE)), // as close to the track at the place
+        ("5", 118, (4, SURE)), // closer to it
         ("1", 118, (0, SURE)),
         ("1", 120, (0, SURE)), // number and place agree
         ("", 120, (4, SAME)),
@@ -1825,7 +1829,8 @@ fn a_length_at_the_same_place_needs_the_number() {
 }
 
 // Only the track at the place fits. The length decides, as before, when the
-// number names no other track with the title, or one that is too far off.
+// number names no other track with the title, or one that is too far off. The
+// place is the position only for a file without a number (#1065).
 #[test]
 fn a_length_that_fits_only_the_same_place_does_not_need_the_number() {
     for (fifth, number) in [
@@ -1842,7 +1847,11 @@ fn a_length_that_fits_only_the_same_place_does_not_need_the_number() {
         let tracks = first_and_fifth(118, fifth);
         let file = [library.flac("a.flac", 120, number, "Intro")];
         let rows = in_every_order(&library, &tracks, &file);
-        assert_eq!(rows, [is(0, "length", SURE)], "{fifth} {number:?}");
+        let basis = match number {
+            "" => "length",
+            _ => "moved-title",
+        };
+        assert_eq!(rows, [is(0, basis, SURE)], "{fifth} {number:?}");
     }
 }
 

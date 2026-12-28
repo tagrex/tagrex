@@ -1,0 +1,20 @@
+{
+  "name": "with a part of a disc selected the number of a file is its position",
+  "files": [
+    { "title": "Morning Train", "track": "1", "disc": "", "folder": "Album", "secs": 312 },
+    { "title": "Evening Boat", "track": "4", "disc": "", "folder": "Album", "secs": 171 },
+    { "title": "Outro Theme", "track": "5", "disc": "", "folder": "Album", "secs": 173 }
+  ],
+  "tracks": [
+    { "position": "1", "title": "Morning Train", "secs": 312 },
+    { "position": "2", "title": "Night Drive", "secs": 251 },
+    { "position": "3", "title": "Harbour", "secs": 172 },
+    { "position": "4", "title": "Evening Boat", "secs": 171 },
+    { "position": "5", "title": "Outro Theme", "secs": 173 }
+  ],
+  "expect": [
+    { "track": 0, "basis": "length", "waits": false },
+    { "track": 3, "basis": "length", "waits": false },
+    { "track": 4, "basis": "length", "waits": false }
+  ]
+}

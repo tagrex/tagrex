@@ -689,6 +689,7 @@
   "pair.why.lengthNoDisc": "Nur nach Länge; die Disc dieser Datei ist nicht bekannt",
   "pair.why.sameTitle": "Mehrere Titel heißen so; Länge und Titelnummer klären nicht, welcher es ist",
   "pair.why.lengthFar": "Der Titel passt, aber die Längen liegen mehr als eine Minute auseinander",
+  "pair.why.sameFileTitle": "Mehrere Dateien heißen so; Länge und Titelnummer klären nicht, welche hierher gehört",
   "pair.why.disagree": "Länge passt zu {length}, Titel zu {title}",
   "pair.why.moved": "Durch deine letzte Wahl hierher verschoben",
   "pair.file": "Datei: {name}",
