@@ -250,10 +250,11 @@ export function choiceDialog(message, { subject = "", detail = "", primary, seco
     altBtn.className = "btn danger";
     altBtn.textContent = secondary;
     actions.prepend(okBtn);
-    okBtn.after(altBtn);
+    if (secondary) okBtn.after(altBtn);
     okBtn.textContent = primary;
     okBtn.classList.remove("danger");
     if (cancel) cancelBtn.textContent = cancel;
+    cancelBtn.hidden = cancel === null; // the first button already says no
     box.classList.add("choice");
     modal.hidden = false;
     const done = (result) => {
@@ -264,6 +265,7 @@ export function choiceDialog(message, { subject = "", detail = "", primary, seco
       actions.append(okBtn);
       okBtn.textContent = okText;
       cancelBtn.textContent = cancelText;
+      cancelBtn.hidden = false;
       okBtn.removeEventListener("click", onOk);
       cancelBtn.removeEventListener("click", onCancel);
       modal.removeEventListener("click", onBackdrop);

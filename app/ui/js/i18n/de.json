@@ -981,6 +981,7 @@
   "error.mask.unterminatedQuote": "Nicht geschlossenes Anführungszeichen: Ein ' muss durch ein weiteres ' geschlossen werden",
   "error.plan.stale": "Die Datei hat sich auf der Festplatte geändert, seit der Plan erstellt wurde: {path}",
   "error.plan.changedSinceApplied": "Nicht rückgängig gemacht: Die Datei wurde seit dem Anwenden dieser Änderung bearbeitet, und das Rückgängigmachen würde diese Bearbeitung überschreiben. Machen Sie zuerst die spätere Änderung rückgängig: {path}",
+  "error.plan.fileMissing": "Nicht rückgängig gemacht, weil diese Datei nicht mehr da ist: {path}",
   "error.plan.renameCollision": "Dort liegt bereits eine Datei: {path}",
   "error.plan.outsideRoot": "Dieser Pfad liegt außerhalb des erlaubten Stammordners: {path}",
   "error.plan.cancelled": "Anwenden abgebrochen",
@@ -1447,6 +1448,11 @@
     "one": "{n} Feld wurde seitdem anderweitig geändert und bleibt, wie es ist",
     "other": "{n} Felder wurden seitdem anderweitig geändert und bleiben, wie sie sind"
   },
+  "app.undoForgotten": "Änderung aus dem Verlauf entfernt",
+  "app.undidMissing": {
+    "one": "{n} Datei ist nicht mehr da und wurde ausgelassen",
+    "other": "{n} Dateien sind nicht mehr da und wurden ausgelassen"
+  },
   "app.undidKeptMore": {
     "one": "und {n} weitere Datei",
     "other": "und {n} weitere Dateien"
@@ -1456,6 +1462,12 @@
   "undo.changed.keep": "Unberührtes rückgängig",
   "undo.changed.overwrite": "Alles rückgängig, spätere Bearbeitung überschreiben",
   "undo.changed.cancel": "Nicht rückgängig",
+  "undo.missing.title": "Einige Dateien dieser Änderung sind nicht mehr da",
+  "undo.missing.detail": "Sie wurden gelöscht oder mit einem anderen Programm verschoben. Die übrigen Dateien lassen sich ohne sie rückgängig machen, danach verlässt die Änderung den Verlauf. Um auch die fehlenden rückgängig zu machen, legen Sie sie zuerst zurück.",
+  "undo.missing.others": "Die übrigen rückgängig",
+  "undo.allMissing.title": "Keine Datei dieser Änderung ist da",
+  "undo.allMissing.detail": "Die Dateien wurden gelöscht oder verschoben, oder ihr Laufwerk ist nicht verbunden. Sind sie wieder da, lässt sich diese Änderung rückgängig machen. Wenn Sie sie aus dem Verlauf entfernen, geht das nicht mehr.",
+  "undo.allMissing.forget": "Aus dem Verlauf entfernen",
   "undo.offerStale": "Seitdem wurde etwas Neueres geschrieben, daher bleibt dieser Stapel unverändert. „Rückgängig“ in der Werkzeugleiste nimmt den neuesten zurück.",
   "app.journalReset": "Der Rückgängig-Verlauf war nicht lesbar und wurde neu begonnen: frühere Änderungen lassen sich hier nicht mehr rückgängig machen.",
   "app.journalSetAside": "Die beschädigte Verlaufsdatei wurde aufbewahrt unter {path}",

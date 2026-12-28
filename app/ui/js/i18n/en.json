@@ -981,6 +981,7 @@
   "error.mask.unterminatedQuote": "Unterminated quote: a ' must be closed by another '",
   "error.plan.stale": "The file changed on disk since the plan was built: {path}",
   "error.plan.changedSinceApplied": "Not undone: the file has been edited since this change was applied, and undoing it would overwrite that edit. Undo the later change first: {path}",
+  "error.plan.fileMissing": "Not undone, because this file is no longer there: {path}",
   "error.plan.renameCollision": "A file is already there: {path}",
   "error.plan.outsideRoot": "That path resolves outside the allowed root: {path}",
   "error.plan.cancelled": "Apply cancelled",
@@ -1447,6 +1448,11 @@
     "one": "{n} field was changed by another edit since, and was kept as it is",
     "other": "{n} fields were changed by another edit since, and were kept as they are"
   },
+  "app.undoForgotten": "Change removed from the history",
+  "app.undidMissing": {
+    "one": "{n} file is no longer there and was left out",
+    "other": "{n} files are no longer there and were left out"
+  },
   "app.undidKeptMore": {
     "one": "and {n} more file",
     "other": "and {n} more files"
@@ -1456,6 +1462,12 @@
   "undo.changed.keep": "Undo the untouched",
   "undo.changed.overwrite": "Undo all, overwrite later edits",
   "undo.changed.cancel": "Don't undo",
+  "undo.missing.title": "Some files of this change are no longer there",
+  "undo.missing.detail": "They were deleted, or moved with another program. The other files can be undone without them, and the change then leaves the history. To undo the missing files too, put them back first.",
+  "undo.missing.others": "Undo the others",
+  "undo.allMissing.title": "No file of this change is there",
+  "undo.allMissing.detail": "The files were deleted or moved, or their drive is not connected. When they are back, this change can be undone. If you remove it from the history, it cannot be undone any more.",
+  "undo.allMissing.forget": "Remove from the history",
   "undo.offerStale": "Something newer was written since, so this batch was left as it is. Undo in the toolbar takes back the latest one.",
   "app.journalReset": "The undo history could not be read and was started afresh: earlier changes can no longer be undone here.",
   "app.journalSetAside": "The damaged history file was kept at {path}",

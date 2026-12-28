@@ -87,6 +87,12 @@ current library.
   everything else, then names each field it kept, and is what Return picks;
   **Undo all, overwrite later edits** puts every old value back over the later
   edit; **Don't undo** leaves the files as they are.
+- **A missing file does not block the undo.** If a file of the batch was deleted, or
+  moved with another program, undo stops and asks. **Undo the others** undoes the
+  files that are there and names the missing ones. The batch then leaves the history,
+  and you cannot redo it. **Don't undo** changes nothing: put the file back, and the
+  same undo works in full. If no file of the batch is there, for example because its
+  drive is not connected, TagRex offers only to remove the batch from the history.
 - **A damaged journal does not lock you out.** If the journal file cannot be
   read (a crash or a full disk part-way through a write), it is set aside next to
   where it was, as `journal.sqlite.corrupt-…`, and a fresh one is started. The

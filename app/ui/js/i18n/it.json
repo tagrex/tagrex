@@ -1028,6 +1028,7 @@
   "error.mask.unterminatedQuote": "Apice non terminato: un ' deve essere chiuso da un altro '",
   "error.plan.stale": "Il file è cambiato su disco da quando il piano è stato creato: {path}",
   "error.plan.changedSinceApplied": "Non annullato: il file è stato modificato dopo l'applicazione di questa modifica, e annullarla sovrascriverebbe quella modifica. Annulla prima la modifica successiva: {path}",
+  "error.plan.fileMissing": "Non annullato, perché questo file non c’è più: {path}",
   "error.plan.renameCollision": "Un file è già lì: {path}",
   "error.plan.outsideRoot": "Quel percorso finisce fuori dalla cartella consentita: {path}",
   "error.plan.cancelled": "Applicazione annullata",
@@ -1506,6 +1507,12 @@
     "many": "{n} di campi sono stati modificati nel frattempo da un’altra modifica e sono rimasti come sono",
     "other": "{n} campi sono stati modificati nel frattempo da un’altra modifica e sono rimasti come sono"
   },
+  "app.undoForgotten": "Modifica tolta dalla cronologia",
+  "app.undidMissing": {
+    "one": "{n} file non c’è più ed è stato saltato",
+    "many": "{n} di file non ci sono più e sono stati saltati",
+    "other": "{n} file non ci sono più e sono stati saltati"
+  },
   "app.undidKeptMore": {
     "one": "e {n} altro file",
     "many": "e altri {n} di file",
@@ -1516,6 +1523,12 @@
   "undo.changed.keep": "Annulla il non toccato",
   "undo.changed.overwrite": "Annulla tutto, sovrascrivi la modifica successiva",
   "undo.changed.cancel": "Non annullare",
+  "undo.missing.title": "Alcuni file di questa modifica non ci sono più",
+  "undo.missing.detail": "Sono stati eliminati, o spostati con un altro programma. Gli altri file si possono annullare senza di loro, e la modifica esce poi dalla cronologia. Per annullare anche quelli mancanti, rimettili prima al loro posto.",
+  "undo.missing.others": "Annulla gli altri",
+  "undo.allMissing.title": "Non c’è nessun file di questa modifica",
+  "undo.allMissing.detail": "I file sono stati eliminati o spostati, oppure il loro disco non è collegato. Quando tornano, questa modifica si potrà annullare. Se la togli dalla cronologia, non si potrà più annullare.",
+  "undo.allMissing.forget": "Togli dalla cronologia",
   "undo.offerStale": "Nel frattempo è stato scritto qualcosa di più recente, quindi questo lotto è rimasto com’è. Annulla nella barra degli strumenti ripristina l’ultimo.",
   "app.journalReset": "Non è stato possibile leggere la cronologia degli annullamenti, che è stata ricominciata: le modifiche precedenti non si possono più annullare qui.",
   "app.journalSetAside": "Il file di cronologia danneggiato è stato conservato in {path}",

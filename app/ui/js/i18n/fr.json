@@ -1028,6 +1028,7 @@
   "error.mask.unterminatedQuote": "Apostrophe non fermée : une ' doit être fermée par une autre '",
   "error.plan.stale": "Le fichier a changé sur le disque depuis la création du plan : {path}",
   "error.plan.changedSinceApplied": "Non annulé : le fichier a été modifié depuis l'application de ce changement, et l'annuler écraserait cette modification. Annulez d'abord le changement plus récent : {path}",
+  "error.plan.fileMissing": "Non annulé, car ce fichier n’est plus là : {path}",
   "error.plan.renameCollision": "Un fichier s'y trouve déjà : {path}",
   "error.plan.outsideRoot": "Ce chemin sort de la racine autorisée : {path}",
   "error.plan.cancelled": "Application annulée",
@@ -1506,6 +1507,12 @@
     "many": "{n} de champs ont été modifiés depuis par une autre édition et ont été laissés tels quels",
     "other": "{n} champs ont été modifiés depuis par une autre édition et ont été laissés tels quels"
   },
+  "app.undoForgotten": "Changement retiré de l’historique",
+  "app.undidMissing": {
+    "one": "{n} fichier n’est plus là et a été laissé de côté",
+    "many": "{n} de fichiers ne sont plus là et ont été laissés de côté",
+    "other": "{n} fichiers ne sont plus là et ont été laissés de côté"
+  },
   "app.undidKeptMore": {
     "one": "et {n} autre fichier",
     "many": "et {n} d'autres fichiers",
@@ -1516,6 +1523,12 @@
   "undo.changed.keep": "Annuler le reste",
   "undo.changed.overwrite": "Tout annuler, écraser la modification récente",
   "undo.changed.cancel": "Ne pas annuler",
+  "undo.missing.title": "Certains fichiers de ce changement ne sont plus là",
+  "undo.missing.detail": "Ils ont été supprimés, ou déplacés avec un autre programme. Les autres fichiers peuvent être annulés sans eux, et le changement quitte alors l’historique. Pour annuler aussi les fichiers manquants, remettez-les d’abord à leur place.",
+  "undo.missing.others": "Annuler les autres",
+  "undo.allMissing.title": "Aucun fichier de ce changement n’est là",
+  "undo.allMissing.detail": "Les fichiers ont été supprimés ou déplacés, ou leur disque n’est pas connecté. Une fois revenus, ce changement pourra être annulé. Si vous le retirez de l’historique, il ne pourra plus l’être.",
+  "undo.allMissing.forget": "Retirer de l’historique",
   "undo.offerStale": "Quelque chose de plus récent a été écrit depuis, ce lot reste donc tel quel. Annuler dans la barre d’outils revient sur le dernier.",
   "app.journalReset": "L’historique d’annulation était illisible et a été recommencé : les modifications précédentes ne peuvent plus être annulées ici.",
   "app.journalSetAside": "Le fichier d’historique endommagé a été conservé ici : {path}",

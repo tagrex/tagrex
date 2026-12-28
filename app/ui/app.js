@@ -3055,6 +3055,7 @@ function undoKeptParts(kept) {
     const label = field.startsWith("custom:") ? field.slice("custom:".length) : fieldLabel(field);
     byFile.get(path).push(label);
   }
+  if (kept.length === 0) return [];
   const parts = [{ text: tn("app.undidKept", kept.length), keep: true }];
   for (const [path, labels] of [...byFile].slice(0, UNDO_KEPT_FILES_SHOWN)) {
     parts.push({ text: `${fileName(path)}: ${joinList(labels)}`, problem: false });
@@ -3062,6 +3063,91 @@ function undoKeptParts(kept) {
   const more = byFile.size - UNDO_KEPT_FILES_SHOWN;
   if (more > 0) parts.push({ text: tn("app.undidKeptMore", more), problem: false });
   return parts;
+}
+
+// The files that the undo left out because they are no longer there (#1078).
+function undoMissingParts(missing) {
+  if (missing.length === 0) return [];
+  const parts = [{ text: tn("app.undidMissing", missing.length), keep: true }];
+  for (const path of missing.slice(0, UNDO_KEPT_FILES_SHOWN)) {
+    parts.push({ text: fileName(path), problem: false });
+  }
+  const more = missing.length - UNDO_KEPT_FILES_SHOWN;
+  if (more > 0) parts.push({ text: tn("app.undidKeptMore", more), problem: false });
+  return parts;
+}
+
+// Undo a batch, and ask about what stands in its way: a file that is no longer
+// there (#1078), then a file edited since (#658). One batch can have both, so the
+// answers add up. Null when the user would rather not undo.
+async function undoAsking(batchId) {
+  const answers = {};
+  let forgotten = false;
+  for (;;) {
+    try {
+      await beginUndoProgress();
+      return { ...(await invoke("undo", { batchId, ...answers })), forgotten };
+    } catch (e) {
+      const failure = e && e.failure && e.failure.message;
+      const subject = fileName((failure && failure.args && failure.args.path) || "");
+      if (failure && failure.code === "error.plan.fileMissing" && !answers.skipMissing) {
+        endUndoProgress();
+        // With no file there at all the undo can only take the change off the
+        // history. The drive may just be disconnected, so that is not the default.
+        const all = !!failure.args.all;
+        const choice = all
+          ? await choiceDialog(msg("undo.allMissing.title"), {
+              subject,
+              detail: msg("undo.allMissing.detail"),
+              primary: msg("undo.changed.cancel"),
+              secondary: msg("undo.allMissing.forget"),
+              cancel: null,
+            })
+          : await choiceDialog(msg("undo.missing.title"), {
+              subject,
+              detail: msg("undo.missing.detail"),
+              primary: msg("undo.missing.others"),
+              cancel: msg("undo.changed.cancel"),
+            });
+        if (choice !== (all ? "secondary" : "primary")) return null;
+        answers.skipMissing = true;
+        forgotten = all;
+      } else if (failure && failure.code === "error.plan.changedSinceApplied" && !answers.mode) {
+        endUndoProgress();
+        const choice = await choiceDialog(msg("undo.changed.title"), {
+          subject,
+          detail: msg("undo.changed.detail"),
+          primary: msg("undo.changed.keep"),
+          secondary: msg("undo.changed.overwrite"),
+          cancel: msg("undo.changed.cancel"),
+        });
+        if (!choice) return null;
+        answers.mode = choice === "primary" ? "keep_changed" : "overwrite";
+      } else {
+        throw e;
+      }
+    }
+  }
+}
+
+// The table after an undo has changed files, `touched` being every path that it
+// could have changed.
+async function showAfterUndo(pairs, touched, folderUndone) {
+  resetEdits();
+  if (folderUndone) await followLibraryRoot();
+  // The files that have their old names again keep their place (#1075).
+  let renamed = new Map(pairs || []);
+  if (folderUndone) renamed = withWholeFolder(renamed);
+  const order = handOrder(renamed);
+  await rereadAfterBatch(folderUndone ? null : touched);
+  sortKeepingHandOrder(order); // the list came back in scan order (#196)
+  carrySelection(renamed);
+  invalidateCustomColumns();
+  // exitDiffState() also clears previewPlan/previewSource and repaints.
+  exitDiffState();
+  syncSelectionUI();
+  refreshCustomColumnCells();
+  await refreshHistory();
 }
 
 // `expectedId` is the batch the activity card's Undo was offered for (#935):
@@ -3072,6 +3158,7 @@ async function undo(expectedId = null) {
   undoing = true;
   undoOfferedFor = null;
   let outcome = null;
+  let folderUndone = false;
   try {
     const batches = await invoke("history", {});
     if (batches.length === 0) return;
@@ -3081,52 +3168,21 @@ async function undo(expectedId = null) {
     }
     // What is being undone, read before the undo takes it off the history.
     const undoneBatch = batches[0];
-    await beginUndoProgress();
-    let result;
-    try {
-      result = await invoke("undo", { batchId: batches[0].id });
-    } catch (e) {
-      const failure = e && e.failure && e.failure.message;
-      if (!failure || failure.code !== "error.plan.changedSinceApplied") throw e;
-      endUndoProgress();
-      const path = (failure.args && failure.args.path) || "";
-      const choice = await choiceDialog(msg("undo.changed.title"), {
-        subject: fileName(path),
-        detail: msg("undo.changed.detail"),
-        primary: msg("undo.changed.keep"),
-        secondary: msg("undo.changed.overwrite"),
-        cancel: msg("undo.changed.cancel"),
-      });
-      if (!choice) return;
-      await beginUndoProgress();
-      result = await invoke("undo", {
-        batchId: batches[0].id,
-        mode: choice === "primary" ? "keep_changed" : "overwrite",
-      });
-    }
-    const kept = (result && result.kept) || [];
-    // The kept fields are a report to read at leisure; a plain undo is the
+    folderUndone = undoneBatch.message?.code === FOLDER_RENAME_CODE;
+    const result = await undoAsking(undoneBatch.id);
+    if (!result) return;
+    const kept = result.kept || [];
+    const missing = result.missing || [];
+    // What was left out is a report to read at leisure; a plain undo is the
     // card's outcome (#843).
-    if (kept.length === 0) outcome = ["success", msg("app.undid")];
-    else report(msg("app.undid"), undoKeptParts(kept));
-    resetEdits();
-    const folderUndone = undoneBatch.message?.code === FOLDER_RENAME_CODE;
-    if (folderUndone) await followLibraryRoot();
-    // The files that have their old names again keep their place (#1075).
-    let renamed = new Map((result && result.renamed) || []);
-    if (folderUndone) renamed = withWholeFolder(renamed);
-    const order = handOrder(renamed);
-    await rereadAfterBatch(folderUndone ? null : result && result.touched);
-    sortKeepingHandOrder(order); // the list came back in scan order (#196)
-    carrySelection(renamed);
-    invalidateCustomColumns();
-    // exitDiffState() also clears previewPlan/previewSource and repaints.
-    exitDiffState();
-    syncSelectionUI();
-    refreshCustomColumnCells();
-    await refreshHistory();
+    if (kept.length + missing.length === 0) outcome = ["success", msg("app.undid")];
+    else report(msg(result.forgotten ? "app.undoForgotten" : "app.undid"), [...undoKeptParts(kept), ...undoMissingParts(missing)]);
+    await showAfterUndo(result.renamed, result.touched, folderUndone);
   } catch (e) {
     outcome = ["error", msg("activity.undoFailed"), String(e)];
+    // It stopped part-way: some files have their old names or tags back (#1076).
+    const { renamed, touched } = (e && e.failure) || {};
+    if (Array.isArray(renamed)) await showAfterUndo(renamed, touched, folderUndone).catch(() => {});
   } finally {
     endUndoProgress(...(outcome || []));
     undoing = false;

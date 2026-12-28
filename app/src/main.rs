@@ -27,7 +27,7 @@ use tagrex_commands::{
     PairingDto, PlaceholderDto, PlanDto, ProviderHub, ReleaseDto, SaveImagesDto, SearchQueryDto,
     SettingsDto, TagEditDto, TextLinesDto, TextProbeDto, TrackDto, TransformRuleDto, UndoReportDto,
 };
-use tagrex_core::plan::UndoMode;
+use tagrex_core::plan::{UndoMode, UndoOptions};
 use tagrex_player::{Player, PlayerStatus};
 
 /// No library is open until the user opens one, hence `Option`. `Mutex` makes
@@ -2049,6 +2049,7 @@ async fn undo(
     state: State<'_, AppState>,
     batch_id: i64,
     mode: Option<String>,
+    skip_missing: Option<bool>,
 ) -> Result<UndoReportDto, ErrorDto> {
     let state = state.inner().clone();
     SESSION_QUEUE
@@ -2058,9 +2059,13 @@ async fn undo(
                 Some("overwrite") => UndoMode::Overwrite,
                 _ => UndoMode::Strict,
             };
+            let options = UndoOptions {
+                mode,
+                skip_missing: skip_missing.unwrap_or(false),
+            };
             let mut report = progress_reporter(app_handle);
             with_app_mut(&state, |app| {
-                app.undo_with_mode(batch_id, mode, &mut report)
+                app.undo_with_options(batch_id, options, &mut report)
                     .map_err(ErrorDto::from)
             })
         })

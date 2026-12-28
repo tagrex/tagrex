@@ -505,8 +505,14 @@ impl Executor {
                 .map(|(target, path)| (target.to_path_buf(), path.clone()))
                 .collect();
         }
-        journal.rollback(batch.id)?;
-        Ok(report)
+        match journal.rollback(batch.id) {
+            Ok(()) => Ok(report),
+            // The folder has its old name already.
+            Err(cause) if !undone => {
+                Err(undo_incomplete(cause.into(), report.renamed, &batch.plan))
+            }
+            Err(cause) => Err(cause.into()),
+        }
     }
 
     /// The write half of [`Executor::apply`]: tags, then moves and copies, then
@@ -645,6 +651,26 @@ impl Executor {
         mode: UndoMode,
         progress: &mut dyn FnMut(&ApplyProgress),
     ) -> Result<UndoReport, PlanError> {
+        let options = UndoOptions {
+            mode,
+            ..UndoOptions::default()
+        };
+        Self::undo_with_options(journal, batch_id, allowed_roots, options, progress)
+    }
+
+    /// [`Executor::undo_with_mode`] told also what to do about a file that is no
+    /// longer there (#1078). By default it refuses and names the file. With
+    /// [`UndoOptions::skip_missing`] it undoes the files that are there, and the
+    /// batch leaves the journal: without that way past, a deleted file blocked its
+    /// batch and every older one.
+    pub fn undo_with_options(
+        journal: &mut dyn UndoJournal,
+        batch_id: BatchId,
+        allowed_roots: &[PathBuf],
+        options: UndoOptions,
+        progress: &mut dyn FnMut(&ApplyProgress),
+    ) -> Result<UndoReport, PlanError> {
+        let mode = options.mode;
         let mut report = UndoReport::default();
         let batch = journal
             .batch(batch_id)?
@@ -661,13 +687,14 @@ impl Executor {
             return Self::undo_folder_rename(journal, &batch, folder, &roots, progress);
         }
 
-        // Put back the folders the batch emptied, before anything moves: a file
-        // has to have a directory to move back into (#153).
-        for dir in &batch.removed_dirs {
-            if resolve_target_within_roots(dir, &roots).is_ok() {
-                std::fs::create_dir_all(dir).map_err(PlanError::Io)?;
-            }
+        report.missing = missing_files(&batch.plan);
+        if let (Some(first), false) = (report.missing.first(), options.skip_missing) {
+            return Err(match nothing_left(&batch.plan, &report.missing) {
+                true => PlanError::AllFilesMissing(first.clone()),
+                false => PlanError::FileMissing(first.clone()),
+            });
         }
+        let missing: HashSet<PathBuf> = report.missing.iter().cloned().collect();
 
         // Validate before touching disk: the file's current location (rename
         // target if it was renamed, else its path) and the restore
@@ -676,6 +703,7 @@ impl Executor {
         // half-way (#604) — has nothing left to check or do.
         for change in &batch.plan.changes {
             match effective_rename(change) {
+                _ if is_missing(change, &missing) => {}
                 Some(target) if is_untransferred(target, &change.path, change.copy) => {
                     resolve_target_within_roots(&change.path, &roots)?;
                 }
@@ -689,6 +717,9 @@ impl Executor {
             // A sidecar currently lives at its `to`; it must go back to `from`,
             // and both must sit within a root (#58).
             for (from, to) in &change.sidecar_renames {
+                if missing.contains(to) {
+                    continue;
+                }
                 if is_untransferred(to, from, change.copy) {
                     resolve_target_within_roots(from, &roots)?;
                     continue;
@@ -699,7 +730,7 @@ impl Executor {
             }
         }
 
-        let changed = changed_since_applied(&batch)?;
+        let changed = changed_since_applied(&batch, &missing)?;
         match mode {
             UndoMode::Strict => {
                 let first = changed.fields.first().map(|(_, kept)| &kept.path);
@@ -726,6 +757,50 @@ impl Executor {
             UndoMode::Overwrite => {}
         }
 
+        // Put back the folders the batch emptied, before anything moves: a file
+        // has to have a directory to move back into (#153). Not before the checks
+        // above: a refusal leaves no folder behind (#1078).
+        for dir in &batch.removed_dirs {
+            if resolve_target_within_roots(dir, &roots).is_ok() {
+                std::fs::create_dir_all(dir).map_err(PlanError::Io)?;
+            }
+        }
+
+        // From here on files change. An error after the first change says so and names
+        // the files that have their old name back, so the table does not show paths
+        // that are gone (#1076).
+        let mut began = false;
+        match Self::undo_phase(
+            journal,
+            &batch,
+            &roots,
+            &missing,
+            &changed,
+            mode,
+            &mut report,
+            &mut began,
+            progress,
+        ) {
+            Ok(()) => Ok(report),
+            Err(cause) if !began => Err(cause),
+            Err(cause) => Err(undo_incomplete(cause, report.renamed, &batch.plan)),
+        }
+    }
+
+    /// The write half of an undo. `report` gets each file as it is renamed back, and
+    /// `began` is set once something on the disk is not as it was.
+    #[allow(clippy::too_many_arguments)]
+    fn undo_phase(
+        journal: &mut dyn UndoJournal,
+        batch: &AppliedBatch,
+        roots: &[PathBuf],
+        missing: &HashSet<PathBuf>,
+        changed: &Changed,
+        mode: UndoMode,
+        report: &mut UndoReport,
+        began: &mut bool,
+        progress: &mut dyn FnMut(&ApplyProgress),
+    ) -> Result<(), PlanError> {
         // Reverse the transfers first, so tag restoration finds each file back
         // at its original path. Undoing a copy means removing the copy — the
         // source was never touched, so there is nothing else to put back.
@@ -734,8 +809,11 @@ impl Executor {
         for change in &batch.plan.changes {
             if let Some(target) = effective_rename(change) {
                 steps.begin(target)?;
-                if !is_untransferred(target, &change.path, change.copy) {
+                if !is_missing(change, missing)
+                    && !is_untransferred(target, &change.path, change.copy)
+                {
                     untransfer(target, &change.path, change.copy)?;
+                    *began = true;
                     if !change.copy {
                         let renamed = (target.to_path_buf(), change.path.clone());
                         report.renamed.push(renamed);
@@ -745,8 +823,9 @@ impl Executor {
             }
             for (from, to) in &change.sidecar_renames {
                 steps.begin(to)?;
-                if !is_untransferred(to, from, change.copy) {
+                if !missing.contains(to) && !is_untransferred(to, from, change.copy) {
                     untransfer(to, from, change.copy)?;
+                    *began = true;
                 }
                 steps.done();
             }
@@ -759,23 +838,15 @@ impl Executor {
                 continue;
             }
             steps.begin(&change.path)?;
-            // Blocks come back before the field and image values are restored,
-            // mirroring apply in reverse. It matters when the block that was
-            // stripped is the one the app reads from: put it back first and the
-            // restoring writes land on the same block they were taken from.
-            write_blocks(&change.path, change, Direction::Undo)?;
-            let restorable = without_kept_fields(change, index, &changed.fields, mode);
-            put_back_lyrics_frame(&change.path, &restorable, &batch.lyrics_frames)?;
-            write_tag_changes(&change.path, &restorable, Direction::Undo)?;
-            restore_stored_items(&change.path, &restorable, &batch.stored_items)?;
-            // Images changed since are kept like fields (#922).
-            let keep_covers =
-                mode == UndoMode::KeepChanged && changed.covers.iter().any(|(at, _)| *at == index);
-            if !keep_covers {
-                apply_cover_change(&change.path, change, Direction::Undo)?;
+            if is_missing(change, missing) {
+                steps.done();
+                continue;
             }
-            restore_revision(&change.path, &batch.id3v2_revisions)?;
-            put_back_id3v1(&change.path, change, &restorable, &id3v1_tags)?;
+            // A write that fails can leave its file half done, or as it was.
+            let before = CopyStamp::of(&change.path);
+            let written = put_back_in_place(batch, change, index, changed, mode, &id3v1_tags);
+            *began |= written.is_ok() || before.is_none() || CopyStamp::of(&change.path) != before;
+            written?;
             steps.done();
         }
 
@@ -783,14 +854,120 @@ impl Executor {
         // empty ones go: if the user has since put something in there, the
         // directory stays and rollback is still considered successful.
         for dir in batch.created_dirs.iter().rev() {
-            if ensure_within_roots(dir, &roots).is_ok() {
+            if ensure_within_roots(dir, roots).is_ok() {
                 std::fs::remove_dir(dir).ok();
             }
         }
 
-        journal.rollback(batch_id)?;
-        Ok(report)
+        journal.rollback(batch.id)?;
+        Ok(())
     }
+}
+
+/// Put back what the batch wrote into the file of `change`, which has its old name
+/// again: blocks, fields, images and the ID3v1 tag.
+fn put_back_in_place(
+    batch: &AppliedBatch,
+    change: &FileChange,
+    index: usize,
+    changed: &Changed,
+    mode: UndoMode,
+    id3v1_tags: &HashMap<&Path, &[u8]>,
+) -> Result<(), PlanError> {
+    // Blocks come back before the field and image values are restored,
+    // mirroring apply in reverse. It matters when the block that was
+    // stripped is the one the app reads from: put it back first and the
+    // restoring writes land on the same block they were taken from.
+    write_blocks(&change.path, change, Direction::Undo)?;
+    let restorable = without_kept_fields(change, index, &changed.fields, mode);
+    put_back_lyrics_frame(&change.path, &restorable, &batch.lyrics_frames)?;
+    write_tag_changes(&change.path, &restorable, Direction::Undo)?;
+    restore_stored_items(&change.path, &restorable, &batch.stored_items)?;
+    // Images changed since are kept like fields (#922).
+    let keep_covers =
+        mode == UndoMode::KeepChanged && changed.covers.iter().any(|(at, _)| *at == index);
+    if !keep_covers {
+        apply_cover_change(&change.path, change, Direction::Undo)?;
+    }
+    restore_revision(&change.path, &batch.id3v2_revisions)?;
+    put_back_id3v1(&change.path, change, &restorable, id3v1_tags)?;
+    Ok(())
+}
+
+/// What an undo does where the files are not as the batch left them. The default
+/// refuses and writes nothing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct UndoOptions {
+    /// What to do with a field changed since.
+    pub mode: UndoMode,
+    /// Undo the other files when some are no longer there (#1078). The
+    /// [`UndoReport`] names the files left out.
+    pub skip_missing: bool,
+}
+
+/// Where the batch left the file of `change`, when an undo has to find it there.
+/// A copy is removed by the undo, so one that is gone already is no loss.
+fn left_at(change: &FileChange) -> Option<&Path> {
+    (!change.copy).then(|| effective_rename(change).unwrap_or(&change.path))
+}
+
+/// The error of an undo that stopped after it had changed files (#1076).
+fn undo_incomplete(
+    cause: PlanError,
+    renamed: Vec<(PathBuf, PathBuf)>,
+    plan: &ChangePlan,
+) -> PlanError {
+    let paths = |change: &FileChange| [Some(change.path.clone()), change.rename_to.clone()];
+    PlanError::UndoIncomplete {
+        cause: Box::new(cause),
+        renamed,
+        touched: plan.changes.iter().flat_map(paths).flatten().collect(),
+    }
+}
+
+/// Whether an undo without the `missing` files has nothing to do: neither a file
+/// to put back nor a copy to remove.
+fn nothing_left(plan: &ChangePlan, missing: &[PathBuf]) -> bool {
+    plan.changes.iter().all(|change| {
+        let track = effective_rename(change).unwrap_or(&change.path);
+        let sidecars = change.sidecar_renames.iter().map(|(_, to)| to.as_path());
+        std::iter::once(track)
+            .chain(sidecars)
+            .all(|at| match change.copy {
+                true => !at.exists(),
+                false => missing.iter().any(|path| path == at),
+            })
+    })
+}
+
+fn is_missing(change: &FileChange, missing: &HashSet<PathBuf>) -> bool {
+    left_at(change).is_some_and(|path| missing.contains(path))
+}
+
+/// The files of an applied `plan` that are neither where the batch left them nor
+/// back at their old path (#1078), tracks and sidecar files alike. A file that is
+/// there but cannot be read is not one of them.
+fn missing_files(plan: &ChangePlan) -> Vec<PathBuf> {
+    let gone = |path: &Path| {
+        std::fs::symlink_metadata(path).is_err_and(|error| {
+            matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            )
+        })
+    };
+    let mut missing = Vec::new();
+    for change in plan.changes.iter().filter(|change| !change.copy) {
+        let track = left_at(change).map(|at| (change.path.as_path(), at));
+        let sidecars = change.sidecar_renames.iter();
+        let sidecars = sidecars.map(|(from, to)| (from.as_path(), to.as_path()));
+        for (from, to) in track.into_iter().chain(sidecars) {
+            if gone(to) && gone(from) {
+                missing.push(to.to_path_buf());
+            }
+        }
+    }
+    missing
 }
 
 /// What [`Executor::undo_with_mode`] does with a field that no longer reads as
@@ -818,6 +995,9 @@ pub struct UndoReport {
     /// The files that this undo gave their old path back, each with its path
     /// before and after (#1075). A file that was back already is not one of them.
     pub renamed: Vec<(PathBuf, PathBuf)>,
+    /// The files that this undo left out because they are no longer there
+    /// (#1078), each at the path where the batch left it.
+    pub missing: Vec<PathBuf>,
 }
 
 /// One field an undo kept: where the file was when the undo looked, and which
@@ -1516,8 +1696,11 @@ struct Changed {
 /// batch wrote it, or as its `old` value already, where an earlier undo stopped
 /// part-way (#604). The images a change set are held to the same rule (#922).
 /// Read for every file before any is touched, so a refusal built on it writes
-/// nothing.
-fn changed_since_applied(batch: &AppliedBatch) -> Result<Changed, PlanError> {
+/// nothing. The `missing` files are not read.
+fn changed_since_applied(
+    batch: &AppliedBatch,
+    missing: &HashSet<PathBuf>,
+) -> Result<Changed, PlanError> {
     let mut changed = Changed::default();
     let mut recorded: HashMap<&Path, Vec<&AppliedValue>> = HashMap::new();
     for applied in &batch.applied_values {
@@ -1529,7 +1712,7 @@ fn changed_since_applied(batch: &AppliedBatch) -> Result<Changed, PlanError> {
         .map(|applied| (applied.path.as_path(), applied.digest.as_str()))
         .collect();
     for (index, change) in batch.plan.changes.iter().enumerate() {
-        if change.copy {
+        if change.copy || is_missing(change, missing) {
             continue;
         }
         let path = effective_rename(change).unwrap_or(&change.path);
@@ -2068,6 +2251,24 @@ pub enum PlanError {
     /// and would have written the old value over that later edit.
     #[error("file changed since the batch was applied: {0}")]
     ChangedSinceApplied(PathBuf),
+    /// Undo found that a file of the batch is no longer there (#1078). Nothing was
+    /// written.
+    #[error("file is no longer there: {0}")]
+    FileMissing(PathBuf),
+    /// The same when no file of the batch is there, so there is nothing that an undo
+    /// could do. They can be deleted, or on a drive that is not connected.
+    #[error("file is no longer there: {0}")]
+    AllFilesMissing(PathBuf),
+    /// An undo stopped after it had begun to write (#1076). It reads as its cause;
+    /// `renamed` are the files that have their old name back, as in
+    /// [`UndoReport::renamed`], and `touched` every path of the batch, before and
+    /// after a rename. The batch stays in the journal.
+    #[error("{cause}")]
+    UndoIncomplete {
+        cause: Box<PlanError>,
+        renamed: Vec<(PathBuf, PathBuf)>,
+        touched: Vec<PathBuf>,
+    },
     #[error("path resolves outside the allowed root: {0}")]
     OutsideRoot(PathBuf),
     #[error("journal error: {0}")]

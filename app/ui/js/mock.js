@@ -1193,6 +1193,23 @@ function mockInvoke(cmd, args) {
     case "take_settings_notice":
       return Promise.resolve(null);
     case "undo": {
+      // `mockUndoTrouble` in the console brings one of these up: the paths that are
+      // "missing" (#1078), "changed" for a later edit (#658), and "stops" for an
+      // undo that fails after its first rename (#1076).
+      const trouble = window.mockUndoTrouble || {};
+      const refuse = (code, path, more = {}) =>
+        Promise.reject({ message: { code, args: { path, ...more }, count: null }, text: `${code}: ${path}` });
+      const missing = trouble.missing || [];
+      if (missing.length && !args.skipMissing) return refuse("error.plan.fileMissing", missing[0], trouble.all ? { all: "true" } : {});
+      if (trouble.changed && !args.mode) return refuse("error.plan.changedSinceApplied", trouble.changed);
+      if (trouble.stops) {
+        const [first] = ((s.history[0] && s.history[0].renames) || []).map(([from, to]) => [to, from]);
+        trouble.stops = false;
+        moveMockTracks(s, [first]);
+        const message = { code: "error.io", args: { detail: "Permission denied" }, count: null };
+        const touched = s.history[0].renames.flat();
+        return Promise.reject({ message, text: "I/O error: Permission denied", renamed: [first], touched });
+      }
       const batch = s.history.shift();
       (s.redo = s.redo || []).push(batch);
       // A folder rename (#841) goes back, and the session with it.
@@ -1213,7 +1230,7 @@ function mockInvoke(cmd, args) {
           await new Promise((resolve) => setTimeout(resolve, 200));
         }
         // The paths the batch touched (#943), for the table to read again.
-        return { kept: [], touched: folder ? [] : [...files, ...renamed.flat()], renamed };
+        return { kept: [], missing, touched: folder ? [] : [...files, ...renamed.flat()], renamed };
       })();
     }
     // Redo (#775): the batch undone last comes back on top of the history. The

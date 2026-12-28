@@ -45,7 +45,7 @@ use tagrex_core::model::{
 use tagrex_core::pairing;
 use tagrex_core::plan::{
     ApplyProgress, BlockChange, ChangePlan, CoverChange, Executor, FieldChange, FileChange,
-    FolderRename, UndoMode, UndoReport,
+    FolderRename, PlanError, UndoMode, UndoOptions, UndoReport,
 };
 use tagrex_core::provider::{FetchedImage, MetadataProvider, ReleaseId, SearchQuery};
 use tagrex_core::scanner::{self, ScanOptions};
@@ -1021,6 +1021,15 @@ pub struct StoredMessage {
 pub struct ErrorDto {
     pub message: MessageDto,
     pub text: String,
+    /// Set when an undo stopped after it had begun to write (#1076): the files that
+    /// have their old name back, each with its path before and after. The table has
+    /// to read the files again then, also when the list is empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renamed: Option<Box<[(String, String)]>>,
+    /// Every path of that batch, before and after a rename: what the table reads
+    /// again, as after an undo that succeeded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub touched: Option<Box<[String]>>,
 }
 
 impl ErrorDto {
@@ -1031,15 +1040,29 @@ impl ErrorDto {
         Self {
             message: MessageDto::default(),
             text: text.into(),
+            renamed: None,
+            touched: None,
         }
     }
 }
 
 impl From<&AppError> for ErrorDto {
     fn from(error: &AppError) -> Self {
+        let text = |path: &PathBuf| path.to_string_lossy().into_owned();
+        let (renamed, touched) = match error {
+            AppError::Plan(PlanError::UndoIncomplete {
+                renamed, touched, ..
+            }) => (
+                Some(path_pairs(renamed).into()),
+                Some(touched.iter().map(text).collect()),
+            ),
+            _ => (None, None),
+        };
         Self {
             message: error_message(error),
             text: error.to_string(),
+            renamed,
+            touched,
         }
     }
 }
@@ -1088,6 +1111,47 @@ fn coded(code: &str, args: BTreeMap<String, String>) -> MessageDto {
     }
 }
 
+/// [`error_message`] for a failed plan. An undo that stopped part-way reads as
+/// what stopped it (#1076).
+fn plan_error_message(error: &PlanError) -> MessageDto {
+    match error {
+        PlanError::Stale(path) => coded("error.plan.stale", arg("path", path.display())),
+        PlanError::ChangedSinceApplied(path) => coded(
+            "error.plan.changedSinceApplied",
+            arg("path", path.display()),
+        ),
+        PlanError::RenameCollision(path) => {
+            coded("error.plan.renameCollision", arg("path", path.display()))
+        }
+        PlanError::OutsideRoot(path) => {
+            coded("error.plan.outsideRoot", arg("path", path.display()))
+        }
+        PlanError::Journal(detail) => coded("error.journal", arg("detail", detail)),
+        PlanError::TagIo(detail) => coded("error.tag.backend", arg("detail", detail)),
+        PlanError::Io(detail) => coded("error.io", arg("detail", detail)),
+        PlanError::Cancelled => coded("error.plan.cancelled", BTreeMap::new()),
+        PlanError::RollbackIncomplete {
+            cause,
+            count,
+            first,
+        } => {
+            let mut args = arg("detail", cause);
+            args.insert("count".to_string(), count.to_string());
+            args.insert("path".to_string(), first.display().to_string());
+            coded("error.plan.rollbackIncomplete", args)
+        }
+        PlanError::FileMissing(path) => {
+            coded("error.plan.fileMissing", arg("path", path.display()))
+        }
+        PlanError::AllFilesMissing(path) => {
+            let mut args = arg("path", path.display());
+            args.insert("all".to_string(), "true".to_string());
+            coded("error.plan.fileMissing", args)
+        }
+        PlanError::UndoIncomplete { cause, .. } => plan_error_message(cause),
+    }
+}
+
 /// The catalogue key and values for a failure (#268).
 ///
 /// Exhaustive on purpose, over the app's own error type *and* over every core
@@ -1100,7 +1164,6 @@ fn error_message(error: &AppError) -> MessageDto {
     use tagrex_core::journal::JournalError;
     use tagrex_core::mask::MaskError;
     use tagrex_core::model::TagIoError;
-    use tagrex_core::plan::PlanError;
     use tagrex_core::provider::ProviderError;
     use tagrex_core::transform::TransformError;
 
@@ -1146,33 +1209,7 @@ fn error_message(error: &AppError) -> MessageDto {
             MaskError::UnbalancedSection => coded("error.mask.unbalancedSection", BTreeMap::new()),
             MaskError::UnterminatedQuote => coded("error.mask.unterminatedQuote", BTreeMap::new()),
         },
-        AppError::Plan(inner) => match inner {
-            PlanError::Stale(path) => coded("error.plan.stale", arg("path", path.display())),
-            PlanError::ChangedSinceApplied(path) => coded(
-                "error.plan.changedSinceApplied",
-                arg("path", path.display()),
-            ),
-            PlanError::RenameCollision(path) => {
-                coded("error.plan.renameCollision", arg("path", path.display()))
-            }
-            PlanError::OutsideRoot(path) => {
-                coded("error.plan.outsideRoot", arg("path", path.display()))
-            }
-            PlanError::Journal(detail) => coded("error.journal", arg("detail", detail)),
-            PlanError::TagIo(detail) => coded("error.tag.backend", arg("detail", detail)),
-            PlanError::Io(detail) => coded("error.io", arg("detail", detail)),
-            PlanError::Cancelled => coded("error.plan.cancelled", BTreeMap::new()),
-            PlanError::RollbackIncomplete {
-                cause,
-                count,
-                first,
-            } => {
-                let mut args = arg("detail", cause);
-                args.insert("count".to_string(), count.to_string());
-                args.insert("path".to_string(), first.display().to_string());
-                coded("error.plan.rollbackIncomplete", args)
-            }
-        },
+        AppError::Plan(inner) => plan_error_message(inner),
         AppError::Journal(inner) => match inner {
             JournalError::Storage(detail) => coded("error.journal", arg("detail", detail)),
             JournalError::UnknownBatch(id) => coded("error.journal.unknownBatch", arg("id", id.0)),
@@ -1916,6 +1953,9 @@ pub struct UndoReportDto {
     /// after (#1075): the table keeps their place and their selection by it.
     #[serde(default)]
     pub renamed: Vec<(String, String)>,
+    /// The files the undo left out because they are no longer there (#1078).
+    #[serde(default)]
+    pub missing: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -1941,16 +1981,22 @@ impl From<&UndoReport> for UndoReportDto {
                 }))
                 .collect(),
             touched: Vec::new(),
-            renamed: report
-                .renamed
+            renamed: path_pairs(&report.renamed),
+            missing: report
+                .missing
                 .iter()
-                .map(|(from, to)| {
-                    let text = |path: &Path| path.to_string_lossy().into_owned();
-                    (text(from), text(to))
-                })
+                .map(|path| path.to_string_lossy().into_owned())
                 .collect(),
         }
     }
+}
+
+fn path_pairs(pairs: &[(PathBuf, PathBuf)]) -> Vec<(String, String)> {
+    let text = |path: &Path| path.to_string_lossy().into_owned();
+    pairs
+        .iter()
+        .map(|(from, to)| (text(from), text(to)))
+        .collect()
 }
 
 /// A recorded batch, for the history/undo UI.
@@ -7211,6 +7257,21 @@ impl App {
         mode: UndoMode,
         progress: &mut dyn FnMut(&ApplyProgress),
     ) -> Result<UndoReportDto, AppError> {
+        let options = UndoOptions {
+            mode,
+            ..UndoOptions::default()
+        };
+        self.undo_with_options(batch_id, options, progress)
+    }
+
+    /// [`App::undo_with_mode`] that can also leave out the files that are no longer
+    /// there (#1078).
+    pub fn undo_with_options(
+        &mut self,
+        batch_id: i64,
+        options: UndoOptions,
+        progress: &mut dyn FnMut(&ApplyProgress),
+    ) -> Result<UndoReportDto, AppError> {
         let roots = self.allowed_roots();
         self.read_cache.borrow_mut().clear();
         // Taken before the rollback removes it from the journal (#775), with
@@ -7220,18 +7281,30 @@ impl App {
             .journal
             .batch(BatchId(batch_id))?
             .map(|batch| tagrex_core::plan::with_portable_lyrics(batch).plan);
-        let report =
-            Executor::undo_with_mode(&mut self.journal, BatchId(batch_id), &roots, mode, progress)?;
-        if let Some(plan) = &plan {
+        let report = Executor::undo_with_options(
+            &mut self.journal,
+            BatchId(batch_id),
+            &roots,
+            options,
+            progress,
+        );
+        // The folder can have its old name back although the undo then failed (#1076).
+        let undone = matches!(report, Ok(_) | Err(PlanError::UndoIncomplete { .. }));
+        if let (Some(plan), true) = (&plan, undone) {
             self.follow_folder_rename(plan, true);
         }
-        // An undo that kept some newer values left the files neither as the
+        let report = report?;
+        // An undo that kept some newer values, or left out a file, left the files neither as the
         // batch found them nor as it left them: there is nothing exact to redo,
         // and what was stacked before it no longer follows on.
         let mut dto = UndoReportDto::from(&report);
         dto.touched = plan.as_ref().map(touched_paths).unwrap_or_default();
         match plan {
-            Some(plan) if report.kept.is_empty() && report.kept_covers.is_empty() => {
+            Some(plan)
+                if report.kept.is_empty()
+                    && report.kept_covers.is_empty()
+                    && report.missing.is_empty() =>
+            {
                 self.redo_plans.push(plan)
             }
             _ => self.redo_plans.clear(),
@@ -18328,7 +18401,7 @@ mod tests {
                 field: TagField::Genre,
             }],
             kept_covers: vec![PathBuf::from("/music/b.flac")],
-            renamed: Vec::new(),
+            ..UndoReport::default()
         };
         let dto = UndoReportDto::from(&report);
         let kept: Vec<_> = dto

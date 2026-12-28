@@ -1028,6 +1028,7 @@
   "error.mask.unterminatedQuote": "Comilla sin cerrar: una ' debe cerrarse con otra '",
   "error.plan.stale": "El archivo cambió en el disco después de crear el plan: {path}",
   "error.plan.changedSinceApplied": "No se deshizo: el archivo se editó después de aplicar este cambio, y deshacerlo sobrescribiría esa edición. Deshaga primero el cambio posterior: {path}",
+  "error.plan.fileMissing": "No se deshizo porque este archivo ya no está: {path}",
   "error.plan.renameCollision": "Ya hay un archivo ahí: {path}",
   "error.plan.outsideRoot": "Esa ruta queda fuera de la raíz permitida: {path}",
   "error.plan.cancelled": "Aplicación cancelada",
@@ -1506,6 +1507,12 @@
     "many": "{n} de campos se cambiaron después en otra edición y se dejaron como están",
     "other": "{n} campos se cambiaron después en otra edición y se dejaron como están"
   },
+  "app.undoForgotten": "Cambio quitado del historial",
+  "app.undidMissing": {
+    "one": "{n} archivo ya no está y se omitió",
+    "many": "{n} de archivos ya no están y se omitieron",
+    "other": "{n} archivos ya no están y se omitieron"
+  },
   "app.undidKeptMore": {
     "one": "y {n} archivo más",
     "many": "y {n} de archivos más",
@@ -1516,6 +1523,12 @@
   "undo.changed.keep": "Deshacer lo no tocado",
   "undo.changed.overwrite": "Deshacer todo y sobrescribir la edición posterior",
   "undo.changed.cancel": "No deshacer",
+  "undo.missing.title": "Algunos archivos de este cambio ya no están",
+  "undo.missing.detail": "Se eliminaron o se movieron con otro programa. Los demás archivos se pueden deshacer sin ellos, y el cambio sale entonces del historial. Para deshacer también los que faltan, devuélvalos antes a su sitio.",
+  "undo.missing.others": "Deshacer los demás",
+  "undo.allMissing.title": "No está ningún archivo de este cambio",
+  "undo.allMissing.detail": "Los archivos se eliminaron o se movieron, o su unidad no está conectada. Cuando vuelvan, este cambio se podrá deshacer. Si lo quita del historial, ya no se podrá deshacer.",
+  "undo.allMissing.forget": "Quitar del historial",
   "undo.offerStale": "Desde entonces se ha escrito algo más reciente, así que este lote se ha dejado como está. Deshacer en la barra de herramientas revierte el último.",
   "app.journalReset": "No se pudo leer el historial de deshacer y se empezó de nuevo: los cambios anteriores ya no se pueden deshacer aquí.",
   "app.journalSetAside": "El archivo de historial dañado se conservó en {path}",
