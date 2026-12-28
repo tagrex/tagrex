@@ -96,6 +96,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   was lost, and older changes could not be undone. The images of a block that undo
   builds again keep their order
   ([#1086](https://github.com/tagrex/tagrex/issues/1086)).
+- Undo of an edit gives the ID3v1 tag of an MP3 or AAC its own old values back. Before,
+  it kept the values of the ID3v2 tag, also in the fields that nobody changed
+  ([#1087](https://github.com/tagrex/tagrex/issues/1087)).
 
 ### Changed
 

@@ -105,9 +105,9 @@ pub struct AppliedBatch {
     /// before this existed.
     pub stored_items: Vec<StoredItems>,
     /// The ID3v1 tag of each file whose ID3v1 fields it writes, as it was before
-    /// the write (#1030). A write that leaves ID3v1 no field removes the tag,
-    /// and the writes that restore the old values never add one, so undo puts
-    /// it back from here first. Empty for a batch recorded before this existed.
+    /// the write (#1030). A write that leaves ID3v1 no field removes the tag, and
+    /// the others give it the values of the ID3v2 tag (#1087), so undo puts it back
+    /// from here. Empty for a batch recorded before this existed.
     pub id3v1_tags: Vec<FileId3v1>,
     /// The language and description of the `USLT` frame each file's lyrics
     /// were in before the write (#1034), for the files whose lyrics it
@@ -136,6 +136,24 @@ pub struct FileLyricsFrame {
 pub struct FileId3v1 {
     pub path: PathBuf,
     pub tag: Vec<u8>,
+    /// What the ID3v2 tag said in the fields that ID3v1 has before the batch, for a batch
+    /// that changed tag blocks too (#1087). Another one leaves the fields it does not name.
+    pub before: Option<TagMap>,
+    /// What the batch left in a file that still had its ID3v1 tag (#1087). `None` when the
+    /// batch removed the tag, and for a batch that did not finish. A batch from before
+    /// this existed has only removed ones.
+    pub left: Option<LeftId3v1>,
+    /// An undo began to write into the file while the tag was there (#1087). A tag that is
+    /// gone after that was removed by the undo, and the next try has to put it back.
+    pub in_undo: bool,
+}
+
+/// A file with an ID3v1 tag as a batch left it (#1087): the 128 bytes, and what the
+/// ID3v2 tag said in the fields that ID3v1 has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeftId3v1 {
+    pub tag: Vec<u8>,
+    pub fields: TagMap,
 }
 
 /// One field of one file as it was stored before a batch wrote it (#853).
@@ -312,6 +330,16 @@ pub trait UndoJournal {
         Ok(())
     }
 
+    /// Replace `tag` and `in_undo` of these ID3v1 tags of a batch (#1087), before an undo
+    /// writes into their files: once it did, the files do not say any more what to do.
+    fn update_id3v1_tags(
+        &mut self,
+        _id: BatchId,
+        _files: &[FileId3v1],
+    ) -> Result<(), JournalError> {
+        Ok(())
+    }
+
     /// Roll back a whole batch as a unit.
     fn rollback(&mut self, id: BatchId) -> Result<(), JournalError>;
 }
@@ -374,6 +402,19 @@ impl UndoJournal for VecJournal {
         let mut batches = self.batches.iter_mut();
         let stored = batches.find(|stored| stored.id == id);
         stored.ok_or(JournalError::UnknownBatch(id))?.applied_files = files.to_vec();
+        Ok(())
+    }
+
+    fn update_id3v1_tags(&mut self, id: BatchId, files: &[FileId3v1]) -> Result<(), JournalError> {
+        let mut batches = self.batches.iter_mut();
+        let stored = batches.find(|stored| stored.id == id);
+        let stored = stored.ok_or(JournalError::UnknownBatch(id))?;
+        for file in files {
+            let mut tags = stored.id3v1_tags.iter_mut();
+            if let Some(tag) = tags.find(|tag| tag.path == file.path) {
+                tag.clone_from(file);
+            }
+        }
         Ok(())
     }
 
@@ -693,7 +734,17 @@ impl SqliteJournal {
                  id       INTEGER PRIMARY KEY AUTOINCREMENT,
                  batch_id INTEGER NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
                  path     TEXT NOT NULL,
-                 tag      BLOB NOT NULL
+                 tag      BLOB NOT NULL,
+                 left_tag BLOB,
+                 has_before INTEGER NOT NULL DEFAULT 0,
+                 in_undo  INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE TABLE IF NOT EXISTS id3v1_fields (
+                 id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                 id3v1_tag_id INTEGER NOT NULL REFERENCES id3v1_tags(id) ON DELETE CASCADE,
+                 is_before    INTEGER NOT NULL,
+                 field        TEXT NOT NULL,
+                 value        TEXT NOT NULL
              );
              CREATE TABLE IF NOT EXISTS lyrics_frames (
                  id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -746,6 +797,15 @@ impl SqliteJournal {
                 "ALTER TABLE batches ADD COLUMN portable_lyrics INTEGER NOT NULL DEFAULT 0",
             )?;
         }
+        // The ID3v1 tag as the batch left it, and how far an undo got with it (#1087),
+        // added the same way. Every existing row is of a tag that the batch removed.
+        if !column_exists(conn, "id3v1_tags", "left_tag")? {
+            conn.execute_batch(
+                "ALTER TABLE id3v1_tags ADD COLUMN left_tag BLOB;
+                 ALTER TABLE id3v1_tags ADD COLUMN has_before INTEGER NOT NULL DEFAULT 0;
+                 ALTER TABLE id3v1_tags ADD COLUMN in_undo INTEGER NOT NULL DEFAULT 0;",
+            )?;
+        }
         // Every child table is read and deleted by its parent's id, and SQLite
         // does not index a foreign key by itself. Without these, each of the
         // lookups below — one per file, several per file — scanned its whole
@@ -776,10 +836,44 @@ impl SqliteJournal {
              CREATE INDEX IF NOT EXISTS idx_id3v2_revisions_batch ON id3v2_revisions(batch_id);
              CREATE INDEX IF NOT EXISTS idx_stored_items_batch ON stored_items(batch_id);
              CREATE INDEX IF NOT EXISTS idx_id3v1_tags_batch ON id3v1_tags(batch_id);
+             CREATE INDEX IF NOT EXISTS idx_id3v1_tags_path ON id3v1_tags(batch_id, path);
+             CREATE INDEX IF NOT EXISTS idx_id3v1_fields_tag ON id3v1_fields(id3v1_tag_id);
              CREATE INDEX IF NOT EXISTS idx_lyrics_frames_batch ON lyrics_frames(batch_id);
              CREATE INDEX IF NOT EXISTS idx_folder_renames_batch ON folder_renames(batch_id);",
         )
     }
+}
+
+/// Record the ID3v1 tag one file had, with what the batch left (#1030, #1087).
+fn insert_id3v1_tag(
+    tx: &rusqlite::Transaction<'_>,
+    batch_id: i64,
+    file: &FileId3v1,
+) -> Result<(), JournalError> {
+    tx.execute(
+        "INSERT INTO id3v1_tags (batch_id, path, tag, left_tag, has_before, in_undo) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        rusqlite::params![
+            batch_id,
+            file.path.to_string_lossy(),
+            file.tag,
+            file.left.as_ref().map(|left| &left.tag),
+            file.before.is_some(),
+            file.in_undo
+        ],
+    )?;
+    let id = tx.last_insert_rowid();
+    let left = file.left.as_ref().map(|left| &left.fields);
+    for (is_before, fields) in [(true, file.before.as_ref()), (false, left)] {
+        for (field, value) in fields.into_iter().flatten() {
+            tx.execute(
+                "INSERT INTO id3v1_fields (id3v1_tag_id, is_before, field, value) \
+                     VALUES (?1, ?2, ?3, ?4)",
+                rusqlite::params![id, is_before, field.to_storage_key(), value],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 impl UndoJournal for SqliteJournal {
@@ -943,10 +1037,7 @@ impl UndoJournal for SqliteJournal {
         }
 
         for file in &batch.id3v1_tags {
-            tx.execute(
-                "INSERT INTO id3v1_tags (batch_id, path, tag) VALUES (?1, ?2, ?3)",
-                rusqlite::params![batch_id, file.path.to_string_lossy(), file.tag],
-            )?;
+            insert_id3v1_tag(&tx, batch_id, file)?;
         }
         for file in &batch.lyrics_frames {
             tx.execute(
@@ -1055,17 +1146,14 @@ impl UndoJournal for SqliteJournal {
             return Err(JournalError::UnknownBatch(id));
         }
         insert_outcome(&tx, id.0, batch)?;
-        // Recorded before the write for every file it could take the ID3v1
-        // tag from, kept now for those it did take it from (#1030).
+        // Recorded before the write for every file, kept now for those whose tag the
+        // batch removed or could change (#1030, #1087).
         tx.execute(
             "DELETE FROM id3v1_tags WHERE batch_id = ?1",
             rusqlite::params![id.0],
         )?;
         for file in &batch.id3v1_tags {
-            tx.execute(
-                "INSERT INTO id3v1_tags (batch_id, path, tag) VALUES (?1, ?2, ?3)",
-                rusqlite::params![id.0, file.path.to_string_lossy(), file.tag],
-            )?;
+            insert_id3v1_tag(&tx, id.0, file)?;
         }
         tx.commit()?;
         Ok(())
@@ -1082,6 +1170,18 @@ impl UndoJournal for SqliteJournal {
             rusqlite::params![id.0],
         )?;
         insert_applied_files(&tx, id.0, files)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn update_id3v1_tags(&mut self, id: BatchId, files: &[FileId3v1]) -> Result<(), JournalError> {
+        let tx = self.conn.transaction()?;
+        for file in files {
+            tx.execute(
+                "UPDATE id3v1_tags SET tag = ?3, in_undo = ?4 WHERE batch_id = ?1 AND path = ?2",
+                rusqlite::params![id.0, file.path.to_string_lossy(), file.tag, file.in_undo],
+            )?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -1469,13 +1569,35 @@ impl SqliteJournal {
     }
 
     fn load_id3v1_tags(&self, batch_id: i64) -> Result<Vec<FileId3v1>, JournalError> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT path, tag FROM id3v1_tags WHERE batch_id = ?1 ORDER BY id")?;
+        let mut stmt = self.conn.prepare(
+            "SELECT id, path, tag, left_tag, has_before, in_undo FROM id3v1_tags \
+                 WHERE batch_id = ?1 ORDER BY id",
+        )?;
+        let mut fields = self.conn.prepare(
+            "SELECT field, value FROM id3v1_fields WHERE id3v1_tag_id = ?1 AND is_before = ?2",
+        )?;
         let rows = stmt.query_map(rusqlite::params![batch_id], |row| {
+            let id: i64 = row.get(0)?;
+            let mut fields = |is_before: bool| {
+                let rows = fields.query_map(rusqlite::params![id, is_before], |row| {
+                    let field: String = row.get(0)?;
+                    Ok((TagField::from_storage_key(&field), row.get(1)?))
+                })?;
+                rows.collect::<Result<TagMap, _>>()
+            };
+            let left = match row.get::<_, Option<Vec<u8>>>(3)? {
+                Some(tag) => Some(LeftId3v1 {
+                    tag,
+                    fields: fields(false)?,
+                }),
+                None => None,
+            };
             Ok(FileId3v1 {
-                path: PathBuf::from(row.get::<_, String>(0)?),
-                tag: row.get::<_, Vec<u8>>(1)?,
+                path: PathBuf::from(row.get::<_, String>(1)?),
+                tag: row.get(2)?,
+                before: row.get::<_, bool>(4)?.then(|| fields(true)).transpose()?,
+                left,
+                in_undo: row.get(5)?,
             })
         })?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)

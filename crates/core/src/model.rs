@@ -4233,6 +4233,109 @@ impl TagEngine {
         put_back_on_error(path, || Self::add_id3v1(path, tag, kept))
     }
 
+    /// Put `tag` back as the ID3v1 tag of `path`, once the fields that a batch wrote have
+    /// their old values again (#1087). Each write of a field gives the ID3v1 tag the
+    /// values of the ID3v2 tag, in every field, so the tag lost its own. A write also
+    /// removes one that has no value left. Nothing in the formats where no write keeps
+    /// the tag in step.
+    ///
+    /// `known` is what [`id3v1_fields_of_id3v2`](Self::id3v1_fields_of_id3v2) gave before
+    /// the batch and after it. Where the ID3v2 tag says something else now in a field that
+    /// is not one of `restored`, that field was edited later, and its value goes into the
+    /// ID3v1 tag the way a write puts it there. Any other one of `kept`, the fields of the
+    /// batch that the undo left, stays as it is in the ID3v1 tag now.
+    ///
+    /// Only [`Executor`](crate::plan::Executor) should call this.
+    pub fn put_back_changed_id3v1<'a>(
+        path: &Path,
+        tag: &[u8],
+        known: &[Option<&TagMap>],
+        restored: impl Iterator<Item = &'a TagField>,
+        kept: &[TagField],
+    ) -> Result<(), TagIoError> {
+        let container = guarded(path, || container_of(path))?;
+        let Some(container @ (FileType::Mpeg | FileType::Aac)) = container else {
+            return Ok(());
+        };
+        if tag.len() != 128 || !tag.starts_with(b"TAG") {
+            return Ok(());
+        }
+        let restored: Vec<&TagField> = restored.collect();
+        let current = Self::id3v1_fields_of_id3v2(path, false)?;
+        let (mut newer, mut as_it_is) = (Vec::new(), Vec::new());
+        for (field, _) in &ID3V1_FIELDS {
+            if restored.contains(&field) {
+                continue;
+            }
+            let mut known = known.iter().flatten();
+            if !known.any(|known| known.get(field) == current.get(field)) {
+                newer.push(field.clone());
+            } else if kept.contains(field) {
+                as_it_is.push(field.clone());
+            }
+        }
+        let now = Self::id3v1_tag(path)?;
+        let tag = match &now {
+            Some(now) => with_id3v1_fields(tag, now, &as_it_is),
+            None => tag.to_vec(),
+        };
+        if let Some(now) = now.as_ref().filter(|_| newer.is_empty()) {
+            if *now == tag {
+                return Ok(());
+            }
+            return replace_id3v1(path, &tag).inspect_err(|_| {
+                let _ = replace_id3v1(path, now);
+            });
+        }
+        // These come from the ID3v2 tag and not from a read of the file, which can take
+        // them from the ID3v1 tag that goes back here. A field that is empty now is one
+        // the model cleared, which `sync_id3v1` reads off `before`.
+        let mut tags = Self::id3v1_fields_of_id3v2(path, true)?;
+        tags.retain(|field, value| newer.contains(field) && !value.is_empty());
+        let before: TagMap = newer
+            .iter()
+            .filter(|field| !tags.contains_key(field))
+            .map(|field| (field.clone(), "cleared".to_string()))
+            .collect();
+        put_back_on_error(path, || {
+            match now {
+                Some(_) => replace_id3v1(path, &tag)?,
+                None => Self::add_id3v1(path, &tag, &[])?,
+            }
+            if newer.is_empty() {
+                return Ok(());
+            }
+            guarded(path, || sync_id3v1(path, container, &tags, &before))?;
+            // The backend writes the whole tag, and spells the other fields its own way.
+            match Self::id3v1_tag(path)? {
+                Some(synced) => replace_id3v1(path, &with_id3v1_fields(&tag, &synced, &newer)),
+                None => Ok(()),
+            }
+        })
+    }
+
+    /// What the ID3v2 tag of `path` says in the fields that ID3v1 has (#1087). Its Latin-1
+    /// text is read in the chosen code page only when `in_code_page` asks for it: to
+    /// compare two of these, another choice must not make a difference. Nothing for a
+    /// file with no ID3v2 tag.
+    pub fn id3v1_fields_of_id3v2(path: &Path, in_code_page: bool) -> Result<TagMap, TagIoError> {
+        guarded(path, || {
+            let Some(container) = container_of(path)? else {
+                return Ok(TagMap::new());
+            };
+            let Some(mut tag) = read_id3v2(path, container, custom_item_options())? else {
+                return Ok(TagMap::new());
+            };
+            if let Some(page) = legacy_code_page().filter(|_| in_code_page) {
+                decode_latin1_frames(&mut tag, page, false);
+            }
+            let mut fields = tag_to_map(&Tag::from(tag));
+            split_unparsed_number_pair(&mut fields, &TagField::TrackNumber, &TagField::TrackTotal);
+            fields.retain(|field, _| ID3V1_FIELDS.iter().any(|(own, _)| own == field));
+            Ok(fields)
+        })
+    }
+
     /// The write of [`put_back_id3v1`](Self::put_back_id3v1).
     fn add_id3v1(path: &Path, tag: &[u8], kept: &[TagField]) -> Result<(), TagIoError> {
         use std::io::{Seek, SeekFrom, Write};
@@ -4783,6 +4886,95 @@ fn sync_id3v1(
         legacy.save_to_path(path, write_options())?;
     }
     Ok(())
+}
+
+/// Write `tag` over the ID3v1 tag at the end of `path`. The file has one.
+fn replace_id3v1(path: &Path, tag: &[u8]) -> Result<(), TagIoError> {
+    use std::io::{Seek, SeekFrom, Write};
+    let mut file = std::fs::OpenOptions::new().write(true).open(path)?;
+    file.seek(SeekFrom::End(-128))?;
+    file.write_all(tag)?;
+    file.flush()?;
+    Ok(())
+}
+
+/// The fields of an ID3v1 tag, and where each one is. A comment has 28 bytes beside a
+/// track number, and 30 without one.
+const ID3V1_FIELDS: [(TagField, std::ops::Range<usize>); 7] = [
+    (TagField::Title, 3..33),
+    (TagField::Artist, 33..63),
+    (TagField::Album, 63..93),
+    (TagField::Year, 93..97),
+    (TagField::Comment, 97..125),
+    (TagField::TrackNumber, 125..127),
+    (TagField::Genre, 127..128),
+];
+
+/// The ID3v1 tag `own` with the `fields` of `other`, 128 bytes each.
+pub(crate) fn with_id3v1_fields(own: &[u8], other: &[u8], fields: &[TagField]) -> Vec<u8> {
+    let mut tag = own.to_vec();
+    for (field, place) in ID3V1_FIELDS {
+        if fields.contains(&field) {
+            tag[place.clone()].copy_from_slice(&other[place]);
+        }
+    }
+    // The last two bytes of a long comment are where a track number goes.
+    let is_long = |tag: &[u8]| tag[125] != 0;
+    if fields.contains(&TagField::Comment) && (is_long(own) || (is_long(other) && own[126] == 0)) {
+        tag[125..127].copy_from_slice(&other[125..127]);
+    }
+    tag
+}
+
+/// The fields in which the ID3v1 tag `now` says something else than `left`, 128 bytes
+/// each. How a value is padded, and what stands after its end, is not a difference. Nor is
+/// another spelling of what the ID3v2 tag says in `stated`: each program puts a value that
+/// ID3v1 cannot hold into it in its own way.
+pub(crate) fn later_id3v1_fields(left: &[u8], now: &[u8], stated: &TagMap) -> Vec<TagField> {
+    fn value<'a>(tag: &'a [u8], field: &TagField, place: std::ops::Range<usize>) -> &'a [u8] {
+        let has_long_comment = tag[125] != 0;
+        match field {
+            TagField::Genre => return &tag[place],
+            TagField::TrackNumber if has_long_comment => return &[0],
+            TagField::TrackNumber => return &tag[126..127],
+            _ => {}
+        }
+        let long = *field == TagField::Comment && has_long_comment;
+        let text = &tag[place.start..if long { 127 } else { place.end }];
+        let end = text.iter().position(|byte| *byte == 0);
+        text[..end.unwrap_or(text.len())].trim_ascii_end()
+    }
+    let fields = ID3V1_FIELDS.into_iter();
+    fields
+        .filter(|(field, place)| {
+            let now = value(now, field, place.clone());
+            let spells = |stated: &String| is_spelling_in_id3v1(field, stated, now);
+            now != value(left, field, place.clone()) && !stated.get(field).is_some_and(spells)
+        })
+        .map(|(field, _)| field)
+        .collect()
+}
+
+/// Whether `bytes`, the value of `field` in an ID3v1 tag, can be what a program makes of
+/// `stated`, the value in the ID3v2 tag. Letters that are not ASCII can be in any code
+/// page, and several values can have any separator, so these count as one.
+fn is_spelling_in_id3v1(field: &TagField, stated: &str, bytes: &[u8]) -> bool {
+    if !stated.is_ascii() || stated.contains(';') {
+        return true;
+    }
+    match field {
+        // A number over 255 is left out, or cut to its last byte.
+        TagField::TrackNumber => {
+            let number = stated.trim().parse::<u32>();
+            bytes == [0] || number.map_or(true, |number| bytes == [number as u8])
+        }
+        TagField::Genre => {
+            let mut names = lofty::id3::v1::GENRES.iter();
+            let index = names.position(|name| name.eq_ignore_ascii_case(stated.trim()));
+            bytes == [255] || index.is_none_or(|index| bytes == [index as u8])
+        }
+        _ => stated.as_bytes().starts_with(bytes),
+    }
 }
 
 /// Remove the ID3v1 tag at the end of `path`, the last 128 bytes, and nothing
@@ -10664,5 +10856,68 @@ mod tests {
             assert_eq!(links_of(&tag, "CHAP"), chap);
             assert_eq!(links_of(&tag, "CTOC"), toc);
         }
+    }
+
+    #[test]
+    fn a_field_that_goes_into_an_id3v1_tag_leaves_the_others() {
+        let tag = |pad: u8, end: [u8; 3]| {
+            let mut tag = vec![pad; 128];
+            tag[..3].copy_from_slice(b"TAG");
+            tag[125..].copy_from_slice(&end);
+            tag
+        };
+        let own = tag(b'a', *b"aa\x11");
+        let other = tag(b'b', [0, 9, 200]);
+        let with = |fields: &[TagField]| with_id3v1_fields(&own, &other, fields);
+        assert_eq!(with(&[]), own);
+        let album = with(&[TagField::Album]);
+        assert!(album[63..93].iter().all(|byte| *byte == b'b'));
+        assert_eq!((&album[..63], &album[93..]), (&own[..63], &own[93..]));
+        // The new comment has no end of the old one, and brings no letter as a number.
+        let comment = with(&[TagField::Comment]);
+        assert_eq!(
+            comment[96..],
+            [b"a".as_slice(), &[b'b'; 28], &[0, 9, 17]].concat()
+        );
+        // The number takes the end of the comment.
+        assert_eq!(with(&[TagField::TrackNumber])[124..], [b'a', 0, 9, 17]);
+    }
+
+    #[test]
+    fn a_later_field_of_an_id3v1_tag_is_one_with_another_value() {
+        let tag = |title: &[u8], comment: &[u8], end: [u8; 3]| {
+            let mut tag = vec![0; 128];
+            tag[..3].copy_from_slice(b"TAG");
+            tag[3..3 + title.len()].copy_from_slice(title);
+            tag[125..].copy_from_slice(&end);
+            tag[97..97 + comment.len()].copy_from_slice(comment);
+            tag
+        };
+        let left = tag(b"Title", b"Note", [0, 9, 17]);
+        let later = |now: &[u8]| later_id3v1_fields(&left, now, &TagMap::new());
+        assert_eq!(later(&left), []);
+        assert_eq!(later(&tag(b"Title   ", b"Note\0x", [0, 9, 17])), []);
+        assert_eq!(later(&tag(b"", b"Note", [0, 9, 17])), [TagField::Title]);
+        assert_eq!(later(&tag(b"Title", b"Note", [0, 9, 9])), [TagField::Genre]);
+        // A comment over the place of the number is there instead of it.
+        let long = tag(b"Title", &[b'n'; 30], [0, 0, 17]);
+        assert_eq!(later(&long), [TagField::Comment, TagField::TrackNumber]);
+    }
+
+    #[test]
+    fn a_value_of_id3v2_in_another_spelling_is_not_another_value() {
+        let spells =
+            |field, stated: &str, bytes: &[u8]| is_spelling_in_id3v1(&field, stated, bytes);
+        assert!(spells(TagField::Title, "A long title", b"A long"));
+        assert!(!spells(TagField::Title, "A long title", b"Another"));
+        assert!(spells(TagField::Title, "Имя", b"\xc8\xec\xff"));
+        assert!(spells(TagField::Artist, "A; B", b"A/B"));
+        assert!(spells(TagField::Year, "2021-06-07", b"2021"));
+        assert!(!spells(TagField::Year, "2021-06-07", b"1999"));
+        assert!(spells(TagField::TrackNumber, "300", &[44]));
+        assert!(!spells(TagField::TrackNumber, "5", &[6]));
+        assert!(spells(TagField::Genre, "Techno", &[18]));
+        assert!(!spells(TagField::Genre, "Techno", &[17]));
+        assert!(spells(TagField::Genre, "No such genre", &[12]));
     }
 }
