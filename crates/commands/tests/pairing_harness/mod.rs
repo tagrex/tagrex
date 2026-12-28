@@ -4,7 +4,8 @@
 #![allow(dead_code)]
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 use tagrex_commands::{App, ImportTrackDto, PairingDto};
 use tagrex_core::model::{AudioFormat, TagEngine, TagField, TrackFile};
@@ -54,6 +55,49 @@ pub fn wav(secs: u32) -> Vec<u8> {
     bytes
 }
 
+/// The databases that the app makes in an empty data folder: name and content.
+/// To make them is about 30 writes that wait for the disk, and a test file opens
+/// hundreds of libraries, so this happens once and each library gets a copy (#1068).
+fn empty_data() -> &'static [(String, Vec<u8>)] {
+    static DATA: OnceLock<Vec<(String, Vec<u8>)>> = OnceLock::new();
+    DATA.get_or_init(|| {
+        let base =
+            std::env::temp_dir().join(format!("tagrex-pairing-test-{}-empty", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("Album")).unwrap();
+        // Closed at once: the files are complete only then.
+        drop(App::open(base.join("Album"), &base.join(JOURNAL)).unwrap());
+        let files = std::fs::read_dir(&base)
+            .unwrap()
+            .map(|entry| entry.unwrap())
+            .filter(|entry| entry.file_type().unwrap().is_file())
+            .map(|entry| {
+                let name = entry.file_name().into_string().unwrap();
+                (name, std::fs::read(entry.path()).unwrap())
+            })
+            .collect::<Vec<_>>();
+        assert!(files.iter().any(|(name, _)| name == JOURNAL), "no journal");
+        let _ = std::fs::remove_dir_all(&base);
+        files
+    })
+}
+
+const JOURNAL: &str = "journal.sqlite";
+
+/// What makes a tagged file: extension, bytes without tags, and the tags.
+type Recipe = (String, Vec<u8>, BTreeMap<TagField, String>);
+
+/// The tagged files written so far. The same file again is a copy (#1068).
+fn written() -> &'static Mutex<BTreeMap<Recipe, Vec<u8>>> {
+    static WRITTEN: OnceLock<Mutex<BTreeMap<Recipe, Vec<u8>>>> = OnceLock::new();
+    WRITTEN.get_or_init(Mutex::default)
+}
+
+fn extension(path: &Path) -> String {
+    let extension = path.extension().unwrap_or_default();
+    extension.to_string_lossy().into_owned()
+}
+
 pub struct Library {
     base: PathBuf,
     pub dir: PathBuf,
@@ -67,7 +111,10 @@ impl Library {
         let _ = std::fs::remove_dir_all(&base);
         let dir = base.join("Album");
         std::fs::create_dir_all(&dir).unwrap();
-        let app = App::open(dir.clone(), &base.join("journal.sqlite")).unwrap();
+        for (name, bytes) in empty_data() {
+            std::fs::write(base.join(name), bytes).unwrap();
+        }
+        let app = App::open(dir.clone(), &base.join(JOURNAL)).unwrap();
         Self { base, dir, app }
     }
 
@@ -86,18 +133,26 @@ impl Library {
         bytes: &[u8],
         tags: &[(TagField, &str)],
     ) -> PathBuf {
+        let tags: BTreeMap<_, _> = tags
+            .iter()
+            .map(|(field, value)| (field.clone(), value.to_string()))
+            .collect();
+        let recipe = (extension(Path::new(name)), bytes.to_vec(), tags.clone());
+        let known = written().lock().unwrap().get(&recipe).cloned();
+        if let Some(bytes) = known {
+            return self.raw(name, &bytes);
+        }
         let path = self.raw(name, bytes);
         if !tags.is_empty() {
             TagEngine::write(&TrackFile {
                 path: path.clone(),
                 format,
-                tags: tags
-                    .iter()
-                    .map(|(field, value)| (field.clone(), value.to_string()))
-                    .collect::<BTreeMap<_, _>>(),
+                tags,
             })
             .unwrap();
         }
+        let bytes = std::fs::read(&path).unwrap();
+        written().lock().unwrap().insert(recipe, bytes);
         path
     }
 

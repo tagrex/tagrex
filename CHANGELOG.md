@@ -44,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Every change runs all tests of the interface logic on GitHub. Before, only 2
   of the 21 test files ran there
   ([#1064](https://github.com/tagrex/tagrex/issues/1064)).
+- The tests of Auto-match prepare their files faster, so the check of a change on
+  Windows does not take more than an hour
+  ([#1068](https://github.com/tagrex/tagrex/issues/1068)).
 
 ## [1.19.1] - 2026-12-27
 
