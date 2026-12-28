@@ -42,6 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   have, for example disc 2 of a set that a source lists as a release of its own.
   Before, no file got a track, although the lengths and the track numbers were
   right ([#1070](https://github.com/tagrex/tagrex/issues/1070)).
+- Auto-match does not give a second copy of a file the track with a similar title,
+  for example "Song (Mix B)" to another file "Song (Mix A)", also when a whole disc
+  is selected. When two files have the title of one track, the file with the closest
+  length gets it, not the first one in the list
+  ([#1071](https://github.com/tagrex/tagrex/issues/1071)).
 
 ### Changed
 

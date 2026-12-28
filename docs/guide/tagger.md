@@ -311,7 +311,9 @@ this order:
 4. The same title. Case, punctuation and diacritics do not count, and any script
    works. A placeholder title such as "Track 7" counts as no title. When several
    tracks of the disc have this title, the length and the track number of the
-   file say which one it is.
+   file say which one it is. When several files have the title of one track, the
+   file with the closest length gets it. The other files do not get a track with a
+   similar title.
 5. A check for two tracks that changed places.
 6. The same length at another position.
 7. The track number.

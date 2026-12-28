@@ -1,0 +1,18 @@
+{
+  "name": "a second copy does not take the next similar title, and the closest length gets the track",
+  "files": [
+    { "title": "Song (Mix A)", "track": "", "secs": 260 },
+    { "title": "Song (Mix A)", "track": "", "secs": 206 },
+    { "title": "Other", "track": "", "secs": 320 }
+  ],
+  "tracks": [
+    { "position": "1", "title": "Other", "secs": 320 },
+    { "position": "2", "title": "Song (Mix A)", "secs": 200 },
+    { "position": "3", "title": "Song (Mix B)", "secs": 400 }
+  ],
+  "expect": [
+    null,
+    { "track": 1, "basis": "title", "waits": false },
+    { "track": 0, "basis": "moved-title", "waits": false }
+  ]
+}

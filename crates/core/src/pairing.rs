@@ -33,10 +33,10 @@
 //!    of [`TITLE_LEAD`] over the runner-up). A placeholder title such as
 //!    "Track 7" counts as no title. Where several tracks of the disc share the
 //!    title, the length chooses between them, then the number of the file; when
-//!    neither settles it, the pair waits (#1063). With a part of a disc selected
-//!    several files can name one track: the closest length gets it, then the
-//!    number of the track; when neither settles it, the pair waits, and a second
-//!    copy does not take the next similar title (#1065).
+//!    neither settles it, the pair waits (#1063). Several files can name one
+//!    track: the closest length gets it, then the number of the track; when neither
+//!    settles it, the pair waits if a part of a disc is selected (#1065). Another
+//!    copy does not take the next similar title, on a whole disc too (#1071).
 //! 5. **Swap check**: two title pairs whose lengths each fit the other's
 //!    track disagree with the lengths, and both wait.
 //! 6. **Length at another position**, when exactly one free track fits. On a
@@ -516,13 +516,13 @@ fn pair_disc(
 
     pair_shared_titles(ctx, fi, ti, &rank, &positions, &mut used, pairs);
 
-    // Title: equal, or close with a lead. With a part of a disc two files can
-    // name one track, and only one gets it: an equal title comes first, then the
-    // closest length, then the number of the track. When these are equal the first
-    // file of the list gets it, and the pair waits (#1065).
+    // Title: equal, or close with a lead. Two files can name one track, and only
+    // one gets it: an equal title comes first, then the closest length, then the
+    // number of the track. When these are equal the first file of the list gets it,
+    // and with a part of a disc the pair waits (#1065, #1071).
     let claims: std::collections::HashMap<usize, (usize, _)> = fi
         .iter()
-        .filter(|&&i| part && pairs[i].is_none())
+        .filter(|&&i| pairs[i].is_none())
         .filter_map(|&i| {
             let best = ctx.best(i, ti, &none);
             let j = best.track.filter(|_| best.close())?;
@@ -541,7 +541,7 @@ fn pair_disc(
     // Another file has the same claim to the track. Two files of one length are
     // copies of one recording, and then either is right.
     let rival = |i: usize, j: usize| {
-        let Some(claim) = claims.get(&i).filter(|claim| claim.0 == j) else {
+        let Some(claim) = claims.get(&i).filter(|claim| part && claim.0 == j) else {
             return false;
         };
         claims.iter().any(|(&other, theirs)| {
@@ -558,7 +558,7 @@ fn pair_disc(
         if let (Some(j), true) = (best.track, best.close()) {
             // Another file has the track that the title clearly names, so this
             // one is a copy of it, not the next similar title.
-            if part && ctx.names_another(i, j, ti).is_some() {
+            if ctx.names_another(i, j, ti).is_some() {
                 continue;
             }
             pairs[i] = Some(Pair {
