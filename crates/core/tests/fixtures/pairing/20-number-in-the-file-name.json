@@ -1,0 +1,20 @@
+{
+  "name": "the number in the file name is the position when the tag has none",
+  "files": [
+    { "title": "Harbour", "name": "03 - Harbour", "track": "", "disc": "", "folder": "Album", "secs": 172 },
+    { "title": "", "name": "Track 4", "track": "", "disc": "", "folder": "Album", "secs": 171 },
+    { "title": "Outro Theme", "name": "05 - Outro Theme", "track": "", "disc": "", "folder": "Album", "secs": 173 }
+  ],
+  "tracks": [
+    { "position": "1", "title": "Morning Train", "secs": 172 },
+    { "position": "2", "title": "Night Drive", "secs": 173 },
+    { "position": "3", "title": "Harbour", "secs": 172 },
+    { "position": "4", "title": "Evening Boat", "secs": 171 },
+    { "position": "5", "title": "Outro Theme", "secs": 173 }
+  ],
+  "expect": [
+    { "track": 2, "basis": "length", "waits": false },
+    { "track": 3, "basis": "length", "waits": false },
+    { "track": 4, "basis": "length", "waits": false }
+  ]
+}

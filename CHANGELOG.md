@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Auto-match reads the track number from the file name, for example
+  `07 - Harbour.mp3`, or from a title such as "Track 7", when the track number
+  tag is empty. Before, such a file had only its place in the selection, and with
+  a part of a disc selected it could get the tags of a wrong track without a
+  warning ([#1067](https://github.com/tagrex/tagrex/issues/1067)).
+
 ### Fixed
 
 - Auto-match uses the length when several tracks of a disc have the same title,

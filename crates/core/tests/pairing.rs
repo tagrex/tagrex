@@ -45,6 +45,8 @@ fn files_of(case: &Value) -> Vec<PairFile> {
             folder: text(f, "folder"),
             secs: secs(f),
             isrc: text(f, "isrc"),
+            name: text(f, "name"),
+            placeholder: text(f, "placeholder"),
         })
         .collect()
 }

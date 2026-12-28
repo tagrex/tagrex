@@ -319,6 +319,22 @@ The position of a file is its place on the disc by track number. When you select
 only some files of a disc, the position is the track that has the number of the
 file.
 
+When the track number tag of a file has no number, Auto-match reads the number
+from the file name:
+
+- `07 Harbour`, `7. Harbour`, `7 - Harbour` and `(7) Harbour` have the number 7.
+- `11 Harbour` has the number 11 only when the names of all files without a number
+  in the tag start with a number, and these numbers are different. The `50` in
+  `50 Cent - Candy Shop` is not a track number.
+- `A1 Harbour` has the position A1 when the release has a track A1.
+- "Track 16", as the title or as the file name, has the number 16.
+
+When two different files get the same number, Auto-match does not use the numbers
+from the names. When you select a whole disc, it uses them only if each file has a
+number and all the numbers count in the same way. Disc tags that give another order,
+for example on only some of the files, also turn the numbers off. Auto-match never
+writes these numbers to the files.
+
 A file with no disc tag and no such folder can be selected with the files of a
 release on several discs. Auto-match pairs it last, with a track that is still
 free: by its title, or by its length.

@@ -7369,7 +7369,8 @@ impl App {
     ///
     /// Each file brings its title, track and disc tags, the name of its folder
     /// and its length. A file without a title, or with a placeholder one,
-    /// brings its file name instead (#527), its leading number taken off.
+    /// brings its file name instead (#527), its leading number taken off. The
+    /// name also gives the track number when the tag has none (#1067).
     pub fn pair_release(
         &self,
         paths: &[PathBuf],
@@ -7385,15 +7386,19 @@ impl App {
                         .and_then(|track| track.tags.get(&field).cloned())
                         .unwrap_or_default()
                 };
+                let name = path
+                    .file_stem()
+                    .map(|stem| stem.to_string_lossy().into_owned())
+                    .unwrap_or_default();
                 let mut title = tag(TagField::Title);
+                let mut placeholder = String::new();
                 if title.trim().is_empty() || pairing::is_placeholder_title(&title) {
-                    title = path
-                        .file_stem()
-                        .map(|stem| name_without_number(&stem.to_string_lossy()))
-                        .unwrap_or_default();
+                    placeholder = std::mem::replace(&mut title, name_without_number(&name));
                 }
                 pairing::PairFile {
                     title,
+                    name,
+                    placeholder,
                     track: tag(TagField::TrackNumber),
                     disc: tag(TagField::DiscNumber),
                     folder: path

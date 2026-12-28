@@ -24,7 +24,9 @@
 //!    disc, by disc tag first. On a whole disc the rank, not the raw number, is
 //!    a file's position. With a part of the disc selected the rank says little:
 //!    there the position is the track that has the file's number, and only a
-//!    file without a number keeps its rank (#1065).
+//!    file without a number keeps its rank (#1065). A file whose tag has no
+//!    number takes it from its name, `07 - Harbour`, or from a placeholder title,
+//!    "Track 7", when these are clear (#1067, `numbers_from_names`).
 //! 3. **Length at the same position**, within [`LENGTH_TOLERANCE_SECS`],
 //!    unless the title clearly fits another track: then the two disagree.
 //! 4. **Title**: equal, or close (a similarity of [`CLOSE_TITLE`] with a lead
@@ -88,6 +90,10 @@ pub struct PairFile {
     pub folder: String,
     pub secs: Option<u64>,
     pub isrc: String,
+    /// The file name without its extension, for the track number in it (#1067).
+    pub name: String,
+    /// The title tag when it is only a placeholder, "Track 16" (#1067).
+    pub placeholder: String,
 }
 
 /// One release track as pairing sees it.
@@ -228,6 +234,23 @@ pub fn pair(files: &[PairFile], tracks: &[PairTrack]) -> Pairing {
             DiscSource::One => 0,
             _ => track_discs.iter().filter(|&&d| d < disc).count(),
         };
+        let mut numbered = files.to_vec();
+        for (i, track) in numbers_from_names(&ctx, &fi, &ti, before) {
+            numbered[i].track = track;
+        }
+        // A disc tag on only some files sorts the others in front of them. With
+        // numbers from the names that would move files of a whole disc that are in
+        // order, so the numbers count only when the disc tags change nothing.
+        if one_disc
+            && fi.len() >= ti.len()
+            && ranks(&numbered, &fi, true) != ranks(&numbered, &fi, false)
+        {
+            numbered = files.to_vec();
+        }
+        let ctx = Context {
+            files: &numbered,
+            ..ctx
+        };
         pair_disc(&ctx, &fi, &ti, before, vinyl, one_disc, &mut pairs);
     }
     let every: Vec<usize> = (0..files.len()).collect();
@@ -299,6 +322,7 @@ fn pair_by_isrc(
     }
 }
 
+#[derive(Clone, Copy)]
 struct Context<'a> {
     files: &'a [PairFile],
     tracks: &'a [PairTrack],
@@ -961,6 +985,198 @@ fn own_positions(
         .collect()
 }
 
+/// `07`, `(07)`, `7` at the start of a name, and what follows it.
+static NAME_NUMBER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^(?:[(\[](?<boxed>\d{1,2})[)\]][\s_]*[-.\x{2013}\x{2014}]?|(?<marked>\d{1,2})[\s_]*[-.)\x{2013}\x{2014}]|(?<spaced>\d{1,2})[\s_])(?<rest>.*)$",
+    )
+    .unwrap()
+});
+
+/// A disc and a track, `1-03` or `1 - 03 Harbour`, seen after the first number.
+static DISC_AND_TRACK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(?:[\s_]*0\d(?:\D|$)|\d)").unwrap());
+
+/// What can be one: `1 - 10 Harbour`, but also `07 - 99 Harbours`. The `7` in
+/// `07 - 7th Heaven` is a part of a word.
+static SECOND_NUMBER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[\s_]*\d{1,2}(?:[^\p{L}\d]|$)").unwrap());
+
+/// `A1`, `(B2)` at the start of a name.
+static NAME_SIDE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^(?:[(\[](?<boxed>[A-Za-z]\d{1,2})[)\]]|(?<open>[A-Za-z]\d{1,2})[\s_.)\]\x{2013}\x{2014}-])(?<rest>.*)$",
+    )
+    .unwrap()
+});
+
+/// The number of a placeholder title. "Untitled 3" does not count tracks.
+static PLACEHOLDER_NUMBER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^(?:(?:cd |audio ?|cd audio )?track|дорожка|трек|κομμάτι|piste|pista|titel)\D*(\d+)$",
+    )
+    .unwrap()
+});
+
+/// The number at the start of a file name.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum NameNumber {
+    /// A track number in a form that nothing else has.
+    Clear(u32),
+    /// Digits with only a space after them. They can be a part of the artist or
+    /// the title, `50 Cent - Candy Shop`.
+    Spaced(u32),
+    /// A clear form with a second number after it: a disc and a track, or a
+    /// title that starts with a number.
+    Second(u32),
+    /// A disc and a track.
+    DiscAndTrack,
+}
+
+fn name_number(name: &str) -> Option<NameNumber> {
+    let found = NAME_NUMBER.captures(name.trim())?;
+    let rest = &found["rest"];
+    let spaced = found.name("spaced");
+    let boxed = found.name("boxed");
+    let digits = spaced.or(boxed).or(found.name("marked"))?.as_str();
+    if !rest.chars().any(char::is_alphanumeric) {
+        return None;
+    }
+    let number = digits.parse().ok().filter(|number| *number > 0)?;
+    // A digit right after a dash or a dot, `1-10`, is the track. After a space or
+    // a bracket it can be the title.
+    let apart = spaced.is_some() || boxed.is_some();
+    let rest = if apart {
+        format!(" {rest}")
+    } else {
+        rest.to_string()
+    };
+    Some(if DISC_AND_TRACK.is_match(&rest) {
+        NameNumber::DiscAndTrack
+    } else if spaced.is_some() && !digits.starts_with('0') {
+        if SECOND_NUMBER.is_match(&rest) {
+            return None;
+        }
+        NameNumber::Spaced(number)
+    } else if SECOND_NUMBER.is_match(&rest) {
+        NameNumber::Second(number)
+    } else {
+        NameNumber::Clear(number)
+    })
+}
+
+/// The track number of each file of a disc whose tag has none, taken from its
+/// name or from a placeholder title (#1067). A wrong number is worse than none,
+/// so a form that can be a part of a title counts only when every such file has
+/// a number, and no number counts when they repeat. On a whole disc the place in
+/// the list is mostly right already, and there the numbers count only when every
+/// such file has one and all numbers of the disc make one count: all of them
+/// sides, or none. Beside numbers in tags, which can count in another way, there
+/// must be a number for every track, from 1 or on from the disc before. Otherwise
+/// files that were in order would move.
+fn numbers_from_names(
+    ctx: &Context<'_>,
+    fi: &[usize],
+    ti: &[usize],
+    before: usize,
+) -> Vec<(usize, String)> {
+    let in_tag = |i: usize| number_key(&ctx.files[i]).filter(|key| *key != (0, 0));
+    let open: Vec<usize> = fi
+        .iter()
+        .copied()
+        .filter(|&i| in_tag(i).is_none())
+        .collect();
+    let on_release = |number: &u32| *number as usize <= ctx.tracks.len();
+    let names: std::collections::HashMap<usize, NameNumber> = open
+        .iter()
+        .filter_map(|&i| Some((i, name_number(&ctx.files[i].name)?)))
+        .collect();
+    let some_clear = names
+        .values()
+        .any(|n| matches!(n, NameNumber::Clear(number) if on_release(number)));
+    let discs = names.values().any(|n| *n == NameNumber::DiscAndTrack);
+    // The number in the name, and whether its form is clear.
+    let in_name = |i: usize| {
+        let (number, clear) = match *names.get(&i)? {
+            NameNumber::Clear(number) => (number, true),
+            NameNumber::Spaced(number) => (number, false),
+            NameNumber::Second(number) if some_clear && !discs => (number, true),
+            _ => return None,
+        };
+        on_release(&number).then_some((number, clear))
+    };
+
+    let first = open.first().and_then(|&i| in_name(i));
+    let every = open.iter().all(|&i| in_name(i).is_some())
+        && open
+            .iter()
+            .any(|&i| in_name(i).map(|n| n.0) != first.map(|n| n.0));
+    let number = |i: usize| -> Option<String> {
+        let file = &ctx.files[i];
+        if let Some((number, _)) = in_name(i).filter(|(_, clear)| *clear || every) {
+            return Some(number.to_string());
+        }
+        if let Some(found) = NAME_SIDE.captures(file.name.trim()) {
+            let side = found.name("boxed").or(found.name("open"))?.as_str();
+            let key = position_key(side);
+            let listed = |&j: &usize| position_key(&ctx.tracks[j].position) == key;
+            if found["rest"].chars().any(char::is_alphanumeric) && ti.iter().any(listed) {
+                return Some(side.to_string());
+            }
+        }
+        [&file.placeholder, &file.name]
+            .into_iter()
+            .filter(|title| is_placeholder_title(title))
+            .filter_map(|title| PLACEHOLDER_NUMBER.captures(title.trim())?[1].parse().ok())
+            .find(|number: &u32| *number > 0 && on_release(number))
+            .map(|number| number.to_string())
+    };
+    let found: Vec<(usize, String)> = open.iter().filter_map(|&i| Some((i, number(i)?))).collect();
+    if fi.len() >= ti.len() {
+        let keys: HashSet<(u32, u32)> = fi
+            .iter()
+            .filter_map(|&i| in_tag(i))
+            .chain(found.iter().filter_map(|(_, track)| position_key(track)))
+            .collect();
+        let counts_from = |first: usize| {
+            (first..first + ti.len()).all(|number| keys.contains(&(0, number as u32)))
+        };
+        let sides = keys.iter().filter(|key| key.0 > 0).count();
+        let only_names = open.len() == fi.len();
+        let one_count = sides == keys.len()
+            || only_names && sides == 0
+            || counts_from(1)
+            || counts_from(before + 1);
+        if found.len() < open.len() || !one_count {
+            return Vec::new();
+        }
+    }
+
+    let copies = |a: usize, b: usize| {
+        let secs = ctx.files[a].secs.zip(ctx.files[b].secs);
+        !ctx.titles[a].is_empty()
+            && ctx.titles[a] == ctx.titles[b]
+            && secs.is_none_or(|(a, b)| a.abs_diff(b) <= LENGTH_TOLERANCE_SECS)
+    };
+    let mut seen: std::collections::HashMap<(u32, u32), Vec<usize>> = Default::default();
+    for &i in fi {
+        if let Some(key) = in_tag(i) {
+            seen.entry(key).or_default().push(i);
+        }
+    }
+    for (i, track) in &found {
+        let Some(key) = position_key(track) else {
+            continue;
+        };
+        let same = seen.entry(key).or_default();
+        if same.iter().any(|&other| !copies(*i, other)) {
+            return Vec::new();
+        }
+        same.push(*i);
+    }
+    found
+}
+
 /// The side and number a file carries, without its disc.
 fn number_key(file: &PairFile) -> Option<(u32, u32)> {
     rank_key(file).map(|(_, side, number)| (side, number))
@@ -1203,4 +1419,61 @@ pub fn dice(x: &str, y: &str) -> f64 {
 /// Similarity of two raw titles, 0 to 1.
 pub fn title_similarity(a: &str, b: &str) -> f64 {
     dice(&normalize(a), &normalize(b))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_name_gives_its_track_number() {
+        use NameNumber::{Clear, DiscAndTrack, Second, Spaced};
+        for (name, number) in [
+            ("07 Harbour", Some(Clear(7))),
+            ("07_harbour", Some(Clear(7))),
+            ("07-Harbour", Some(Clear(7))),
+            ("7. Harbour", Some(Clear(7))),
+            ("7) Harbour", Some(Clear(7))),
+            ("7 - Harbour", Some(Clear(7))),
+            ("7 \u{2013} Harbour", Some(Clear(7))),
+            ("11-Harbour", Some(Clear(11))),
+            ("(07) Harbour", Some(Clear(7))),
+            ("(07)_harbour", Some(Clear(7))),
+            ("[7] Harbour", Some(Clear(7))),
+            ("07 - 1999", Some(Clear(7))),
+            ("07 - 7th Heaven", Some(Clear(7))),
+            ("11 Harbour", Some(Spaced(11))),
+            ("50 Cent - Candy Shop", Some(Spaced(50))),
+            ("7 - 99 Harbours", Some(Second(7))),
+            ("(05) 99 Harbours", Some(Second(5))),
+            ("04 - 4.55 AM", Some(Second(4))),
+            ("01 10 Harbour", Some(Second(1))),
+            ("01_10_harbour", Some(Second(1))),
+            ("1 - 10 - Harbour", Some(Second(1))),
+            ("1-03 Harbour", Some(DiscAndTrack)),
+            ("1-10 Harbour", Some(DiscAndTrack)),
+            ("1.03 Harbour", Some(DiscAndTrack)),
+            ("1_03 Harbour", Some(DiscAndTrack)),
+            ("01 03 Harbour", Some(DiscAndTrack)),
+            ("1 - 03 - Harbour", Some(DiscAndTrack)),
+            ("01 03", Some(DiscAndTrack)),
+            ("1 - 03", Some(DiscAndTrack)),
+            ("1 10 Harbour", None),
+            ("Harbour", None),
+            ("1999", None),
+            ("07", None),
+            ("(07)", None),
+            ("07 -", None),
+            ("101 Harbour", None),
+            ("1999 - Harbour", None),
+            ("00 - Harbour", None),
+            ("CD1-03 Harbour", None),
+            ("4ever", None),
+            ("7th Heaven", None),
+            ("10cc", None),
+            ("2+2", None),
+        ] {
+            assert_eq!(name_number(name), number, "{name}");
+        }
+    }
 }
