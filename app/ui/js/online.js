@@ -2512,8 +2512,9 @@ function resolveWait(card, i, how) {
         if (!settled) state.waits.set(i, { path: other.path, basis: "moved", byLength: null, byTitle: null, partner: null });
       }
     } else if (wait.partner) {
-      // The file stays; so does its partner in the swap.
-      for (const [k, w] of state.waits) if (w.path === wait.partner) state.waits.delete(k);
+      // The file stays; so does its partner in the swap, unless another answer
+      // has moved the partner and it waits for that now (#1066).
+      for (const [k, w] of state.waits) if (w.path === wait.partner && w.partner === wait.path) state.waits.delete(k);
     }
   }
   reapplyEngineMatch(card);

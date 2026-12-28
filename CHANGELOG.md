@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   length and the track number do not settle which track it is, the pair waits
   for you. A pair by title also waits when the lengths are more than a minute
   apart ([#1063](https://github.com/tagrex/tagrex/issues/1063)).
+- An answer about two files that changed places does not remove the question
+  about a file that an earlier answer moved to another track. Before, the import
+  could run with this pair, and nobody had confirmed it
+  ([#1066](https://github.com/tagrex/tagrex/issues/1066)).
 
 ### Changed
 
