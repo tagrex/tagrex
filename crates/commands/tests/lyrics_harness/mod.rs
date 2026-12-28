@@ -49,7 +49,9 @@ impl Library {
 
     pub fn open_with(name: &str, settings: SettingsDto) -> Self {
         let turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let base = crate::mka_fixture::temp_path("lyrics-files", name);
+        // Windows refuses a quotation mark and some other signs in the name of a folder.
+        let name = name.replace(|c: char| !c.is_alphanumeric() && c != '-', "_");
+        let base = crate::mka_fixture::temp_path("lyrics-files", &name);
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("library")).unwrap();
         // Resolved, so a path the app gives back compares equal in either
