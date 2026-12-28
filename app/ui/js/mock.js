@@ -1195,7 +1195,7 @@ function mockInvoke(cmd, args) {
     case "undo": {
       // `mockUndoTrouble` in the console brings one of these up: the paths that are
       // "missing" (#1078), "changed" for a later edit (#658), and "stops" for an
-      // undo that fails after its first rename (#1076).
+      // undo that fails after its first rename (#1076). "kept" is what the report names.
       const trouble = window.mockUndoTrouble || {};
       const refuse = (code, path, more = {}) =>
         Promise.reject({ message: { code, args: { path, ...more }, count: null }, text: `${code}: ${path}` });
@@ -1230,7 +1230,7 @@ function mockInvoke(cmd, args) {
           await new Promise((resolve) => setTimeout(resolve, 200));
         }
         // The paths the batch touched (#943), for the table to read again.
-        return { kept: [], missing, touched: folder ? [] : [...files, ...renamed.flat()], renamed };
+        return { kept: (args.mode === "keep_changed" && trouble.kept) || [], missing, touched: folder ? [] : [...files, ...renamed.flat()], renamed };
       })();
     }
     // Redo (#775): the batch undone last comes back on top of the history. The

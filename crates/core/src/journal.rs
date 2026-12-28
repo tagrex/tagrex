@@ -78,6 +78,11 @@ pub struct AppliedBatch {
     /// since, as it does for fields. Empty for a batch recorded before this
     /// existed; its images are put back without the check, as they always were.
     pub applied_covers: Vec<AppliedCovers>,
+    /// A fingerprint of each file the batch wrote and renamed, once it was written
+    /// (#1081): undo knows the file by it at its old name, and does not write into
+    /// another file that was saved there. Empty for a batch recorded before this
+    /// existed.
+    pub applied_files: Vec<AppliedFile>,
     /// Recorded before its first write and never finished (#659): the process
     /// stopped part-way through the apply. Undoing it puts back what it reached.
     pub interrupted: bool,
@@ -149,6 +154,20 @@ pub struct AppliedValue {
     pub field: TagField,
     /// `None` when the field read as absent.
     pub value: Option<String>,
+}
+
+/// One file as a batch left it (#1081).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppliedFile {
+    /// The rename target of the batch.
+    pub path: PathBuf,
+    pub digest: String,
+    /// Whether the digest was made from all of the file, not from samples.
+    pub whole: bool,
+    /// Nanoseconds since the Unix epoch.
+    pub modified_ns: i64,
+    /// An undo that stopped had put everything back into the file already.
+    pub put_back: bool,
 }
 
 /// The images of one file as a batch left them (#922): a fingerprint of the
@@ -261,6 +280,17 @@ pub trait UndoJournal {
         Ok(())
     }
 
+    /// Replace the fingerprints of a batch (#1081), for an undo that stopped: the
+    /// files are not as the batch left them any more, and the next undo has to know
+    /// them.
+    fn set_applied_files(
+        &mut self,
+        _id: BatchId,
+        _files: &[AppliedFile],
+    ) -> Result<(), JournalError> {
+        Ok(())
+    }
+
     /// Roll back a whole batch as a unit.
     fn rollback(&mut self, id: BatchId) -> Result<(), JournalError>;
 }
@@ -312,6 +342,17 @@ impl UndoJournal for VecJournal {
             interrupted: false,
             ..batch.clone()
         };
+        Ok(())
+    }
+
+    fn set_applied_files(
+        &mut self,
+        id: BatchId,
+        files: &[AppliedFile],
+    ) -> Result<(), JournalError> {
+        let mut batches = self.batches.iter_mut();
+        let stored = batches.find(|stored| stored.id == id);
+        stored.ok_or(JournalError::UnknownBatch(id))?.applied_files = files.to_vec();
         Ok(())
     }
 
@@ -589,6 +630,15 @@ impl SqliteJournal {
                  path     TEXT NOT NULL,
                  digest   TEXT NOT NULL
              );
+             CREATE TABLE IF NOT EXISTS applied_files (
+                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                 batch_id    INTEGER NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
+                 path        TEXT NOT NULL,
+                 digest      TEXT NOT NULL,
+                 whole       INTEGER NOT NULL,
+                 modified_ns INTEGER NOT NULL,
+                 put_back    INTEGER NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS id3v2_revisions (
                  id       INTEGER PRIMARY KEY AUTOINCREMENT,
                  batch_id INTEGER NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
@@ -684,6 +734,7 @@ impl SqliteJournal {
              CREATE INDEX IF NOT EXISTS idx_copy_stamps_batch ON copy_stamps(batch_id);
              CREATE INDEX IF NOT EXISTS idx_applied_values_batch ON applied_values(batch_id);
              CREATE INDEX IF NOT EXISTS idx_applied_covers_batch ON applied_covers(batch_id);
+             CREATE INDEX IF NOT EXISTS idx_applied_files_batch ON applied_files(batch_id);
              CREATE INDEX IF NOT EXISTS idx_id3v2_revisions_batch ON id3v2_revisions(batch_id);
              CREATE INDEX IF NOT EXISTS idx_stored_items_batch ON stored_items(batch_id);
              CREATE INDEX IF NOT EXISTS idx_id3v1_tags_batch ON id3v1_tags(batch_id);
@@ -969,6 +1020,21 @@ impl UndoJournal for SqliteJournal {
         Ok(())
     }
 
+    fn set_applied_files(
+        &mut self,
+        id: BatchId,
+        files: &[AppliedFile],
+    ) -> Result<(), JournalError> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "DELETE FROM applied_files WHERE batch_id = ?1",
+            rusqlite::params![id.0],
+        )?;
+        insert_applied_files(&tx, id.0, files)?;
+        tx.commit()?;
+        Ok(())
+    }
+
     fn retain_interrupted(
         &mut self,
         id: BatchId,
@@ -991,6 +1057,7 @@ impl UndoJournal for SqliteJournal {
             "copy_stamps",
             "applied_values",
             "applied_covers",
+            "applied_files",
         ] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE batch_id = ?1"),
@@ -1069,6 +1136,28 @@ fn insert_outcome(
         tx.execute(
             "INSERT INTO applied_covers (batch_id, path, digest) VALUES (?1, ?2, ?3)",
             rusqlite::params![batch_id, applied.path.to_string_lossy(), applied.digest],
+        )?;
+    }
+    insert_applied_files(tx, batch_id, &batch.applied_files)
+}
+
+fn insert_applied_files(
+    tx: &rusqlite::Transaction<'_>,
+    batch_id: i64,
+    files: &[AppliedFile],
+) -> Result<(), JournalError> {
+    for file in files {
+        tx.execute(
+            "INSERT INTO applied_files (batch_id, path, digest, whole, modified_ns, put_back) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            rusqlite::params![
+                batch_id,
+                file.path.to_string_lossy(),
+                file.digest,
+                file.whole,
+                file.modified_ns,
+                file.put_back
+            ],
         )?;
     }
     Ok(())
@@ -1167,6 +1256,7 @@ impl SqliteJournal {
             copy_stamps: self.load_copy_stamps(id)?,
             applied_values: self.load_applied_values(id)?,
             applied_covers: self.load_applied_covers(id)?,
+            applied_files: self.load_applied_files(id)?,
             id3v2_revisions: self.load_id3v2_revisions(id)?,
             stored_items: self.load_stored_items(id)?,
             id3v1_tags: self.load_id3v1_tags(id)?,
@@ -1237,6 +1327,23 @@ impl SqliteJournal {
             Ok(AppliedCovers {
                 path: PathBuf::from(row.get::<_, String>(0)?),
                 digest: row.get::<_, String>(1)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    fn load_applied_files(&self, batch_id: i64) -> Result<Vec<AppliedFile>, JournalError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT path, digest, whole, modified_ns, put_back FROM applied_files \
+             WHERE batch_id = ?1 ORDER BY id",
+        )?;
+        let rows = stmt.query_map(rusqlite::params![batch_id], |row| {
+            Ok(AppliedFile {
+                path: PathBuf::from(row.get::<_, String>(0)?),
+                digest: row.get(1)?,
+                whole: row.get(2)?,
+                modified_ns: row.get(3)?,
+                put_back: row.get(4)?,
             })
         })?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)

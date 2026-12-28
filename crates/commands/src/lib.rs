@@ -1953,7 +1953,8 @@ pub struct UndoReportDto {
     /// after (#1075): the table keeps their place and their selection by it.
     #[serde(default)]
     pub renamed: Vec<(String, String)>,
-    /// The files the undo left out because they are no longer there (#1078).
+    /// The files the undo left out because they are no longer there (#1078), and the
+    /// originals of the copies that stayed (#1080).
     #[serde(default)]
     pub missing: Vec<String>,
 }
@@ -1978,6 +1979,10 @@ impl From<&UndoReport> for UndoReportDto {
                 .chain(report.kept_covers.iter().map(|path| KeptFieldDto {
                     path: path.to_string_lossy().into_owned(),
                     field: "cover".to_string(),
+                }))
+                .chain(report.kept_blocks.iter().map(|path| KeptFieldDto {
+                    path: path.to_string_lossy().into_owned(),
+                    field: "tag_blocks".to_string(),
                 }))
                 .collect(),
             touched: Vec::new(),
@@ -7303,6 +7308,7 @@ impl App {
             Some(plan)
                 if report.kept.is_empty()
                     && report.kept_covers.is_empty()
+                    && report.kept_blocks.is_empty()
                     && report.missing.is_empty() =>
             {
                 self.redo_plans.push(plan)
@@ -9912,6 +9918,7 @@ mod tests {
             copy_stamps: Vec::new(),
             applied_values: Vec::new(),
             applied_covers: Vec::new(),
+            applied_files: Vec::new(),
             interrupted: false,
             id3v2_revisions: Vec::new(),
             stored_items: Vec::new(),

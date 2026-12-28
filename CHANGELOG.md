@@ -72,6 +72,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   ([#1078](https://github.com/tagrex/tagrex/issues/1078)).
 - The card with the file details shows the whole file name when the table cuts it off
   ([#1079](https://github.com/tagrex/tagrex/issues/1079)).
+- Undo does not remove a copy when its original is gone. Before, the undo deleted the
+  last file. TagRex now asks, and the copy stays
+  ([#1080](https://github.com/tagrex/tagrex/issues/1080)).
+- Undo does not write the tags of a deleted file into another file that was saved
+  under its old name. TagRex now asks first
+  ([#1081](https://github.com/tagrex/tagrex/issues/1081)).
 
 ### Changed
 

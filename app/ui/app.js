@@ -3053,7 +3053,7 @@ function undoKeptParts(kept) {
   for (const { path, field } of kept) {
     if (!byFile.has(path)) byFile.set(path, []);
     const label = field.startsWith("custom:") ? field.slice("custom:".length) : fieldLabel(field);
-    byFile.get(path).push(label);
+    byFile.get(path).push(field === "tag_blocks" ? msg("undo.tagBlocks") : label);
   }
   if (kept.length === 0) return [];
   const parts = [{ text: tn("app.undidKept", kept.length), keep: true }];
@@ -3088,6 +3088,8 @@ async function undoAsking(batchId) {
       await beginUndoProgress();
       return { ...(await invoke("undo", { batchId, ...answers })), forgotten };
     } catch (e) {
+      // One that stopped part-way has changed files, so the table comes first.
+      if (e && e.failure && e.failure.renamed) throw e;
       const failure = e && e.failure && e.failure.message;
       const subject = fileName((failure && failure.args && failure.args.path) || "");
       if (failure && failure.code === "error.plan.fileMissing" && !answers.skipMissing) {
