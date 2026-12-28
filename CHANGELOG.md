@@ -91,6 +91,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Undo gives a removed ID3v1 or APE block its own old values back. Before, the block
   got the values of the ID3v2 tag, and Redo was not possible
   ([#1085](https://github.com/tagrex/tagrex/issues/1085)).
+- Undo puts back a removed ID3v2 block of a FLAC, Musepack or Monkey's Audio file, and
+  a removed ID3v1 block of a Musepack file. Before, this undo always failed, the block
+  was lost, and older changes could not be undone. The images of a block that undo
+  builds again keep their order
+  ([#1086](https://github.com/tagrex/tagrex/issues/1086)).
 
 ### Changed
 

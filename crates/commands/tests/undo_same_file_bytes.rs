@@ -14,10 +14,10 @@ mod write_limit;
 
 use std::path::Path;
 
-use audio_harness::Format::{Aac, MonkeysAudio, Mp3, WavPack};
+use audio_harness::Format::{Aac, Flac, MonkeysAudio, Mp3, Musepack7, Musepack8, WavPack};
 use audio_harness::{file, later, run, set_modified, short, undo, Tags, STRICT};
 use lyrics_harness::*;
-use tagrex_core::model::TagField;
+use tagrex_core::model::{CoverArt, CoverKind, Id3v2Revision, TagBlockKind, TagEngine, TagField};
 use undo_harness::*;
 
 /// An ID3v1 tag with values of its own, with `pad` after each of them.
@@ -188,4 +188,34 @@ fn an_interrupted_batch_gives_the_id3v1_tag_its_own_values_back() {
     library.restart();
     undo(&mut library.app, id, STRICT, "interrupted");
     assert!(ends_with(&path, &tag));
+}
+
+/// The journal has the images of a block apart from it when the file read as MP3 at the
+/// removal. A Musepack stream without a signature can do so while a tag is before it, and
+/// then it is Musepack again at the undo (#1086).
+#[test]
+fn a_block_without_its_images_has_them_back_in_a_file_that_only_reads_id3v2() {
+    let library = Library::open("same-images-apart");
+    let frame = b"TIT2\0\0\0\x0a\0\0\0Old title";
+    let block = [b"ID3\x03\0\0\0\0\0\x14".as_slice(), frame].concat();
+    let image = CoverArt {
+        mime: "image/jpeg".to_string(),
+        data: mka_fixture::jpeg_of_len(6, 2000),
+        kind: CoverKind::default(),
+        description: String::new(),
+    };
+    let revision = Some(Id3v2Revision::V3);
+    for format in [Flac, Musepack7, Musepack8, MonkeysAudio] {
+        let bytes = file(format, &short(format), &Tags::by("Main"));
+        let path = library.file(&format.file_name(), &bytes);
+        let images = [image.clone()];
+        TagEngine::restore_id3v2_bytes(&path, &block, &images, revision).unwrap();
+        let back = TagEngine::read_block(&path, TagBlockKind::Id3v2).unwrap();
+        let back = back.unwrap();
+        assert_eq!(back.tags[&TagField::Title], "Old title", "{format:?}");
+        assert_eq!(back.covers.len(), 1, "{format:?}");
+        assert_eq!(back.covers[0].data, image.data, "{format:?}");
+        assert!(std::fs::read(&path).unwrap().starts_with(b"ID3\x03"));
+        assert!(ends_with(&path, &bytes), "{format:?}");
+    }
 }

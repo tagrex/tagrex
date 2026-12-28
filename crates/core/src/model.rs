@@ -3602,6 +3602,10 @@ impl TagEngine {
     /// [`TagBlockContent::covers`], and leaving them in would make an
     /// artwork-heavy selection pay for its covers twice — once here and once
     /// there. [`restore_id3v2_bytes`](Self::restore_id3v2_bytes) puts them back.
+    ///
+    /// Where the backend only reads an ID3v2 block (FLAC, Musepack, Monkey's Audio),
+    /// these are the bytes of the file, pictures included: nothing else can write the
+    /// block there (#1086).
     pub fn dump_id3v2(path: &Path) -> Result<Option<Vec<u8>>, TagIoError> {
         guarded(path, || {
             if is_matroska(path)? {
@@ -3610,6 +3614,9 @@ impl TagEngine {
             let Some(container) = container_of(path)? else {
                 return Ok(None);
             };
+            if has_read_only_id3v2(container) {
+                return raw_id3v2_block(path, container);
+            }
             let Some(mut tag) = read_id3v2(path, container, custom_item_options())? else {
                 return Ok(None);
             };
@@ -3653,6 +3660,30 @@ impl TagEngine {
             if is_matroska(path)? {
                 return Err(matroska_not_writable(path));
             }
+            if let Some(container) = container_of(path)?.filter(|it| has_read_only_id3v2(*it)) {
+                return safe_write(path, || {
+                    // Before the removal the file can have been one of another kind: a
+                    // Musepack stream without a signature reads as MP3 after a tag. The
+                    // block then has no pictures (#1086).
+                    let block = parse_id3v2_block(bytes).filter(|tag| {
+                        let mut frames = tag.into_iter();
+                        !covers.is_empty() && !frames.any(|it| matches!(it, Frame::Picture(_)))
+                    });
+                    let Some(mut tag) = block else {
+                        return put_id3v2_in_front(path, container, bytes);
+                    };
+                    keep_timestamp_text(&mut tag, bytes);
+                    keep_links(&mut tag, bytes);
+                    for cover in covers {
+                        tag.insert_picture(picture_from_cover(cover));
+                    }
+                    let options = match revision {
+                        Some(revision) => write_options().use_id3v23(revision == Id3v2Revision::V3),
+                        None => id3_write_options(),
+                    };
+                    put_id3v2_in_front(path, container, &id3v2_bytes(&tag, options)?)
+                });
+            }
             safe_write(path, || {
                 ensure_audio_after_tags(path)?;
                 ensure_mp4_layout_the_writer_keeps(path)?;
@@ -3662,24 +3693,12 @@ impl TagEngine {
                 ensure_no_id3v1_inside_an_ape_marker(path)?;
                 pad_ape_tag_misread_as_id3v1(path)?;
                 drop_id3v2_extended_header(path)?;
-                // A block journaled before #648 can still carry its extended header.
-                let mut synthetic =
-                    without_id3v2_extended_header(bytes).unwrap_or_else(|| bytes.to_vec());
-                let mut silence = vec![0xFF, 0xFB, 0x90, 0x00];
-                silence.resize(SILENT_MPEG_FRAME_LEN, 0);
-                for _ in 0..SILENT_MPEG_FRAMES {
-                    synthetic.extend_from_slice(&silence);
-                }
-                // With the pictures, so those of a chapter frame come back (#1022).
                 // The tag's own pictures are `covers`, whatever the block holds.
-                let mut tag = MpegFile::read_from(&mut Cursor::new(synthetic), tag_only_options())?
-                    .id3v2()
-                    .cloned()
-                    .ok_or_else(|| {
-                        TagIoError::UnsupportedFormat(
-                            "the journaled ID3v2 block did not parse".to_string(),
-                        )
-                    })?;
+                let mut tag = parse_id3v2_block(bytes).ok_or_else(|| {
+                    TagIoError::UnsupportedFormat(
+                        "the journaled ID3v2 block did not parse".to_string(),
+                    )
+                })?;
                 tag.retain(|frame| !matches!(frame, Frame::Picture(_)));
                 // The parse just now trims a timestamp the same way a file read does;
                 // the bytes still hold its text (#504).
@@ -4202,6 +4221,12 @@ impl TagEngine {
         if tag.len() != 128 || &tag[..3] != b"TAG" {
             return Ok(());
         }
+        // No write keeps the tag in step in the other formats.
+        let container = guarded(path, || container_of(path))?;
+        let kept = match container {
+            Some(FileType::Mpeg | FileType::Aac) => kept,
+            _ => &[],
+        };
         if has_id3v1(path)? && kept.is_empty() {
             return Ok(());
         }
@@ -4210,9 +4235,10 @@ impl TagEngine {
 
     /// The write of [`put_back_id3v1`](Self::put_back_id3v1).
     fn add_id3v1(path: &Path, tag: &[u8], kept: &[TagField]) -> Result<(), TagIoError> {
-        use std::io::Write;
+        use std::io::{Seek, SeekFrom, Write};
         if !has_id3v1(path)? {
-            let mut file = std::fs::OpenOptions::new().append(true).open(path)?;
+            let mut file = std::fs::OpenOptions::new().write(true).open(path)?;
+            file.seek(SeekFrom::End(0))?;
             file.write_all(tag)?;
             file.sync_all()?;
         }
@@ -4354,7 +4380,13 @@ impl TagEngine {
                             )));
                         }
                         order_frames(&mut id3, None);
+                        order_pictures(&mut id3, &content.covers);
                         match container_of(path)? {
+                            // Only the undo of a batch that has no bytes of the block.
+                            Some(container) if has_read_only_id3v2(container) => {
+                                let bytes = id3v2_bytes(&id3, options)?;
+                                put_id3v2_in_front(path, container, &bytes)?;
+                            }
                             Some(container) => save_id3v2_tag_with(path, container, &id3, options)?,
                             None => id3.save_to_path(path, options)?,
                         }
@@ -4410,6 +4442,19 @@ impl TagEngine {
                         }
                         keep_unread_ilst_atoms(path, &mut ilst)?;
                         ilst.save_to_path(path, options)?;
+                    }
+                    // The backend reads an ID3v1 tag there, but does not write one, or not
+                    // when an ID3v2 block is at the start of a WavPack file (#1086).
+                    TagBlockKind::Id3v1
+                        if matches!(
+                            container_of(path)?,
+                            Some(FileType::Mpc | FileType::WavPack)
+                        ) =>
+                    {
+                        let mut bytes = Vec::new();
+                        Id3v1Tag::from(tag).dump_to(&mut bytes, options)?;
+                        remove_id3v1(path)?;
+                        Self::add_id3v1(path, &bytes, &[])?;
                     }
                     _ => tag.save_to_path(path, options)?,
                 }
@@ -5807,6 +5852,28 @@ fn order_frames(tag: &mut Id3v2Tag, original: Option<&Id3v2Tag>) {
     }
 }
 
+/// Put a tag's pictures in the order of `covers`, at the place of the first one.
+/// [`order_frames`] sorts them, and the undo of an older batch then gave the images
+/// back in another order, which the redo took for a change of the file (#1086).
+fn order_pictures(tag: &mut Id3v2Tag, covers: &[CoverArt]) {
+    let mut pictures = Id3v2Tag::new();
+    for cover in covers {
+        pictures.insert_picture(picture_from_cover(cover));
+    }
+    let mut pictures = Some(pictures);
+    let frames: Vec<Frame<'static>> = (&*tag).into_iter().cloned().collect();
+    tag.retain(|_| false);
+    for frame in frames {
+        if !matches!(frame, Frame::Picture(_)) {
+            tag.insert(frame);
+        } else if let Some(pictures) = pictures.take() {
+            for picture in pictures {
+                tag.insert(picture);
+            }
+        }
+    }
+}
+
 /// Put an `ilst`'s atoms in a stable order before it is written (#665), the
 /// way [`order_frames`] does for ID3v2: the backend's conversion hands them
 /// over in no fixed order, so every save moved them around and one that
@@ -5873,24 +5940,13 @@ fn save_id3v2_tag_with(
     tag: &Id3v2Tag,
     options: WriteOptions,
 ) -> Result<(), TagIoError> {
-    let tag = &flagged_as_written(tag);
-    // What a 2.3 write would drop, put back into the block it produces (#667).
-    // The options say which revision only through equality: no getter.
-    let dropped = if options == { options }.use_id3v23(true) {
-        frames_dropped_from_v23(tag, options)
-    } else {
-        Vec::new()
-    };
-    if matches!(container, FileType::Aiff | FileType::Wav) {
-        let mut bytes = Vec::new();
-        tag.dump_to(&mut bytes, options)?;
-        if let Some(spliced) = splice_v23_frames(&bytes, &dropped) {
-            bytes = spliced;
-        }
-        if write_iff_id3(path, Some(&bytes))? {
-            return Ok(());
-        }
+    if matches!(container, FileType::Aiff | FileType::Wav)
+        && write_iff_id3(path, Some(&id3v2_bytes(tag, options)?))?
+    {
+        return Ok(());
     }
+    let tag = &flagged_as_written(tag);
+    let dropped = dropped_by(options, tag);
     tag.save_to_path(path, options)?;
     if !dropped.is_empty() && matches!(container, FileType::Mpeg | FileType::Aac) {
         let raw = std::fs::read(path)?;
@@ -5906,6 +5962,58 @@ fn save_id3v2_tag_with(
         }
     }
     Ok(())
+}
+
+/// What a write of `tag` with `options` would drop, for the caller to put back into
+/// the block it produces (#667).
+fn dropped_by(options: WriteOptions, tag: &Id3v2Tag) -> Vec<([u8; 4], Vec<u8>)> {
+    // The options say which revision only through equality: no getter.
+    if options == { options }.use_id3v23(true) {
+        frames_dropped_from_v23(tag, options)
+    } else {
+        Vec::new()
+    }
+}
+
+/// The ID3v2 block that a write of `tag` produces.
+fn id3v2_bytes(tag: &Id3v2Tag, options: WriteOptions) -> Result<Vec<u8>, TagIoError> {
+    let tag = flagged_as_written(tag);
+    let mut bytes = Vec::new();
+    tag.dump_to(&mut bytes, options)?;
+    let dropped = dropped_by(options, &tag);
+    Ok(splice_v23_frames(&bytes, &dropped).unwrap_or(bytes))
+}
+
+/// The journaled ID3v2 block `bytes` as a tag, with the pictures, so those of a chapter
+/// frame come back (#1022).
+fn parse_id3v2_block(bytes: &[u8]) -> Option<Id3v2Tag> {
+    // A block journaled before #648 can still carry its extended header.
+    let mut synthetic = without_id3v2_extended_header(bytes).unwrap_or_else(|| bytes.to_vec());
+    let mut silence = vec![0xFF, 0xFB, 0x90, 0x00];
+    silence.resize(SILENT_MPEG_FRAME_LEN, 0);
+    for _ in 0..SILENT_MPEG_FRAMES {
+        synthetic.extend_from_slice(&silence);
+    }
+    let file = MpegFile::read_from(&mut Cursor::new(synthetic), tag_only_options()).ok()?;
+    file.id3v2().cloned()
+}
+
+/// Whether the backend reads an ID3v2 block in this container, but does not write one
+/// (#1086). Other programs put them there, at the start of the file.
+fn has_read_only_id3v2(container: FileType) -> bool {
+    matches!(container, FileType::Flac | FileType::Ape | FileType::Mpc)
+}
+
+/// Put `block` at the start of the file at `path`, in the place of an ID3v2 block that is
+/// there: a file with two of them is not read any more. Nothing is written when it is
+/// there already.
+fn put_id3v2_in_front(path: &Path, container: FileType, block: &[u8]) -> Result<(), TagIoError> {
+    let there = raw_id3v2_block(path, container)?.map_or(0, |there| there.len());
+    let now = std::fs::read(path)?;
+    if now[..there] == *block {
+        return Ok(());
+    }
+    rewrite_in_place(path, &now, &[block, &now[there..]].concat())
 }
 
 /// `tag` with flags that say what the backend is about to write: plain data
@@ -6308,14 +6416,15 @@ fn is_timestamp_frame_id(id: &str) -> bool {
 }
 
 /// The file's ID3v2 block as it sits on disk, header included: at the start of
-/// an MP3 or AAC stream, or the `ID3 ` chunk of an AIFF or a WAV. Read by
+/// an MP3 or AAC stream, or of a file the backend only reads one in
+/// ([`has_read_only_id3v2`]), or the `ID3 ` chunk of an AIFF or a WAV. Read by
 /// seeking, so the audio is never loaded.
 fn raw_id3v2_block(path: &Path, container: FileType) -> Result<Option<Vec<u8>>, TagIoError> {
     use std::io::{Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path)?;
     let mut header = [0u8; 12];
     match container {
-        FileType::Mpeg | FileType::Aac => {
+        FileType::Mpeg | FileType::Aac | FileType::Flac | FileType::Ape | FileType::Mpc => {
             if file.read_exact(&mut header[..10]).is_err() || &header[..3] != b"ID3" {
                 return Ok(None);
             }
