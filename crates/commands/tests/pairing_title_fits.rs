@@ -453,14 +453,18 @@ fn an_isrc_pair_fits_only_when_its_title_does() {
 fn a_pair_by_length_at_another_position_does_not_fit_with_an_unrelated_title() {
     let library = Library::open("length-moved");
     let files = [library.flac("a.flac", 20, "1", "Nothing Alike")];
-    let tracks = [
-        track("1", "Morning Train", 40),
-        track("2", "Evening Boat", 20),
-    ];
-    assert_eq!(
-        rows(&library.pair(&files, &tracks)),
-        [Some((1, "length-moved", false, false))]
-    );
+    // The number of the file says track 1. The pair waits, except when the length
+    // of that track is more than 60 seconds off (#1069).
+    for (secs, waits) in [(40, true), (81, false)] {
+        let tracks = [
+            track("1", "Morning Train", secs),
+            track("2", "Evening Boat", 20),
+        ];
+        assert_eq!(
+            rows(&library.pair(&files, &tracks)),
+            [Some((1, "length-moved", waits, false))]
+        );
+    }
 }
 
 #[test]

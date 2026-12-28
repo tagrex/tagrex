@@ -1,0 +1,17 @@
+{
+  "name": "a length at another position waits when the number says another free track",
+  "files": [
+    { "title": "", "track": "2", "disc": "", "folder": "Album", "secs": 219 },
+    { "title": "", "track": "4", "disc": "", "folder": "Album", "secs": 300 }
+  ],
+  "tracks": [
+    { "position": "1", "title": "Morning Train", "secs": 216 },
+    { "position": "2", "title": "Night Drive", "secs": 180 },
+    { "position": "3", "title": "Harbour", "secs": 341 },
+    { "position": "4", "title": "Evening Boat", "secs": 300 }
+  ],
+  "expect": [
+    { "track": 0, "basis": "length-moved", "waits": true },
+    { "track": 3, "basis": "length", "waits": false }
+  ]
+}

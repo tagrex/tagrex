@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   about a file that an earlier answer moved to another track. Before, the import
   could run with this pair, and nobody had confirmed it
   ([#1066](https://github.com/tagrex/tagrex/issues/1066)).
+- Auto-match asks you when the length of a file fits one track and its track number
+  says another free track. Before, the file got the track of the length without a
+  warning, also when the release stated a wrong length. The bar offers both tracks
+  ([#1069](https://github.com/tagrex/tagrex/issues/1069)).
 
 ### Changed
 

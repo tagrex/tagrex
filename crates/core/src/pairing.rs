@@ -41,7 +41,9 @@
 //!    track disagree with the lengths, and both wait.
 //! 6. **Length at another position**, when exactly one free track fits. On a
 //!    vinyl release that pair waits, since vinyl lengths are often far off. When
-//!    the title clearly fits another track, which is taken, the two disagree.
+//!    the title clearly fits another track, which is taken, the two disagree. When
+//!    the number of the file says another free track, the pair waits too: the
+//!    release may state a wrong length (#1069).
 //! 7. **Track number**: the free track at the file's position. Always waits.
 //! 8. **Files without a known disc**, on any disc: by ISRC, by title, or else
 //!    by the only free track whose length fits, and that pair waits. They have no
@@ -121,6 +123,9 @@ pub enum Basis {
     Title { close: bool, moved: bool },
     /// The only free track whose length fits, at another position.
     LengthMoved,
+    /// The same, but the number of the file says another free track, and the
+    /// lengths do not rule that one out (#1069).
+    LengthNotNumber { by_number: usize },
     /// The only free track whose length fits a file without a known disc
     /// (#1061).
     LengthNoDisc,
@@ -611,7 +616,10 @@ fn pair_disc(
         }
     }
 
-    // Length at another position, only when exactly one free track fits.
+    // Length at another position, only when exactly one free track fits. The
+    // number of the file can say another track that is free here: of two files
+    // whose numbers cross, the first must not hide the question of the second.
+    let taken = used.clone();
     for &i in fi {
         if pairs[i].is_some() {
             continue;
@@ -629,12 +637,22 @@ fn pair_disc(
                     by_title,
                     partner: None,
                 },
-                None => Basis::LengthMoved,
+                None => {
+                    let number = positions.get(&i).copied().filter(|&own| {
+                        own != j
+                            && !taken.contains(&own)
+                            && ctx.apart(i, own).is_none_or(|secs| secs <= FAR_LENGTH_SECS)
+                    });
+                    match number {
+                        Some(by_number) => Basis::LengthNotNumber { by_number },
+                        None => Basis::LengthMoved,
+                    }
+                }
             };
             pairs[i] = Some(Pair {
                 track: j,
                 basis,
-                waits: vinyl || named.is_some(),
+                waits: vinyl || basis != Basis::LengthMoved,
                 doubt: None,
             });
             used.insert(j);

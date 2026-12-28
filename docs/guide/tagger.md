@@ -345,6 +345,9 @@ waits for you. These pairs wait:
 - A pair that only the track number supports.
 - A pair where the length fits one track and the title fits another, also when
   another file has the track of the title.
+- A pair by length at another position when the track number of the file says
+  another free track, and the lengths do not rule that track out. The length on the
+  source can be wrong.
 - A vinyl pair by length at another position. Vinyl lengths are often wrong on
   the source.
 - A pair by title when several tracks have this title, and the length and the
@@ -360,8 +363,9 @@ waits for you. These pairs wait:
 A pair that waits has a mark on its row. A bar above the tracklist counts the
 pairs to check, says why each one waits, and moves from one to the next. Click
 **Keep pair** or **Unpair**. When the length and the title disagree, click
-**Pair by length** or **Pair by title**. **Import** does not run until you
-settle every pair.
+**Pair by length** or **Pair by title**. When the length and the track number
+disagree, click **Pair by length** or **Pair by number**. **Import** does not run
+until you settle every pair.
 
 ### Label · cat#
 

@@ -20,6 +20,7 @@ import { mediaKind } from "./vinyl.js";
 import { catnoQuery, compactCatno, hitsCarryCatno, parseFolderName, splitCatnoQuery } from "./foldername.js";
 import { cutsUnsure, fitChips, fitScore, pairingCounts, sharedYear } from "./releasefit.js";
 import { fillEmptyPlan } from "./fillempty.js";
+import { answerPair } from "./pairanswer.js";
 import { releaseTrackRefs } from "./releaserefs.js";
 import {
   edits,
@@ -2280,6 +2281,7 @@ async function autoMatchToRelease(card) {
           basis: pair.basis,
           byLength: pair.by_length ?? null,
           byTitle: pair.by_title ?? null,
+          byNumber: pair.by_number ?? null,
           noDisc: !!pair.no_disc,
           sameTitle: !!pair.same_title,
           lengthFar: !!pair.length_far,
@@ -2378,6 +2380,7 @@ function waitReason(state, i, wait) {
   if (wait.sameTitle) return t("pair.why.sameTitle");
   if (wait.lengthFar) return t("pair.why.lengthFar");
   if (wait.sameFileTitle) return t("pair.why.sameFileTitle");
+  if (wait.byNumber != null) return t("pair.why.lengthNotNumber", { length: pos(wait.byLength), number: pos(wait.byNumber) });
   switch (wait.basis) {
     case "number":
       return t("pair.why.number");
@@ -2420,7 +2423,10 @@ function renderWaitBar(card) {
     wait.basis === "disagree"
       ? `<button class="btn-sm" data-act="wait-length">${t("pair.byLength")}</button>
          <button class="btn-sm" data-act="wait-title">${t("pair.byTitle")}</button>`
-      : `<button class="btn-sm" data-act="wait-keep">${t("pair.keep")}</button>
+      : wait.byNumber != null
+        ? `<button class="btn-sm" data-act="wait-length">${t("pair.byLength")}</button>
+         <button class="btn-sm" data-act="wait-number">${t("pair.byNumber")}</button>`
+        : `<button class="btn-sm" data-act="wait-keep">${t("pair.keep")}</button>
          <button class="btn-sm" data-act="wait-unpair">${t("pair.unpair")}</button>`;
   const nav =
     waiting.length > 1
@@ -2475,50 +2481,11 @@ function reapplyEngineMatch(card) {
   renderWaitBar(card);
 }
 
-// The user settles the waiting pair of track `i`.
-//   keep    the pair stays as it is
-//   unpair  the file takes no track and keeps its tags
-//   length / title   a pair whose length and title disagree goes to the track
-//           that one points to; a file already there takes the track this one
-//           leaves, and waits in turn unless that is exactly its own other choice
+// The user settles the waiting pair of track `i` (pairanswer.js has the rules).
 function resolveWait(card, i, how) {
   const state = tracklistState.get(card);
-  const wait = state?.waits.get(i);
-  if (!state?.match || !wait) return;
-  const { match } = state;
-  if (how === "keep") {
-    state.waits.delete(i);
-    // A swap is one question about two files: keeping one keeps both.
-    if (wait.partner) {
-      for (const [k, w] of state.waits) if (w.path === wait.partner && w.partner === wait.path) state.waits.delete(k);
-    }
-  } else if (how === "unpair") {
-    state.waits.delete(i);
-    match.pairs = match.pairs.filter((p) => p.track !== i);
-    match.unmatched.push(wait.path);
-  } else {
-    const target = how === "length" ? wait.byLength : wait.byTitle;
-    state.waits.delete(i);
-    if (target !== i && target != null) {
-      const mine = match.pairs.find((p) => p.track === i);
-      const other = match.pairs.find((p) => p.track === target);
-      mine.track = target;
-      if (other) {
-        other.track = i;
-        const theirs = state.waits.get(target);
-        state.waits.delete(target);
-        // The other file was asked the mirror question (a swap, or two pairs
-        // whose length and title cross): this answer settles it too.
-        const settled =
-          theirs && theirs.basis === "disagree" && (theirs.byLength === i || theirs.byTitle === i);
-        if (!settled) state.waits.set(i, { path: other.path, basis: "moved", byLength: null, byTitle: null, partner: null });
-      }
-    } else if (wait.partner) {
-      // The file stays; so does its partner in the swap, unless another answer
-      // has moved the partner and it waits for that now (#1066).
-      for (const [k, w] of state.waits) if (w.path === wait.partner && w.partner === wait.path) state.waits.delete(k);
-    }
-  }
+  if (!state?.match || !state.waits.has(i)) return;
+  answerPair(state, i, how);
   reapplyEngineMatch(card);
   if (!state.waits.size) toast(t("pair.allSettled"));
 }
@@ -2955,7 +2922,9 @@ el("release-list").addEventListener("click", (e) => {
     saveReleaseImages(card, act === "save-all");
   } else if (act === "import") {
     importRelease(card);
-  } else if (act === "wait-keep" || act === "wait-unpair" || act === "wait-length" || act === "wait-title") {
+  } else if (
+    act === "wait-keep" || act === "wait-unpair" || act === "wait-length" || act === "wait-title" || act === "wait-number"
+  ) {
     const state = tracklistState.get(card);
     if (state) resolveWait(card, state.focus, act.slice(5));
   } else if (act === "wait-prev" || act === "wait-next") {

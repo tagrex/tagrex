@@ -2182,6 +2182,10 @@ pub struct PairDto {
     /// neither the length nor the number says which one it is (#1065).
     #[serde(default)]
     pub same_file_title: bool,
+    /// For a `length-moved` that waits because the number of the file says
+    /// another track (#1069): that track. `by_length` is then this one.
+    #[serde(default)]
+    pub by_number: Option<usize>,
     /// For `disagree`: the track the length fits and the one the title fits.
     #[serde(default)]
     pub by_length: Option<usize>,
@@ -7444,6 +7448,9 @@ impl App {
                         pairing::Basis::LengthMoved | pairing::Basis::LengthNoDisc => {
                             ("length-moved", None, None, None)
                         }
+                        pairing::Basis::LengthNotNumber { .. } => {
+                            ("length-moved", Some(pair.track), None, None)
+                        }
                         pairing::Basis::Disagree {
                             by_length,
                             by_title,
@@ -7465,6 +7472,10 @@ impl App {
                         same_title: pair.doubt == Some(pairing::TitleDoubt::Shared),
                         length_far: pair.doubt == Some(pairing::TitleDoubt::LengthFar),
                         same_file_title: pair.doubt == Some(pairing::TitleDoubt::Rival),
+                        by_number: match pair.basis {
+                            pairing::Basis::LengthNotNumber { by_number } => Some(by_number),
+                            _ => None,
+                        },
                         by_length,
                         by_title,
                         partner,
