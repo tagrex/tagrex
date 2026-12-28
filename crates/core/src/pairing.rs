@@ -38,7 +38,7 @@
 //!    settles it, the pair waits if a part of a disc is selected (#1065). Another
 //!    copy does not take the next similar title, on a whole disc too (#1071).
 //! 5. **Swap check**: two title pairs whose lengths each fit the other's
-//!    track disagree with the lengths, and both wait.
+//!    track, and not their own (#1073), disagree with the lengths, and both wait.
 //! 6. **Length at another position**, when exactly one free track fits. On a
 //!    vinyl release that pair waits, since vinyl lengths are often far off. When
 //!    the title clearly fits another track, which is taken, the two disagree. When
@@ -583,7 +583,9 @@ fn pair_disc(
         }
     }
 
-    // Swap check: two title pairs whose lengths fit each other's track.
+    // Swap check: two title pairs whose lengths fit each other's track. A length
+    // that fits its own track as well speaks for the titles, whichever of the two
+    // files it is (#1073).
     let title_pairs: Vec<usize> = fi
         .iter()
         .copied()
@@ -601,7 +603,7 @@ fn pair_disc(
     for (n, &a) in title_pairs.iter().enumerate() {
         for &b in &title_pairs[n + 1..] {
             let (ja, jb) = (pairs[a].unwrap().track, pairs[b].unwrap().track);
-            if ctx.tracks[ja].secs.is_none() || ctx.tracks[jb].secs.is_none() || ctx.near(a, ja) {
+            if ctx.near(a, ja) || ctx.near(b, jb) {
                 continue;
             }
             if ctx.near(a, jb) && ctx.near(b, ja) {
@@ -609,6 +611,12 @@ fn pair_disc(
             }
         }
     }
+    // A file can be in two swaps and names one partner. Which one it is depends on
+    // the tracks, not on the order of the files (#1073).
+    swaps.sort_by_key(|&(a, b)| {
+        let (ja, jb) = (pairs[a].unwrap().track, pairs[b].unwrap().track);
+        std::cmp::Reverse((ja.min(jb), ja.max(jb)))
+    });
     for (a, b) in swaps {
         let (ja, jb) = (pairs[a].unwrap().track, pairs[b].unwrap().track);
         for (me, mine, other, theirs) in [(a, ja, b, jb), (b, jb, a, ja)] {

@@ -1,0 +1,21 @@
+{
+  "name": "two title pairs are no swap when one length fits its own track, in either order",
+  "files": [
+    { "title": "Gamma", "track": "", "secs": 303 },
+    { "title": "Delta", "track": "", "secs": 301 },
+    { "title": "Beta", "track": "", "secs": 201 },
+    { "title": "Alpha", "track": "", "secs": 203 }
+  ],
+  "tracks": [
+    { "position": "1", "title": "Alpha", "secs": 200 },
+    { "position": "2", "title": "Beta", "secs": 205 },
+    { "position": "3", "title": "Delta", "secs": 305 },
+    { "position": "4", "title": "Gamma", "secs": 300 }
+  ],
+  "expect": [
+    { "track": 3, "basis": "moved-title", "waits": false },
+    { "track": 2, "basis": "moved-title", "waits": false },
+    { "track": 1, "basis": "moved-title", "waits": false },
+    { "track": 0, "basis": "moved-title", "waits": false }
+  ]
+}

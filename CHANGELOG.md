@@ -52,6 +52,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   warning. A file whose length fits several tracks also waits when the other files
   leave only one of them
   ([#1072](https://github.com/tagrex/tagrex/issues/1072)).
+- The check for two tracks that changed places does not depend on the order of the
+  files. When the length of one of the two files fits the track of its title,
+  Auto-match does not ask about them
+  ([#1073](https://github.com/tagrex/tagrex/issues/1073)).
 
 ### Changed
 
