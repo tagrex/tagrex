@@ -14,8 +14,10 @@ mod write_limit;
 
 use std::path::Path;
 
+#[cfg(unix)]
+use audio_harness::run;
 use audio_harness::Format::{Aac, Flac, MonkeysAudio, Mp3, Musepack7, Musepack8, WavPack};
-use audio_harness::{file, later, run, set_modified, short, undo, Tags, STRICT};
+use audio_harness::{file, later, set_modified, short, undo, Tags, STRICT};
 use lyrics_harness::*;
 use tagrex_core::model::{CoverArt, CoverKind, Id3v2Revision, TagBlockKind, TagEngine, TagField};
 use undo_harness::*;
