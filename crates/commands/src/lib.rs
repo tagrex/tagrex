@@ -9919,6 +9919,8 @@ mod tests {
             applied_values: Vec::new(),
             applied_covers: Vec::new(),
             applied_files: Vec::new(),
+            applied_audio: Vec::new(),
+            original_stamps: Vec::new(),
             interrupted: false,
             id3v2_revisions: Vec::new(),
             stored_items: Vec::new(),

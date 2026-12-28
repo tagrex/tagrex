@@ -78,6 +78,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Undo does not write the tags of a deleted file into another file that was saved
   under its old name. TagRex now asks first
   ([#1081](https://github.com/tagrex/tagrex/issues/1081)).
+- Undo does not remove a copy when a different file has the place of its original.
+  TagRex compares the audio of the two files, asks, and the copy stays
+  ([#1082](https://github.com/tagrex/tagrex/issues/1082)).
+- Undo does not write old tags into a different file that was saved over the edited
+  one. TagRex compares the audio and asks first
+  ([#1083](https://github.com/tagrex/tagrex/issues/1083)).
+- A write of images or tag blocks that fails, for example because the disk is full,
+  leaves the file as it was. Before, an MP3 could keep some megabytes of junk, and
+  the failed removal of a block could leave a damaged or empty file
+  ([#1084](https://github.com/tagrex/tagrex/issues/1084)).
+- Undo gives a removed ID3v1 or APE block its own old values back. Before, the block
+  got the values of the ID3v2 tag, and Redo was not possible
+  ([#1085](https://github.com/tagrex/tagrex/issues/1085)).
 
 ### Changed
 

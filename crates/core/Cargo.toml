@@ -62,3 +62,8 @@ walkdir = "2.5.0"
 # Reads the pairing test cases (tests/pairing.rs), kept as JSON so the same
 # cases can be written by hand and converted from other tools.
 serde_json = "1.0.150"
+
+[target.'cfg(unix)'.dev-dependencies]
+# The file size limit that stops a write part-way in
+# tests/failed_write_puts_back.rs (#1084). Already in the tree.
+libc = "0.2.191"

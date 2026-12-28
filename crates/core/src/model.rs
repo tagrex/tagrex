@@ -3063,14 +3063,31 @@ fn put_back_on_error<T>(
     body: impl FnOnce() -> Result<T, TagIoError>,
 ) -> Result<T, TagIoError> {
     let original = std::fs::read(path)?;
-    let result = body();
-    if result.is_err() {
-        let now = std::fs::read(path)?;
+    // A panic of the writer also leaves the file half written (#1084).
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body));
+    if !matches!(result, Ok(Ok(_))) {
+        let mut now = std::fs::read(path)?;
+        if now.len() > original.len() {
+            // First what the write added: on a full disk this makes the room for
+            // the rest (#1084).
+            let file = std::fs::OpenOptions::new().write(true).open(path)?;
+            file.set_len(original.len() as u64)?;
+            now.truncate(original.len());
+        }
         if now != original {
             rewrite_in_place(path, &now, &original)?;
         }
     }
-    result
+    result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+/// Run `body`, a write to the file at `path`, with both guards: a failure puts the
+/// bytes back (#1084), and so does an Ogg write that would cut the audio.
+fn safe_write<T>(
+    path: &Path,
+    body: impl FnOnce() -> Result<T, TagIoError>,
+) -> Result<T, TagIoError> {
+    put_back_on_error(path, || ogg_safe_write(path, body))
 }
 
 /// [`TagEngine::put_lyrics_frame`] once it knows the frame is missing (#1034):
@@ -3444,8 +3461,8 @@ impl TagEngine {
             }
             // A failed write leaves the file as it was, the steps that prepare
             // it for the writer included (#955).
-            ogg_safe_write(&file.path, || {
-                put_back_on_error(&file.path, || {
+            put_back_on_error(&file.path, || {
+                ogg_safe_write(&file.path, || {
                     ensure_audio_after_tags(&file.path)?;
                     ensure_mp4_layout_the_writer_keeps(&file.path)?;
                     ensure_nothing_before_id3v2(&file.path)?;
@@ -3636,50 +3653,52 @@ impl TagEngine {
             if is_matroska(path)? {
                 return Err(matroska_not_writable(path));
             }
-            ensure_audio_after_tags(path)?;
-            ensure_mp4_layout_the_writer_keeps(path)?;
-            ensure_nothing_before_id3v2(path)?;
-            ensure_ape_tag_header_where_the_write_expects_it(path)?;
-            ensure_ape_tag_clear_of_wavpack_blocks(path)?;
-            ensure_no_id3v1_inside_an_ape_marker(path)?;
-            pad_ape_tag_misread_as_id3v1(path)?;
-            drop_id3v2_extended_header(path)?;
-            // A block journaled before #648 can still carry its extended header.
-            let mut synthetic =
-                without_id3v2_extended_header(bytes).unwrap_or_else(|| bytes.to_vec());
-            let mut silence = vec![0xFF, 0xFB, 0x90, 0x00];
-            silence.resize(SILENT_MPEG_FRAME_LEN, 0);
-            for _ in 0..SILENT_MPEG_FRAMES {
-                synthetic.extend_from_slice(&silence);
-            }
-            // With the pictures, so those of a chapter frame come back (#1022).
-            // The tag's own pictures are `covers`, whatever the block holds.
-            let mut tag = MpegFile::read_from(&mut Cursor::new(synthetic), tag_only_options())?
-                .id3v2()
-                .cloned()
-                .ok_or_else(|| {
-                    TagIoError::UnsupportedFormat(
-                        "the journaled ID3v2 block did not parse".to_string(),
-                    )
-                })?;
-            tag.retain(|frame| !matches!(frame, Frame::Picture(_)));
-            // The parse just now trims a timestamp the same way a file read does;
-            // the bytes still hold its text (#504).
-            keep_timestamp_text(&mut tag, bytes);
-            // So are its links (#1010).
-            keep_links(&mut tag, bytes);
-            for cover in covers {
-                tag.insert_picture(picture_from_cover(cover));
-            }
-            let options = match revision {
-                Some(revision) => write_options().use_id3v23(revision == Id3v2Revision::V3),
-                None => id3_write_options(),
-            };
-            match container_of(path)? {
-                Some(container) => save_id3v2_tag_with(path, container, &tag, options)?,
-                None => tag.save_to_path(path, options)?,
-            }
-            Ok(())
+            safe_write(path, || {
+                ensure_audio_after_tags(path)?;
+                ensure_mp4_layout_the_writer_keeps(path)?;
+                ensure_nothing_before_id3v2(path)?;
+                ensure_ape_tag_header_where_the_write_expects_it(path)?;
+                ensure_ape_tag_clear_of_wavpack_blocks(path)?;
+                ensure_no_id3v1_inside_an_ape_marker(path)?;
+                pad_ape_tag_misread_as_id3v1(path)?;
+                drop_id3v2_extended_header(path)?;
+                // A block journaled before #648 can still carry its extended header.
+                let mut synthetic =
+                    without_id3v2_extended_header(bytes).unwrap_or_else(|| bytes.to_vec());
+                let mut silence = vec![0xFF, 0xFB, 0x90, 0x00];
+                silence.resize(SILENT_MPEG_FRAME_LEN, 0);
+                for _ in 0..SILENT_MPEG_FRAMES {
+                    synthetic.extend_from_slice(&silence);
+                }
+                // With the pictures, so those of a chapter frame come back (#1022).
+                // The tag's own pictures are `covers`, whatever the block holds.
+                let mut tag = MpegFile::read_from(&mut Cursor::new(synthetic), tag_only_options())?
+                    .id3v2()
+                    .cloned()
+                    .ok_or_else(|| {
+                        TagIoError::UnsupportedFormat(
+                            "the journaled ID3v2 block did not parse".to_string(),
+                        )
+                    })?;
+                tag.retain(|frame| !matches!(frame, Frame::Picture(_)));
+                // The parse just now trims a timestamp the same way a file read does;
+                // the bytes still hold its text (#504).
+                keep_timestamp_text(&mut tag, bytes);
+                // So are its links (#1010).
+                keep_links(&mut tag, bytes);
+                for cover in covers {
+                    tag.insert_picture(picture_from_cover(cover));
+                }
+                let options = match revision {
+                    Some(revision) => write_options().use_id3v23(revision == Id3v2Revision::V3),
+                    None => id3_write_options(),
+                };
+                match container_of(path)? {
+                    Some(container) => save_id3v2_tag_with(path, container, &tag, options)?,
+                    None => tag.save_to_path(path, options)?,
+                }
+                Ok(())
+            })
         })
     }
 
@@ -3743,7 +3762,7 @@ impl TagEngine {
             if is_matroska(path)? {
                 return Err(matroska_not_writable(path));
             }
-            ogg_safe_write(path, || {
+            safe_write(path, || {
                 ensure_audio_after_tags(path)?;
                 ensure_mp4_layout_the_writer_keeps(path)?;
                 ensure_nothing_before_id3v2(path)?;
@@ -3840,7 +3859,7 @@ impl TagEngine {
             return Ok(false);
         }
         guarded(path, || {
-            ogg_safe_write(path, || {
+            safe_write(path, || {
                 ensure_mp4_layout_the_writer_keeps(path)?;
                 write_generic_with(&file, Some((field, items)))
             })
@@ -3853,29 +3872,31 @@ impl TagEngine {
             if is_matroska(path)? {
                 return Err(matroska_not_writable(path));
             }
-            ensure_audio_after_tags(path)?;
-            ensure_mp4_layout_the_writer_keeps(path)?;
-            ensure_nothing_before_id3v2(path)?;
-            ensure_ape_tag_header_where_the_write_expects_it(path)?;
-            ensure_ape_tag_clear_of_wavpack_blocks(path)?;
-            ensure_no_id3v1_inside_an_ape_marker(path)?;
-            pad_ape_tag_misread_as_id3v1(path)?;
-            drop_id3v2_extended_header(path)?;
-            let Some(container) = container_of(path)? else {
-                return Ok(false);
-            };
-            // With the pictures: what is read here is what gets written back, and a
-            // read without them saved a tag without them (#607).
-            let Some(tag) = read_id3v2(path, container, tag_only_options())? else {
-                return Ok(false);
-            };
-            save_id3v2_tag_with(
-                path,
-                container,
-                &tag,
-                write_options().use_id3v23(revision == Id3v2Revision::V3),
-            )?;
-            Ok(true)
+            safe_write(path, || {
+                ensure_audio_after_tags(path)?;
+                ensure_mp4_layout_the_writer_keeps(path)?;
+                ensure_nothing_before_id3v2(path)?;
+                ensure_ape_tag_header_where_the_write_expects_it(path)?;
+                ensure_ape_tag_clear_of_wavpack_blocks(path)?;
+                ensure_no_id3v1_inside_an_ape_marker(path)?;
+                pad_ape_tag_misread_as_id3v1(path)?;
+                drop_id3v2_extended_header(path)?;
+                let Some(container) = container_of(path)? else {
+                    return Ok(false);
+                };
+                // With the pictures: what is read here is what gets written back, and a
+                // read without them saved a tag without them (#607).
+                let Some(tag) = read_id3v2(path, container, tag_only_options())? else {
+                    return Ok(false);
+                };
+                save_id3v2_tag_with(
+                    path,
+                    container,
+                    &tag,
+                    write_options().use_id3v23(revision == Id3v2Revision::V3),
+                )?;
+                Ok(true)
+            })
         })
     }
 
@@ -3937,24 +3958,26 @@ impl TagEngine {
             let Some(page) = legacy_code_page() else {
                 return Ok(false);
             };
-            ensure_audio_after_tags(path)?;
-            ensure_mp4_layout_the_writer_keeps(path)?;
-            ensure_nothing_before_id3v2(path)?;
-            ensure_ape_tag_header_where_the_write_expects_it(path)?;
-            ensure_ape_tag_clear_of_wavpack_blocks(path)?;
-            ensure_no_id3v1_inside_an_ape_marker(path)?;
-            pad_ape_tag_misread_as_id3v1(path)?;
-            drop_id3v2_extended_header(path)?;
-            let Some(container) = container_of(path)? else {
-                return Ok(false);
-            };
-            let Some(mut tag) = read_id3v2(path, container, tag_only_options())? else {
-                return Ok(false);
-            };
-            decode_latin1_frames(&mut tag, page, true);
-            let v23 = Id3v2Revision::from_lofty(tag.original_version()) == Id3v2Revision::V3;
-            save_id3v2_tag_with(path, container, &tag, write_options().use_id3v23(v23))?;
-            Ok(true)
+            safe_write(path, || {
+                ensure_audio_after_tags(path)?;
+                ensure_mp4_layout_the_writer_keeps(path)?;
+                ensure_nothing_before_id3v2(path)?;
+                ensure_ape_tag_header_where_the_write_expects_it(path)?;
+                ensure_ape_tag_clear_of_wavpack_blocks(path)?;
+                ensure_no_id3v1_inside_an_ape_marker(path)?;
+                pad_ape_tag_misread_as_id3v1(path)?;
+                drop_id3v2_extended_header(path)?;
+                let Some(container) = container_of(path)? else {
+                    return Ok(false);
+                };
+                let Some(mut tag) = read_id3v2(path, container, tag_only_options())? else {
+                    return Ok(false);
+                };
+                decode_latin1_frames(&mut tag, page, true);
+                let v23 = Id3v2Revision::from_lofty(tag.original_version()) == Id3v2Revision::V3;
+                save_id3v2_tag_with(path, container, &tag, write_options().use_id3v23(v23))?;
+                Ok(true)
+            })
         })
     }
 
@@ -4034,7 +4057,7 @@ impl TagEngine {
                 }
                 return crate::matroska::write::remove(path);
             }
-            ogg_safe_write(path, || {
+            safe_write(path, || {
                 ensure_audio_after_tags(path)?;
                 ensure_mp4_layout_the_writer_keeps(path)?;
                 ensure_nothing_before_id3v2(path)?;
@@ -4163,8 +4186,8 @@ impl TagEngine {
     /// that leaves ID3v1 no field removes the tag, and the writes that restore
     /// the old values keep an ID3v1 tag in step but never add one, so the undo
     /// of such a write lost the tag. Nothing is added when the file has an
-    /// ID3v1 tag or `tag` is not one. A failed append is cut off again, so the
-    /// file does not end in part of a tag.
+    /// ID3v1 tag or `tag` is not one. A failure in any step leaves the file as it
+    /// was (#1084).
     ///
     /// The tag goes back after those writes, as it was: before them, a file
     /// whose ID3v2 tag the write left with no names was read from it, so a
@@ -4176,17 +4199,22 @@ impl TagEngine {
     ///
     /// Only [`Executor`](crate::plan::Executor) should call this.
     pub fn put_back_id3v1(path: &Path, tag: &[u8], kept: &[TagField]) -> Result<(), TagIoError> {
-        use std::io::Write;
         if tag.len() != 128 || &tag[..3] != b"TAG" {
             return Ok(());
         }
+        if has_id3v1(path)? && kept.is_empty() {
+            return Ok(());
+        }
+        put_back_on_error(path, || Self::add_id3v1(path, tag, kept))
+    }
+
+    /// The write of [`put_back_id3v1`](Self::put_back_id3v1).
+    fn add_id3v1(path: &Path, tag: &[u8], kept: &[TagField]) -> Result<(), TagIoError> {
+        use std::io::Write;
         if !has_id3v1(path)? {
             let mut file = std::fs::OpenOptions::new().append(true).open(path)?;
-            let length = file.metadata()?.len();
-            if let Err(error) = file.write_all(tag).and_then(|()| file.sync_all()) {
-                let _ = file.set_len(length);
-                return Err(error.into());
-            }
+            file.write_all(tag)?;
+            file.sync_all()?;
         }
         if kept.is_empty() {
             return Ok(());
@@ -4210,6 +4238,44 @@ impl TagEngine {
                 return Ok(());
             };
             sync_id3v1(path, container, &tags, &before)
+        })
+    }
+
+    /// Put an ID3v1 or APE block of an MP3 or AAC back as it was, after the writes that
+    /// restore the fields (#1085). Each of them keeps these blocks in step with the
+    /// ID3v2 tag, so a block with values of its own lost them. `tag` is the ID3v1 tag
+    /// as [`id3v1_tag`](Self::id3v1_tag) gave it, where it was kept: it goes back byte
+    /// for byte, in every format. In the other formats, and for the other kinds, no
+    /// write does this, and nothing is written.
+    ///
+    /// Only [`Executor`](crate::plan::Executor) should call this.
+    pub fn put_back_older_block(
+        path: &Path,
+        kind: TagBlockKind,
+        content: &TagBlockContent,
+        tag: Option<&[u8]>,
+    ) -> Result<(), TagIoError> {
+        if !matches!(kind, TagBlockKind::Id3v1 | TagBlockKind::Ape) {
+            return Ok(());
+        }
+        let tag = tag.filter(|tag| kind == TagBlockKind::Id3v1 && tag.len() == 128);
+        let container = guarded(path, || container_of(path))?;
+        if tag.is_none() && !matches!(container, Some(FileType::Mpeg | FileType::Aac)) {
+            return Ok(());
+        }
+        let is_back = match tag {
+            Some(tag) => Self::id3v1_tag(path)?.as_deref() == Some(tag),
+            None => Self::read_block(path, kind)?.as_ref() == Some(content),
+        };
+        if is_back {
+            return Ok(());
+        }
+        put_back_on_error(path, || {
+            Self::remove_block(path, kind)?;
+            let Some(tag) = tag else {
+                return Self::write_block(path, kind, None, content);
+            };
+            Self::add_id3v1(path, tag, &[])
         })
     }
 
@@ -4250,7 +4316,7 @@ impl TagEngine {
                 }
                 return crate::matroska::write::write_fields(path, &content.tags);
             }
-            ogg_safe_write(path, || {
+            safe_write(path, || {
                 ensure_audio_after_tags(path)?;
                 ensure_mp4_layout_the_writer_keeps(path)?;
                 ensure_nothing_before_id3v2(path)?;
@@ -4414,7 +4480,7 @@ impl TagEngine {
             if is_matroska(path)? {
                 return crate::matroska::write::write_covers(path, covers);
             }
-            ogg_safe_write(path, || {
+            safe_write(path, || {
                 ensure_audio_after_tags(path)?;
                 ensure_mp4_layout_the_writer_keeps(path)?;
                 ensure_nothing_before_id3v2(path)?;

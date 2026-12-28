@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::ops::Range;
 use std::path::Path;
 
 use crate::model::{multi_value_separator, CoverArt, CoverKind, TagField};
@@ -38,6 +39,9 @@ const SAMPLING_FREQUENCY: u32 = 0xB5;
 const OUTPUT_SAMPLING_FREQUENCY: u32 = 0x78B5;
 const CHANNELS: u32 = 0x9F;
 const CLUSTER: u32 = 0x1F43_B675;
+const SIMPLE_BLOCK: u32 = 0xA3;
+const BLOCK_GROUP: u32 = 0xA0;
+const BLOCK: u32 = 0xA1;
 const CUES: u32 = 0x1C53_BB6B;
 const CHAPTERS: u32 = 0x1043_A770;
 const TAGS: u32 = 0x1254_C367;
@@ -462,6 +466,64 @@ fn read_parts(path: &Path, fields: bool) -> std::io::Result<Matroska> {
     read_segment(&mut walk, &segment, &mut found);
     found.damaged |= walk.damaged;
     Ok(found)
+}
+
+/// Where the frames of the blocks are in the file at `path`, for [`crate::audio`].
+/// What is around them is left out: a write changes the position and the checksum of
+/// a cluster, and a program that copies the stream can divide the clusters another
+/// way. `None` when the structure is damaged.
+pub(crate) fn audio_ranges(path: &Path) -> std::io::Result<Option<Vec<Range<u64>>>> {
+    let file = File::open(path)?;
+    let len = file.metadata()?.len();
+    let mut walk = Walk {
+        file: BufReader::new(file),
+        at: None,
+        fields: false,
+        elements: 0,
+        damaged: false,
+    };
+    let Some(ebml) = walk.header(0, len).filter(|h| !h.unknown_size) else {
+        return Ok(None);
+    };
+    let segment = walk.header_in(ebml.end, len, true);
+    let Some(segment) = segment.filter(|h| h.id == SEGMENT) else {
+        return Ok(None);
+    };
+    let mut found = Vec::new();
+    let mut pos = segment.data;
+    while let Some(child) = walk.header(pos, segment.end) {
+        pos = match child.unknown_size {
+            true => unknown_size_end(&mut walk, &child, segment.end),
+            false => child.end,
+        };
+        if child.id != CLUSTER {
+            continue;
+        }
+        let mut inner = child.data;
+        // Not counted against the limit of the walk, as for a write (#1024).
+        while let Some(block) = {
+            walk.elements = 0;
+            walk.header(inner, pos)
+        } {
+            let block_in = match block.id {
+                SIMPLE_BLOCK => Some(block),
+                BLOCK_GROUP => {
+                    let mut parts = walk.children(&block).into_iter();
+                    parts.find(|part| part.id == BLOCK)
+                }
+                _ => None,
+            };
+            if let Some(frames) = block_in {
+                // The number of the track, a time of two bytes, and the flags.
+                let mut first = [0u8; 1];
+                walk.read_at(frames.data, &mut first)?;
+                let header = u64::from(first[0].leading_zeros()) + 1 + 3;
+                found.push((frames.data + header).min(frames.end)..frames.end);
+            }
+            inner = block.end;
+        }
+    }
+    Ok((!walk.damaged).then_some(found))
 }
 
 /// Walk the children of `segment`. Clusters are passed over; once the first

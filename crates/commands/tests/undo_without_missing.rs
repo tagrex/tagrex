@@ -493,6 +493,9 @@ fn a_file_without_permission_is_never_left_out() {
     }
 }
 
+/// It is never named as missing. "Undo the untouched" leaves it as it is and names
+/// it in `kept`: its audio is not the audio that it had after the batch (#1083,
+/// criteria 1 and 2). The other answers refuse.
 #[test]
 fn a_damaged_file_is_never_left_out() {
     let mut library = Library::open("others-damaged");
@@ -500,16 +503,31 @@ fn a_damaged_file_is_never_left_out() {
     std::fs::remove_file(&files[0].1).unwrap();
     std::fs::write(&files[2].1, b"not audio").unwrap();
     let before = library.tree();
-    for mode in [UndoMode::Strict, UndoMode::KeepChanged, UndoMode::Overwrite] {
-        let options = UndoOptions {
-            mode,
-            skip_missing: true,
-        };
-        let refused = run(&mut library.app, id, options).unwrap_err();
+    let options = |mode| UndoOptions {
+        mode,
+        skip_missing: true,
+    };
+    for mode in [UndoMode::Strict, UndoMode::Overwrite] {
+        let refused = run(&mut library.app, id, options(mode)).unwrap_err();
         assert_ne!(code(&refused), "error.plan.fileMissing");
         assert_tree(&library.tree(), &before, "refused");
         assert_eq!(history(&library.app), [id]);
     }
+
+    let answer = run(&mut library.app, id, options(UndoMode::KeepChanged)).unwrap();
+    assert_eq!(sorted_list(&answer, "missing"), [key(&files[0].1)]);
+    let (damaged, other) = (&files[2].0, &files[1].0);
+    assert_eq!(
+        answer["kept"],
+        json!([{ "path": key(damaged), "field": "artist" }])
+    );
+    // Both have their old names back, and nothing is written into the damaged one.
+    let left: Vec<String> = library.tree().into_keys().collect();
+    assert_eq!(left, ["b.mp3", "c.flac"]);
+    assert_eq!(std::fs::read(damaged).unwrap(), b"not audio");
+    assert_eq!(field(other, &TagField::Artist), None);
+    assert_eq!(history(&library.app), [0i64; 0]);
+    assert_eq!(library.app.redo_count(), 0);
 }
 
 // ---------------------------------------------------------------------------

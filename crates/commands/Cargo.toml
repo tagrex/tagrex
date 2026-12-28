@@ -53,3 +53,8 @@ windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
 # Building and reading the images of the cover rotation tests (#893); the same
 # version and codecs the core resizes and rotates covers with.
 image = { version = "0.25.5", default-features = false, features = ["jpeg", "png"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+# The file size limit that stops a write part-way in
+# tests/failed_write_in_a_batch.rs (#1084). Already in the tree.
+libc = "0.2.191"

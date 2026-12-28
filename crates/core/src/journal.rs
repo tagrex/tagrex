@@ -83,6 +83,14 @@ pub struct AppliedBatch {
     /// another file that was saved there. Empty for a batch recorded before this
     /// existed.
     pub applied_files: Vec<AppliedFile>,
+    /// A fingerprint of the audio of each file the batch wrote, once it was written
+    /// (#1083): undo does not write into another file that was saved over it. Empty
+    /// for a batch recorded before this existed.
+    pub applied_audio: Vec<AppliedAudio>,
+    /// What each file that the batch copied looked like before the copy (#1082). Undo
+    /// takes an original that still matches for the original, and compares the audio
+    /// of one that does not. Empty for a batch recorded before this existed.
+    pub original_stamps: Vec<CopyStamp>,
     /// Recorded before its first write and never finished (#659): the process
     /// stopped part-way through the apply. Undoing it puts back what it reached.
     pub interrupted: bool,
@@ -168,6 +176,19 @@ pub struct AppliedFile {
     pub modified_ns: i64,
     /// An undo that stopped had put everything back into the file already.
     pub put_back: bool,
+}
+
+/// The audio of one file that a batch wrote (#1083).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppliedAudio {
+    /// Where the file was once the batch was written: its rename target if the
+    /// batch moved it.
+    pub path: PathBuf,
+    pub digest: String,
+    /// The size and the time of the file right after the write, as in [`CopyStamp`].
+    /// While both are the same, an undo does not read the audio.
+    pub len: u64,
+    pub modified_ns: i64,
 }
 
 /// The images of one file as a batch left them (#922): a fingerprint of the
@@ -639,6 +660,21 @@ impl SqliteJournal {
                  modified_ns INTEGER NOT NULL,
                  put_back    INTEGER NOT NULL
              );
+             CREATE TABLE IF NOT EXISTS applied_audio (
+                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                 batch_id    INTEGER NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
+                 path        TEXT NOT NULL,
+                 digest      TEXT NOT NULL,
+                 len         INTEGER NOT NULL,
+                 modified_ns INTEGER NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS original_stamps (
+                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                 batch_id    INTEGER NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
+                 path        TEXT NOT NULL,
+                 len         INTEGER NOT NULL,
+                 modified_ns INTEGER NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS id3v2_revisions (
                  id       INTEGER PRIMARY KEY AUTOINCREMENT,
                  batch_id INTEGER NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
@@ -735,6 +771,8 @@ impl SqliteJournal {
              CREATE INDEX IF NOT EXISTS idx_applied_values_batch ON applied_values(batch_id);
              CREATE INDEX IF NOT EXISTS idx_applied_covers_batch ON applied_covers(batch_id);
              CREATE INDEX IF NOT EXISTS idx_applied_files_batch ON applied_files(batch_id);
+             CREATE INDEX IF NOT EXISTS idx_applied_audio_batch ON applied_audio(batch_id);
+             CREATE INDEX IF NOT EXISTS idx_original_stamps_batch ON original_stamps(batch_id);
              CREATE INDEX IF NOT EXISTS idx_id3v2_revisions_batch ON id3v2_revisions(batch_id);
              CREATE INDEX IF NOT EXISTS idx_stored_items_batch ON stored_items(batch_id);
              CREATE INDEX IF NOT EXISTS idx_id3v1_tags_batch ON id3v1_tags(batch_id);
@@ -923,6 +961,19 @@ impl UndoJournal for SqliteJournal {
             )?;
         }
 
+        for stamp in &batch.original_stamps {
+            tx.execute(
+                "INSERT INTO original_stamps (batch_id, path, len, modified_ns) \
+                     VALUES (?1, ?2, ?3, ?4)",
+                rusqlite::params![
+                    batch_id,
+                    stamp.path.to_string_lossy(),
+                    i64::try_from(stamp.len).unwrap_or(i64::MAX),
+                    stamp.modified_ns,
+                ],
+            )?;
+        }
+
         // The open folder renamed as a whole (#841), known before the write.
         if let Some(folder) = &batch.plan.folder_rename {
             tx.execute(
@@ -1058,6 +1109,7 @@ impl UndoJournal for SqliteJournal {
             "applied_values",
             "applied_covers",
             "applied_files",
+            "applied_audio",
         ] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE batch_id = ?1"),
@@ -1136,6 +1188,19 @@ fn insert_outcome(
         tx.execute(
             "INSERT INTO applied_covers (batch_id, path, digest) VALUES (?1, ?2, ?3)",
             rusqlite::params![batch_id, applied.path.to_string_lossy(), applied.digest],
+        )?;
+    }
+    for applied in &batch.applied_audio {
+        tx.execute(
+            "INSERT INTO applied_audio (batch_id, path, digest, len, modified_ns) \
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![
+                batch_id,
+                applied.path.to_string_lossy(),
+                applied.digest,
+                i64::try_from(applied.len).unwrap_or(i64::MAX),
+                applied.modified_ns,
+            ],
         )?;
     }
     insert_applied_files(tx, batch_id, &batch.applied_files)
@@ -1253,10 +1318,12 @@ impl SqliteJournal {
             created_dirs: self.load_paths("created_dirs", id)?,
             removed_dirs: self.load_paths("removed_dirs", id)?,
             allowed_roots: self.load_paths("allowed_roots", id)?,
-            copy_stamps: self.load_copy_stamps(id)?,
+            copy_stamps: self.load_stamps("copy_stamps", id)?,
+            original_stamps: self.load_stamps("original_stamps", id)?,
             applied_values: self.load_applied_values(id)?,
             applied_covers: self.load_applied_covers(id)?,
             applied_files: self.load_applied_files(id)?,
+            applied_audio: self.load_applied_audio(id)?,
             id3v2_revisions: self.load_id3v2_revisions(id)?,
             stored_items: self.load_stored_items(id)?,
             id3v1_tags: self.load_id3v1_tags(id)?,
@@ -1291,10 +1358,10 @@ impl SqliteJournal {
             })
     }
 
-    fn load_copy_stamps(&self, batch_id: i64) -> Result<Vec<CopyStamp>, JournalError> {
-        let mut stmt = self.conn.prepare(
-            "SELECT path, len, modified_ns FROM copy_stamps WHERE batch_id = ?1 ORDER BY id",
-        )?;
+    fn load_stamps(&self, table: &str, batch_id: i64) -> Result<Vec<CopyStamp>, JournalError> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT path, len, modified_ns FROM {table} WHERE batch_id = ?1 ORDER BY id",
+        ))?;
         let rows = stmt.query_map(rusqlite::params![batch_id], |row| {
             Ok(CopyStamp {
                 path: PathBuf::from(row.get::<_, String>(0)?),
@@ -1327,6 +1394,22 @@ impl SqliteJournal {
             Ok(AppliedCovers {
                 path: PathBuf::from(row.get::<_, String>(0)?),
                 digest: row.get::<_, String>(1)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    fn load_applied_audio(&self, batch_id: i64) -> Result<Vec<AppliedAudio>, JournalError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT path, digest, len, modified_ns FROM applied_audio \
+             WHERE batch_id = ?1 ORDER BY id",
+        )?;
+        let rows = stmt.query_map(rusqlite::params![batch_id], |row| {
+            Ok(AppliedAudio {
+                path: PathBuf::from(row.get::<_, String>(0)?),
+                digest: row.get(1)?,
+                len: u64::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
+                modified_ns: row.get(3)?,
             })
         })?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
