@@ -2286,6 +2286,7 @@ async function autoMatchToRelease(card) {
           sameTitle: !!pair.same_title,
           lengthFar: !!pair.length_far,
           sameFileTitle: !!pair.same_file_title,
+          lengthShared: !!pair.length_shared,
           partner: pair.partner != null ? paths[pair.partner] : null,
         });
       }
@@ -2385,6 +2386,7 @@ function waitReason(state, i, wait) {
     case "number":
       return t("pair.why.number");
     case "length-moved":
+      if (wait.lengthShared) return t("pair.why.lengthShared");
       return t(wait.noDisc ? "pair.why.lengthNoDisc" : "pair.why.lengthMoved");
     case "disagree":
       return t("pair.why.disagree", { length: pos(wait.byLength), title: pos(wait.byTitle) });

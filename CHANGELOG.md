@@ -47,6 +47,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   is selected. When two files have the title of one track, the file with the closest
   length gets it, not the first one in the list
   ([#1071](https://github.com/tagrex/tagrex/issues/1071)).
+- Auto-match asks you when the length of a track fits two files that have nothing
+  else to pair them. Before, the first file in the list got the track without a
+  warning. A file whose length fits several tracks also waits when the other files
+  leave only one of them
+  ([#1072](https://github.com/tagrex/tagrex/issues/1072)).
 
 ### Changed
 

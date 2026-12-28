@@ -1,0 +1,16 @@
+{
+  "name": "two files whose length fits one free track: the closest one gets it and waits",
+  "files": [
+    { "title": "", "track": "3", "secs": 203 },
+    { "title": "", "track": "2", "secs": 201 }
+  ],
+  "tracks": [
+    { "position": "1", "title": "Alpha", "secs": 200 },
+    { "position": "2", "title": "Beta", "secs": 280 },
+    { "position": "3", "title": "Gamma", "secs": 400 }
+  ],
+  "expect": [
+    { "track": 2, "basis": "number", "waits": true },
+    { "track": 0, "basis": "length-moved", "waits": true }
+  ]
+}

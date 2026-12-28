@@ -692,6 +692,7 @@
   "pair.why.sameFileTitle": "Several files have this title; length and track number do not settle which one belongs here",
   "pair.why.disagree": "Length fits {length}, title fits {title}",
   "pair.why.lengthNotNumber": "Length fits {length}, the number of the file says {number}",
+  "pair.why.lengthShared": "Paired by length alone; this length also fits another file or another track",
   "pair.why.moved": "Moved here by your last choice",
   "pair.file": "File: {name}",
   "pair.keep": "Keep pair",

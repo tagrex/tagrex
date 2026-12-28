@@ -692,6 +692,7 @@
   "pair.why.sameFileTitle": "Mehrere Dateien heißen so; Länge und Titelnummer klären nicht, welche hierher gehört",
   "pair.why.disagree": "Länge passt zu {length}, Titel zu {title}",
   "pair.why.lengthNotNumber": "Länge passt zu {length}, Nummer der Datei zu {number}",
+  "pair.why.lengthShared": "Nur nach Länge; diese Länge passt auch zu einer anderen Datei oder einem anderen Track",
   "pair.why.moved": "Durch deine letzte Wahl hierher verschoben",
   "pair.file": "Datei: {name}",
   "pair.keep": "Paar behalten",

@@ -43,7 +43,9 @@
 //!    vinyl release that pair waits, since vinyl lengths are often far off. When
 //!    the title clearly fits another track, which is taken, the two disagree. When
 //!    the number of the file says another free track, the pair waits too: the
-//!    release may state a wrong length (#1069).
+//!    release may state a wrong length (#1069). When two files fit one track, or a
+//!    file fits several tracks and the other files leave one of them, the length
+//!    does not settle it: the closest file gets the track and waits (#1072).
 //! 7. **Track number**: the free track at the file's position. Always waits.
 //! 8. **Files without a known disc**, on any disc: by ISRC, by title, or else
 //!    by the only free track whose length fits, and that pair waits. They have no
@@ -96,6 +98,9 @@ pub struct PairFile {
     pub name: String,
     /// The title tag when it is only a placeholder, "Track 16" (#1067).
     pub placeholder: String,
+    /// The whole path. It only chooses between two files that are equal in all
+    /// that counts, so that the order of the list does not (#1072).
+    pub path: String,
 }
 
 /// One release track as pairing sees it.
@@ -126,6 +131,10 @@ pub enum Basis {
     /// The same, but the number of the file says another free track, and the
     /// lengths do not rule that one out (#1069).
     LengthNotNumber { by_number: usize },
+    /// The same, but the length of another file fits this track as well, or the
+    /// length of this file fits another track that a file got in this step. So
+    /// the length alone does not settle it (#1072).
+    LengthShared,
     /// The only free track whose length fits a file without a known disc
     /// (#1061).
     LengthNoDisc,
@@ -619,35 +628,74 @@ fn pair_disc(
     // Length at another position, only when exactly one free track fits. The
     // number of the file can say another track that is free here: of two files
     // whose numbers cross, the first must not hide the question of the second.
+    // Nor may the first of two files take a track that both lengths fit (#1072).
     let taken = used.clone();
-    for &i in fi {
-        if pairs[i].is_some() {
-            continue;
-        }
-        let mut fits = ti
+    // Files that are all copies of one recording: one title, or without a title one
+    // track number, and no two lengths apart. A track number of 0 is none.
+    let copies = |group: &[usize]| {
+        let title = &ctx.titles[group[0]];
+        let number = number_key(&ctx.files[group[0]]);
+        let numbered = number.is_some_and(|number| number != (0, 0));
+        let alike = |&i: &usize| {
+            ctx.titles[i] == *title
+                && (!title.is_empty() || numbered && number_key(&ctx.files[i]) == number)
+        };
+        let lengths = || group.iter().filter_map(|&i| ctx.files[i].secs);
+        let apart = lengths().max().zip(lengths().min()).map(|(a, b)| a - b);
+        group.iter().all(alike) && apart.is_some_and(|secs| secs <= LENGTH_TOLERANCE_SECS)
+    };
+    loop {
+        let fits = |i: usize, used: &HashSet<usize>| {
+            let free = |j: &usize| !used.contains(j) && ctx.near(i, *j);
+            only(ti.iter().copied().filter(free))
+        };
+        let claims: Vec<(usize, usize)> = fi
             .iter()
-            .copied()
-            .filter(|&j| !used.contains(&j) && ctx.near(i, j));
-        if let (Some(j), None) = (fits.next(), fits.next()) {
+            .filter(|&&i| pairs[i].is_none())
+            .filter_map(|&i| Some((i, fits(i, &used)?)))
+            .collect();
+        let mut groups: std::collections::HashMap<usize, Vec<usize>> = Default::default();
+        for &(i, j) in &claims {
+            groups.entry(j).or_default().push(i);
+        }
+        groups.retain(|_, group| group.len() > 1 && !copies(group));
+        let rivals = |j: usize| groups.contains_key(&j);
+        // First the tracks that one file claims. They can leave another file with
+        // one track that fits, and that is a claim too.
+        let mut settled = claims.clone();
+        settled.retain(|&(_, j)| !rivals(j));
+        let contested = settled.is_empty();
+        if contested {
+            settled = claims;
+        }
+        if settled.is_empty() {
+            break;
+        }
+        settled.sort_by_key(|&(i, j)| {
+            let number = number_key(&ctx.files[i]);
+            let (name, path) = (&ctx.files[i].name, &ctx.files[i].path);
+            (ctx.length_order(i, j), number.is_none(), number, name, path)
+        });
+        for (i, j) in settled {
+            if used.contains(&j) {
+                continue;
+            }
             // The title clearly names a track that another file has already.
             let named = ctx.names_another(i, j, ti);
-            let basis = match named {
-                Some(by_title) => Basis::Disagree {
+            let number = positions.get(&i).copied().filter(|&own| {
+                own != j
+                    && !taken.contains(&own)
+                    && ctx.apart(i, own).is_none_or(|secs| secs <= FAR_LENGTH_SECS)
+            });
+            let basis = match (named, number) {
+                (Some(by_title), _) => Basis::Disagree {
                     by_length: j,
                     by_title,
                     partner: None,
                 },
-                None => {
-                    let number = positions.get(&i).copied().filter(|&own| {
-                        own != j
-                            && !taken.contains(&own)
-                            && ctx.apart(i, own).is_none_or(|secs| secs <= FAR_LENGTH_SECS)
-                    });
-                    match number {
-                        Some(by_number) => Basis::LengthNotNumber { by_number },
-                        None => Basis::LengthMoved,
-                    }
-                }
+                (None, Some(by_number)) => Basis::LengthNotNumber { by_number },
+                (None, None) if contested || fits(i, &taken).is_none() => Basis::LengthShared,
+                (None, None) => Basis::LengthMoved,
             };
             pairs[i] = Some(Pair {
                 track: j,

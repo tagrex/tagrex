@@ -2186,6 +2186,10 @@ pub struct PairDto {
     /// another track (#1069): that track. `by_length` is then this one.
     #[serde(default)]
     pub by_number: Option<usize>,
+    /// For a `length-moved` that waits because the length also fits another file
+    /// or another track (#1072).
+    #[serde(default)]
+    pub length_shared: bool,
     /// For `disagree`: the track the length fits and the one the title fits.
     #[serde(default)]
     pub by_length: Option<usize>,
@@ -7403,6 +7407,7 @@ impl App {
                     title,
                     name,
                     placeholder,
+                    path: path.to_string_lossy().into_owned(),
                     track: tag(TagField::TrackNumber),
                     disc: tag(TagField::DiscNumber),
                     folder: path
@@ -7445,9 +7450,9 @@ impl App {
                             ("close-title", None, None, None)
                         }
                         pairing::Basis::Title { .. } => ("title", None, None, None),
-                        pairing::Basis::LengthMoved | pairing::Basis::LengthNoDisc => {
-                            ("length-moved", None, None, None)
-                        }
+                        pairing::Basis::LengthMoved
+                        | pairing::Basis::LengthShared
+                        | pairing::Basis::LengthNoDisc => ("length-moved", None, None, None),
                         pairing::Basis::LengthNotNumber { .. } => {
                             ("length-moved", Some(pair.track), None, None)
                         }
@@ -7476,6 +7481,7 @@ impl App {
                             pairing::Basis::LengthNotNumber { by_number } => Some(by_number),
                             _ => None,
                         },
+                        length_shared: pair.basis == pairing::Basis::LengthShared,
                         by_length,
                         by_title,
                         partner,

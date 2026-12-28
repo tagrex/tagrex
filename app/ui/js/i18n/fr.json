@@ -734,6 +734,7 @@
   "pair.why.sameFileTitle": "Plusieurs fichiers portent ce titre ; la durée et le numéro n'indiquent pas lequel va ici",
   "pair.why.disagree": "La durée correspond à {length}, le titre à {title}",
   "pair.why.lengthNotNumber": "La durée correspond à {length}, le numéro du fichier à {number}",
+  "pair.why.lengthShared": "Par durée seulement ; cette durée correspond aussi à un autre fichier ou à une autre piste",
   "pair.why.moved": "Déplacé ici par votre dernier choix",
   "pair.file": "Fichier : {name}",
   "pair.keep": "Garder la paire",

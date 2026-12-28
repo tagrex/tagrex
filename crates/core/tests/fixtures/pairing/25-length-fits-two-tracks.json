@@ -1,0 +1,16 @@
+{
+  "name": "a file that fits two tracks waits when another file leaves one of them",
+  "files": [
+    { "title": "", "track": "9", "secs": 202 },
+    { "title": "", "track": "8", "secs": 198 }
+  ],
+  "tracks": [
+    { "position": "1", "title": "Alpha", "secs": 200 },
+    { "position": "2", "title": "Beta", "secs": 204 },
+    { "position": "3", "title": "Gamma", "secs": 400 }
+  ],
+  "expect": [
+    { "track": 1, "basis": "length-moved", "waits": true },
+    { "track": 0, "basis": "length-moved", "waits": false }
+  ]
+}

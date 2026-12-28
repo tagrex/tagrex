@@ -351,6 +351,8 @@ waits for you. These pairs wait:
 - A pair by length at another position when the track number of the file says
   another free track, and the lengths do not rule that track out. The length on the
   source can be wrong.
+- A pair by length at another position when the length also fits another file or
+  another track. The file with the closest length gets the track.
 - A vinyl pair by length at another position. Vinyl lengths are often wrong on
   the source.
 - A pair by title when several tracks have this title, and the length and the

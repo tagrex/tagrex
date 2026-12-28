@@ -47,6 +47,7 @@ fn files_of(case: &Value) -> Vec<PairFile> {
             isrc: text(f, "isrc"),
             name: text(f, "name"),
             placeholder: text(f, "placeholder"),
+            path: text(f, "path"),
         })
         .collect()
 }
@@ -79,7 +80,10 @@ fn basis_name(basis: &Basis) -> &'static str {
             moved: false,
         } => "close-title",
         Basis::Title { moved: true, .. } => "moved-title",
-        Basis::LengthMoved | Basis::LengthNoDisc | Basis::LengthNotNumber { .. } => "length-moved",
+        Basis::LengthMoved
+        | Basis::LengthShared
+        | Basis::LengthNoDisc
+        | Basis::LengthNotNumber { .. } => "length-moved",
         Basis::Disagree { .. } => "disagree",
         Basis::Number => "number",
     }
@@ -256,4 +260,81 @@ fn real_folders_never_pair_wrongly_without_asking() {
         }
     }
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}
+
+/// Every order of three files, by index.
+const ORDERS: [[usize; 3]; 6] = [
+    [0, 1, 2],
+    [0, 2, 1],
+    [1, 0, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+    [2, 1, 0],
+];
+
+/// Pair files of (title, number, length) in every order with a release whose
+/// track 1 (200 s) is the only one that their lengths fit. The first file has
+/// to get it, and `waits` says if the pair is a question.
+#[track_caller]
+fn first_file_gets_the_length(files: &[(&str, &str, u64)], waits: bool) {
+    let tracks: Vec<PairTrack> = [100, 200, 400, 500, 600]
+        .iter()
+        .enumerate()
+        .map(|(n, secs)| PairTrack {
+            position: (n + 1).to_string(),
+            title: format!("Song {}", ["Ash", "Birch", "Cedar", "Elm", "Fir"][n]),
+            secs: Some(*secs),
+            ..PairTrack::default()
+        })
+        .collect();
+    for order in ORDERS {
+        let order: Vec<usize> = order.into_iter().filter(|&i| i < files.len()).collect();
+        let list: Vec<PairFile> = order
+            .iter()
+            .map(|&i| PairFile {
+                title: files[i].0.to_string(),
+                track: files[i].1.to_string(),
+                secs: Some(files[i].2),
+                name: format!("Take {i}"),
+                ..PairFile::default()
+            })
+            .collect();
+        let pairs = pair(&list, &tracks).pairs;
+        let first = order.iter().position(|&i| i == 0).unwrap();
+        let basis = match waits {
+            true => Basis::LengthShared,
+            false => Basis::LengthMoved,
+        };
+        let got = pairs[first].as_ref();
+        assert!(
+            got.is_some_and(|p| p.track == 1 && p.basis == basis && p.waits == waits),
+            "{files:?} in the order {order:?}: {pairs:?}"
+        );
+        let silent = pairs.iter().flatten().filter(|p| !p.waits).count();
+        assert_eq!(silent, usize::from(!waits), "{files:?}: {pairs:?}");
+    }
+}
+
+/// A track number of 0 is none, so two files with it are not copies (#1072).
+#[test]
+fn a_track_number_of_zero_does_not_make_two_files_copies() {
+    for zero in ["0", "00", "0/5"] {
+        first_file_gets_the_length(&[("", zero, 201), ("", zero, 203)], true);
+    }
+    first_file_gets_the_length(&[("", "9", 201), ("", "9", 203)], false);
+}
+
+/// 199 and 203 seconds are apart, also with a file of 202 between them (#1072).
+#[test]
+fn a_length_between_two_others_does_not_make_them_copies() {
+    let title = "Interlude";
+    first_file_gets_the_length(
+        &[(title, "7", 199), (title, "8", 202), (title, "9", 203)],
+        true,
+    );
+    first_file_gets_the_length(&[("", "9", 199), ("", "9", 202), ("", "9", 203)], true);
+    first_file_gets_the_length(
+        &[(title, "7", 200), (title, "8", 202), (title, "9", 203)],
+        false,
+    );
 }

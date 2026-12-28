@@ -734,6 +734,7 @@
   "pair.why.sameFileTitle": "Più file hanno questo titolo; durata e numero non chiariscono quale vada qui",
   "pair.why.disagree": "La durata corrisponde a {length}, il titolo a {title}",
   "pair.why.lengthNotNumber": "La durata corrisponde a {length}, il numero del file a {number}",
+  "pair.why.lengthShared": "Solo per durata; questa durata corrisponde anche a un altro file o a un'altra traccia",
   "pair.why.moved": "Spostato qui dalla tua ultima scelta",
   "pair.file": "File: {name}",
   "pair.keep": "Tieni la coppia",

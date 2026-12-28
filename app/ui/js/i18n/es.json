@@ -734,6 +734,7 @@
   "pair.why.sameFileTitle": "Varios archivos tienen este título; la duración y el número no aclaran cuál va aquí",
   "pair.why.disagree": "La duración encaja con {length}, el título con {title}",
   "pair.why.lengthNotNumber": "La duración encaja con {length}, el número del archivo con {number}",
+  "pair.why.lengthShared": "Solo por duración; esta duración también encaja con otro archivo u otra pista",
   "pair.why.moved": "Movido aquí por tu última elección",
   "pair.file": "Archivo: {name}",
   "pair.keep": "Mantener par",
