@@ -17,6 +17,7 @@ pub mod model;
 pub mod pairing;
 pub mod plan;
 pub mod provider;
+mod room;
 pub mod scanner;
 mod second_tag;
 pub mod transform;

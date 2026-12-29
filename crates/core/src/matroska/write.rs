@@ -36,6 +36,7 @@ use super::{
 use crate::model::{
     matroska_tag_map, split_multi_value, CoverArt, CoverKind, TagField, TagIoError, TagMap,
 };
+use crate::room;
 
 const VOID: u32 = 0xEC;
 const MUXING_APP: u32 = 0x4D80;
@@ -602,6 +603,7 @@ enum Short {
 /// room by moving the audio (#1028), and put the move back when the change
 /// still fails.
 fn apply(path: &Path, change: Change) -> Result<Result<(), TitleDoesNotFit>, TagIoError> {
+    room::ensure(path, 0)?;
     let why = match apply_once(path, &change, None)? {
         Ok(()) => return Ok(Ok(())),
         Err(Short::Title) => return Ok(Err(TitleDoesNotFit)),
@@ -1020,17 +1022,19 @@ fn commit(
         None => None,
     };
     let mut file = OpenOptions::new().write(true).open(path)?;
+    // A step that fails does not stop the others (#1093).
     let undo = |file: &mut File, patches: &[Patch]| -> std::io::Result<()> {
-        for patch in patches.iter().rev() {
-            file.seek(SeekFrom::Start(patch.at))?;
-            file.write_all(&patch.old)?;
-        }
-        if let Some((from, bytes)) = &old_tail {
-            file.seek(SeekFrom::Start(*from))?;
-            file.write_all(bytes)?;
-        }
-        file.set_len(before.file_len)?;
-        file.sync_all()
+        room::persist(|| {
+            let old = patches.iter().rev().map(|patch| (patch.at, &patch.old));
+            let tail = old_tail.iter().map(|(from, bytes)| (*from, bytes));
+            let mut result = Ok(());
+            for (at, bytes) in old.chain(tail) {
+                result = result.and(write_at(file, at, bytes));
+            }
+            result
+                .and(file.set_len(before.file_len))
+                .and(file.sync_all())
+        })
     };
     let written = (|| -> std::io::Result<()> {
         // The new tags first, then the bytes that point at them.
@@ -1086,7 +1090,7 @@ fn commit(
         Ok(())
     });
     if let Err(error) = checked {
-        undo(&mut file, &patches)?;
+        room::note_put_back(path, undo(&mut file, &patches))?;
         return Err(error);
     }
     Ok(())
@@ -1240,6 +1244,11 @@ fn copy_up(file: &mut File, from: u64, to: u64, len: u64, copied: &mut u64) -> s
     Ok(())
 }
 
+/// [`write_at`] for bytes that go back, tried again when it fails (#1093).
+fn put_back_at(file: &mut File, at: u64, buf: &[u8]) -> std::io::Result<()> {
+    room::persist(|| write_at(file, at, buf))
+}
+
 /// Copy `len` bytes from `from` to `to`, an earlier place, from the start.
 fn copy_down(file: &mut File, from: u64, to: u64, len: u64) -> std::io::Result<()> {
     let mut buf = vec![0u8; usize::try_from(len.min(CHUNK)).unwrap_or(0)];
@@ -1248,7 +1257,7 @@ fn copy_down(file: &mut File, from: u64, to: u64, len: u64) -> std::io::Result<(
         let n = (len - done).min(CHUNK);
         let part = &mut buf[..usize::try_from(n).unwrap_or(0)];
         read_at(file, from + done, part)?;
-        write_at(file, to + done, part)?;
+        put_back_at(file, to + done, part)?;
         done += n;
     }
     Ok(())
@@ -1282,6 +1291,7 @@ impl Moved {
     /// it stopped: the moved pieces back to their places, the first one
     /// first, then the bytes that were written over.
     fn undo(&self, file: &mut File, done: usize, copied: u64) -> std::io::Result<()> {
+        let _patience = room::Patience::for_a_file();
         if let Some(Piece::Moved { from, to, len }) = done.checked_sub(1).map(|i| &self.pieces[i]) {
             if copied > 0 {
                 copy_down(file, to + len - copied, from + len - copied, copied)?;
@@ -1294,24 +1304,28 @@ impl Moved {
                 }
             }
         }
+        // A piece that does not go back stops the undo above: the next one would go over
+        // the bytes it still has to move. These steps do not need each other (#1093).
+        let mut result = Ok(());
         for piece in &self.pieces {
             if let Piece::Written { from, old, .. } = piece {
                 if !old.is_empty() {
-                    write_at(file, *from, old)?;
+                    result = result.and(put_back_at(file, *from, old));
                 }
             }
         }
         for repoint in &self.repoints {
-            write_at(file, repoint.from, &repoint.old)?;
+            result = result.and(put_back_at(file, repoint.from, &repoint.old));
         }
-        file.set_len(self.file_len)?;
-        file.sync_all()
+        result
+            .and(room::persist(|| file.set_len(self.file_len)))
+            .and(room::persist(|| file.sync_all()))
     }
 
     /// Put the file at `path` back as it was before the move.
     fn put_back(&self, path: &Path) -> Result<(), TagIoError> {
         let mut file = OpenOptions::new().read(true).write(true).open(path)?;
-        self.undo(&mut file, 0, 0)?;
+        room::note_put_back(path, self.undo(&mut file, 0, 0))?;
         Ok(())
     }
 }
@@ -1345,7 +1359,7 @@ fn make_room(path: &Path, need: u64) -> Result<Moved, TagIoError> {
             Ok(())
         });
     if let Err(error) = checked {
-        moved.undo(&mut file, done, copied)?;
+        room::note_put_back(path, moved.undo(&mut file, done, copied))?;
         return Err(error);
     }
     Ok(moved)

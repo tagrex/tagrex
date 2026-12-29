@@ -58,6 +58,14 @@ thiserror.workspace = true
 unicode-normalization = "0.1.25"
 walkdir = "2.5.0"
 
+# The free space of a disk, and a sync that says when a disk is full (#1093).
+# Both are already in the tree via tagrex-commands.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.5", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
+
 [dev-dependencies]
 # Reads the pairing test cases (tests/pairing.rs), kept as JSON so the same
 # cases can be written by hand and converted from other tools.

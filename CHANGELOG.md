@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A write on a nearly full disk does not damage files. Before, a file could stay
+  half written, a copy that shares its data with another file could even lose its
+  audio, and a write could count as done although the disk did not store it. Now
+  Apply, Undo and Redo first check the free space of the disk. When there is too
+  little, they change nothing and say how much room must be free. When a write
+  fails all the same, the file gets its old bytes back. A file that Apply already
+  finished can keep its new tags then, when the disk is an APFS disk that is almost
+  full: TagRex says so, and Undo gives the old tags back when there is room
+  ([#1093](https://github.com/tagrex/tagrex/issues/1093)).
+
 ## [1.20.0] - 2026-12-29
 
 TagRex 1.20.0 makes Undo and Auto-match safer. Undo gives every tag in a file its

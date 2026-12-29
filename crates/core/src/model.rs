@@ -33,6 +33,8 @@ use lofty::wavpack::WavPackFile;
 use lofty::TextEncoding;
 use thiserror::Error;
 
+use crate::room;
+pub use crate::room::{NoRoom, ROOM_TO_SPARE};
 use crate::second_tag;
 
 /// Whether ID3v2 tags are written as v2.3 (`true`) or v2.4 (`false`, the
@@ -1828,7 +1830,7 @@ const STUBBORN_JUNK_BYTES: usize = 64 * 1024;
 
 /// Whether the file at `path` is a Matroska file, which this crate reads
 /// itself (#1023). Reads the first bytes only.
-fn is_matroska(path: &Path) -> Result<bool, TagIoError> {
+pub(crate) fn is_matroska(path: &Path) -> Result<bool, TagIoError> {
     Ok(crate::matroska::is_matroska(path)?)
 }
 
@@ -3202,27 +3204,51 @@ fn guarded<T>(path: &Path, body: impl FnOnce() -> Result<T, TagIoError>) -> Resu
 /// it keeps the ID3v1 and APE blocks in step (#951) or repairs an AIFF (#722).
 /// The writers read a file whole for most formats, so one more read of it
 /// costs little.
+///
+/// Refused when the disk has too little room, and done only when the system stored it
+/// (#1093).
 fn put_back_on_error<T>(
     path: &Path,
     body: impl FnOnce() -> Result<T, TagIoError>,
 ) -> Result<T, TagIoError> {
+    room::ensure(path, 0)?;
     let original = std::fs::read(path)?;
     // A panic of the writer also leaves the file half written (#1084).
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body));
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let done = body()?;
+        room::store(path)?;
+        Ok(done)
+    }));
     if !matches!(result, Ok(Ok(_))) {
-        let mut now = std::fs::read(path)?;
-        if now.len() > original.len() {
-            // First what the write added: on a full disk this makes the room for
-            // the rest (#1084).
-            let file = std::fs::OpenOptions::new().write(true).open(path)?;
-            file.set_len(original.len() as u64)?;
-            now.truncate(original.len());
-        }
-        if now != original {
-            rewrite_in_place(path, &now, &original)?;
-        }
+        room::put_back(path, &original)?;
     }
     result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+/// The size of the images among `covers` that are not among `there` already, for the
+/// room that a write of them needs (#1093).
+pub(crate) fn new_image_bytes<'a>(
+    covers: impl IntoIterator<Item = &'a CoverArt>,
+    there: &[&CoverArt],
+) -> u64 {
+    let is_new = |cover: &&CoverArt| !there.iter().any(|it| it.data == cover.data);
+    let new = covers.into_iter().filter(is_new);
+    new.map(|cover| cover.data.len() as u64).sum()
+}
+
+/// Refuse a write of `covers` into the file at `path` when its disk has too little room.
+/// Only then `there`, a read of the images it has now, tells which ones are new.
+fn ensure_room_for(
+    path: &Path,
+    covers: &[CoverArt],
+    there: impl FnOnce() -> Result<Vec<CoverArt>, TagIoError>,
+) -> Result<(), TagIoError> {
+    if room::ensure(path, new_image_bytes(covers, &[])).is_ok() {
+        return Ok(());
+    }
+    let there = there()?;
+    let there: Vec<&CoverArt> = there.iter().collect();
+    room::ensure(path, new_image_bytes(covers, &there))
 }
 
 /// Run `body`, a write to the file at `path`, with both guards: a failure puts the
@@ -3294,10 +3320,7 @@ fn ogg_safe_write<T>(
     let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)) {
         Ok(result) => result,
         Err(panic) => {
-            let after = std::fs::read(path)?;
-            if after != before {
-                rewrite_in_place(path, &after, &before)?;
-            }
+            room::put_back(path, &before)?;
             std::panic::resume_unwind(panic);
         }
     };
@@ -3312,7 +3335,7 @@ fn ogg_safe_write<T>(
     if result.is_ok() && intact {
         return result;
     }
-    rewrite_in_place(path, &after, &before)?;
+    room::put_back(path, &before)?;
     match result {
         Err(error) => Err(error),
         Ok(_) => Err(TagIoError::Malformed(format!(
@@ -3413,6 +3436,12 @@ fn mp3_surely_without_ape(path: &Path) -> Result<bool, TagIoError> {
 }
 
 impl TagEngine {
+    /// The free bytes that the system states for the disk of `path`, and `None` when it
+    /// states none (#1093).
+    pub fn free_room(path: &Path) -> Option<u64> {
+        room::free(path)
+    }
+
     /// Read tags from a file on disk.
     pub fn read(path: &Path) -> Result<TrackFile, TagIoError> {
         guarded(path, || Ok(Self::read_with_props(path)?.file))
@@ -4797,6 +4826,10 @@ impl TagEngine {
                 }
                 return crate::matroska::write::write_fields(path, &content.tags);
             }
+            ensure_room_for(path, &content.covers, || {
+                let block = Self::read_block(path, kind)?;
+                Ok(block.map(|it| it.covers).unwrap_or_default())
+            })?;
             safe_write(path, || {
                 ensure_audio_after_tags(path)?;
                 ensure_mp4_layout_the_writer_keeps(path)?;
@@ -4961,6 +4994,7 @@ impl TagEngine {
     pub fn restore_covers(path: &Path, covers: &[CoverArt]) -> Result<(), TagIoError> {
         if guarded(path, || is_matroska(path))? {
             return guarded(path, || {
+                ensure_room_for(path, covers, || Self::read_covers(path))?;
                 crate::matroska::write::restore_covers(path, covers)
             });
         }
@@ -4977,6 +5011,7 @@ impl TagEngine {
     /// Only [`Executor`](crate::plan::Executor) should call this.
     pub fn write_covers(path: &Path, covers: &[CoverArt]) -> Result<(), TagIoError> {
         guarded(path, || {
+            ensure_room_for(path, covers, || Self::read_covers(path))?;
             if is_matroska(path)? {
                 return crate::matroska::write::write_covers(path, covers);
             }
@@ -5246,7 +5281,8 @@ fn replace_id3v1(path: &Path, tag: &[u8]) -> Result<(), TagIoError> {
     let mut file = std::fs::OpenOptions::new().write(true).open(path)?;
     file.seek(SeekFrom::End(-128))?;
     file.write_all(tag)?;
-    file.flush()?;
+    drop(file);
+    room::store(path)?;
     Ok(())
 }
 
@@ -9927,6 +9963,8 @@ pub enum TagIoError {
     // snapshot (#206) is the only thing that does this.
     #[error("tag encoding error: {0}")]
     Encoding(#[from] TagEncodingError),
+    #[error(transparent)]
+    NoRoom(NoRoom),
 }
 
 #[cfg(test)]

@@ -21,9 +21,11 @@ use crate::journal::{
     UndoJournal,
 };
 use crate::model::{
-    former_custom_field_at, is_storable_custom_name_at, CoverArt, Id3v2Revision, TagBlockContent,
-    TagBlockKind, TagEngine, TagField, TagIoError, TrackFile, LYRICS,
+    former_custom_field_at, is_matroska, is_storable_custom_name_at, new_image_bytes, CoverArt,
+    Id3v2Revision, TagBlockContent, TagBlockKind, TagEngine, TagField, TagIoError, TrackFile,
+    LYRICS,
 };
+use crate::room::{self, Planned};
 
 /// A change to a single tag field: `old` is what preview shows as "current",
 /// `new` is what will be written. `None` means the field is absent/removed.
@@ -314,6 +316,18 @@ impl Executor {
             }
         }
 
+        room::start_batch();
+        let writes = plan.changes.iter().filter(|change| writes_in_place(change));
+        room::ensure_all(writes.map(|change| Planned {
+            at: match change.copy {
+                true => effective_rename(change).unwrap_or(&change.path),
+                false => &change.path,
+            },
+            now: &change.path,
+            images: image_bytes_of(change, Direction::Apply),
+            writes: writes_of(change),
+        }))?;
+
         // Everything below touches disk. A failure part-way must not leave the
         // library half-applied with nothing in the journal for Undo to find
         // (#441), so what was done is tracked and put back before the error goes
@@ -542,12 +556,14 @@ impl Executor {
                 continue;
             }
             steps.begin(&change.path)?;
+            written.half_done = copy_to_put_back(&change.path)?.map(|bytes| (index, bytes));
             written.tag_steps[index] = 1;
             write_tag_changes(&change.path, change, &[], Direction::Apply)?;
             written.tag_steps[index] = 2;
             apply_cover_change(&change.path, change, Direction::Apply)?;
             written.tag_steps[index] = 3;
             write_blocks(&change.path, change, Direction::Apply)?;
+            written.half_done = None;
             written.audio.extend(applied_audio(change));
             steps.done();
         }
@@ -680,6 +696,7 @@ impl Executor {
         options: UndoOptions,
         progress: &mut dyn FnMut(&ApplyProgress),
     ) -> Result<UndoReport, PlanError> {
+        room::start_batch();
         let mode = options.mode;
         let mut report = UndoReport::default();
         let batch = journal
@@ -792,6 +809,22 @@ impl Executor {
                 }
             }
         }
+
+        let changes = batch.plan.changes.iter().enumerate();
+        let writes = changes.filter(|(index, change)| {
+            let is_left = is_missing(change, &missing) || changed.leaves_alone(*index, mode);
+            !change.copy && writes_in_place(change) && !is_left
+        });
+        let extra_writes = extra_writes_of(&batch);
+        room::ensure_all(writes.map(|(_, change)| {
+            let renamed = effective_rename(change).filter(|target| target.exists());
+            Planned {
+                at: &change.path,
+                now: renamed.unwrap_or(&change.path),
+                images: image_bytes_of(change, Direction::Undo),
+                writes: writes_of(change) + extra_writes.get(&*change.path).copied().unwrap_or(0),
+            }
+        }))?;
 
         // Put back the folders the batch emptied, before anything moves: a file
         // has to have a directory to move back into (#153). Not before the checks
@@ -1268,6 +1301,45 @@ fn writes_in_place(change: &FileChange) -> bool {
         || !change.block_changes.is_empty()
 }
 
+/// How many writes `change` makes into its file: one for the fields, one for the images,
+/// and one for each block.
+fn writes_of(change: &FileChange) -> u64 {
+    let fields = u64::from(!change.tag_changes.is_empty());
+    let images = u64::from(change.cover_change.is_some());
+    fields + images + change.block_changes.len() as u64
+}
+
+/// How many writes an undo of `batch` can make into each file beside those of
+/// [`writes_of`]: what the values of the fields do not say goes back on its own.
+fn extra_writes_of(batch: &AppliedBatch) -> HashMap<&Path, u64> {
+    let older = batch.id3v1_tags.iter().map(|file| &file.path);
+    let items = batch.stored_items.iter().map(|file| &file.path);
+    let lyrics = batch.lyrics_frames.iter().map(|file| &file.path);
+    let mut writes = HashMap::new();
+    for path in older.chain(items).chain(lyrics) {
+        *writes.entry(path.as_path()).or_default() += 1;
+    }
+    writes
+}
+
+/// The size of the images that `change` puts into its file and that are not there yet,
+/// for the room it needs (#1093).
+fn image_bytes_of(change: &FileChange, direction: Direction) -> u64 {
+    let (mut old, mut new) = (Vec::new(), Vec::new());
+    if let Some(covers) = &change.cover_change {
+        old.extend(&covers.old);
+        new.extend(&covers.new);
+    }
+    for block in &change.block_changes {
+        old.extend(block.old.iter().flat_map(|it| &it.covers));
+        new.extend(block.new.iter().flat_map(|it| &it.covers));
+    }
+    match direction {
+        Direction::Apply => new_image_bytes(new, &old),
+        Direction::Undo => new_image_bytes(old, &new),
+    }
+}
+
 /// The steps [`Executor::write_phase`] will take, counted the way it takes them.
 fn count_steps(plan: &ChangePlan) -> usize {
     plan.changes
@@ -1301,6 +1373,18 @@ fn count_undo_steps(plan: &ChangePlan) -> usize {
         .sum()
 }
 
+/// The bytes of the file at `path` before the writes of a change, to put them back when
+/// one of the writes fails (#1093). `None` for a large Matroska file: its writer does not
+/// hold the file either, and puts back what it changed.
+fn copy_to_put_back(path: &Path) -> Result<Option<Vec<u8>>, PlanError> {
+    const LARGEST: u64 = 256 << 20;
+    let size = std::fs::metadata(path).map_err(PlanError::Io)?.len();
+    if size > LARGEST && is_matroska(path)? {
+        return Ok(None);
+    }
+    std::fs::read(path).map(Some).map_err(PlanError::Io)
+}
+
 /// What a partially failed [`Executor::apply`] has done to disk so far, so it
 /// can be put back (#441). Mirrors [`Executor::undo`], over only the steps that
 /// were reached.
@@ -1323,6 +1407,9 @@ struct Written {
     lyrics_frames: Vec<FileLyricsFrame>,
     /// The audio of each file that is written (#1083).
     audio: Vec<AppliedAudio>,
+    /// The change whose writes are not all done yet, and the bytes its file had before
+    /// them, see [`copy_to_put_back`].
+    half_done: Option<(usize, Vec<u8>)>,
 }
 
 impl Written {
@@ -1337,6 +1424,7 @@ impl Written {
             older_tags: Vec::new(),
             lyrics_frames: Vec::new(),
             audio: Vec::new(),
+            half_done: None,
         }
     }
 
@@ -1370,6 +1458,16 @@ impl Written {
     /// done nothing to undo. Returns the paths that are still not as they were.
     fn roll_back(&self, plan: &ChangePlan, removed_dirs: &[PathBuf]) -> Vec<PathBuf> {
         let mut failed = Vec::new();
+        // First of all: this file can be damaged, and only this copy can put it right. The
+        // write that failed left it as it was, or as an earlier write of the change made
+        // it. Another write could fail too, or change more (#1093).
+        if let Some((index, bytes)) = &self.half_done {
+            let path = &plan.changes[*index].path;
+            if room::put_back(path, bytes).is_err() {
+                failed.push(path.clone());
+            }
+        }
+        let _puts_back = room::PutsBack::new();
         let older_tags = OlderTags::new(&self.older_tags);
         for dir in removed_dirs {
             let _ = std::fs::create_dir_all(dir);
@@ -1392,27 +1490,31 @@ impl Written {
                 }
             }
         }
+        // How long files took that could not be put back. On a disk where nothing works any
+        // more, each of hundreds of files would take seconds.
+        const ENOUGH: std::time::Duration = std::time::Duration::from_secs(5);
+        let mut in_vain = std::time::Duration::ZERO;
         for (index, change) in plan.changes.iter().enumerate() {
             let steps = self.tag_steps[index];
-            if change.copy || steps == 0 {
+            let is_half_done = self.half_done.as_ref().is_some_and(|it| it.0 == index);
+            if change.copy || steps == 0 || is_half_done {
                 continue;
             }
-            if steps >= 3 {
-                let _ = write_blocks(&change.path, change, Direction::Undo);
+            // This file is complete, with its new values, and stays so when it cannot be put
+            // back, or not without a risk: the batch then stays in the history, and its
+            // undo does it when there is room (#1093).
+            let images = image_bytes_of(change, Direction::Undo);
+            if in_vain > ENOUGH || room::is_short(&change.path, images) {
+                failed.push(change.path.clone());
+                continue;
             }
-            let _ = put_back_lyrics_frame(&change.path, change, &self.lyrics_frames);
-            let _ = write_tag_changes(&change.path, change, &[], Direction::Undo);
-            let _ = restore_stored_items(&change.path, change, &self.stored_items);
-            if steps >= 2 {
-                let _ = apply_cover_change(&change.path, change, Direction::Undo);
-            }
-            let _ = restore_revision(&change.path, &self.revisions);
-            let _ = put_back_older_blocks(&change.path, change, change, &older_tags, true);
-            // The file holds the values the plan recorded as `old` again, or it
-            // does not. Nor does it while an ID3v1 tag it had is missing
-            // (#1030): the fields read from the other tags all the same, and
-            // the journal, the one copy of the tag, goes with a clean rollback.
-            if ensure_not_stale(change).is_err() || lost_older_tag(&change.path, &older_tags) {
+            let start = std::time::Instant::now();
+            let copy = copy_to_put_back(&change.path).ok().flatten();
+            if !self.put_back_values(change, steps, &older_tags) {
+                if let Some(copy) = copy {
+                    let _ = room::put_back(&change.path, &copy);
+                }
+                in_vain += start.elapsed();
                 failed.push(change.path.clone());
             }
         }
@@ -1420,6 +1522,37 @@ impl Written {
             let _ = std::fs::remove_dir(dir);
         }
         failed
+    }
+
+    /// Undo the first `steps` kinds of writes into the file of `change`, and say whether it
+    /// has everything back.
+    fn put_back_values(&self, change: &FileChange, steps: u8, older_tags: &OlderTags) -> bool {
+        let path = &change.path;
+        let patience = room::Patience::for_a_file();
+        // Each step is tried, also when one before it failed.
+        let mut undone = Vec::new();
+        if steps >= 3 {
+            undone.push(write_blocks(path, change, Direction::Undo));
+        }
+        undone.push(put_back_lyrics_frame(path, change, &self.lyrics_frames));
+        undone.push(write_tag_changes(path, change, &[], Direction::Undo));
+        undone.push(restore_stored_items(path, change, &self.stored_items));
+        if steps >= 2 {
+            undone.push(apply_cover_change(path, change, Direction::Undo));
+        }
+        undone.push(restore_revision(path, &self.revisions));
+        undone.push(put_back_older_blocks(
+            path, change, change, older_tags, true,
+        ));
+        drop(patience);
+        // The file holds the values the plan recorded as `old` again, or it
+        // does not. Nor does it while an ID3v1 tag it had is missing
+        // (#1030): the fields read from the other tags all the same, and
+        // the journal, the one copy of the tag, goes with a clean rollback.
+        undone.iter().all(Result::is_ok)
+            && ensure_not_stale(change).is_ok()
+            && !lost_older_tag(path, older_tags)
+            && !room::is_not_back(path)
     }
 }
 
@@ -2973,6 +3106,26 @@ pub enum PlanError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #1093: only an image that the file does not have yet needs room.
+    #[test]
+    fn an_image_that_stays_in_the_file_needs_no_room() {
+        let image = |byte: u8, len: usize, description: &str| CoverArt {
+            mime: "image/jpeg".to_string(),
+            data: vec![byte; len],
+            kind: crate::model::CoverKind::Front,
+            description: description.to_string(),
+        };
+        let change = FileChange {
+            cover_change: Some(CoverChange {
+                old: vec![image(1, 1000, ""), image(2, 500, "")],
+                new: vec![image(1, 1000, "other"), image(3, 70, "")],
+            }),
+            ..FileChange::default()
+        };
+        assert_eq!(image_bytes_of(&change, Direction::Apply), 70);
+        assert_eq!(image_bytes_of(&change, Direction::Undo), 500);
+    }
 
     fn change_for(path: &Path, artist: &str) -> FileChange {
         FileChange {

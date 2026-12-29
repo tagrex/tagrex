@@ -143,7 +143,9 @@ rendered as a diff *into the table itself*, with a per-row apply scope and an
 Apply/Discard bar. Applying goes through a transactional executor with a
 persistent SQLite undo journal, so a batch survives an application restart and
 can still be rolled back; an undone batch can be redone. When a file is gone, was
-edited since or has another file in its place, undo asks before it writes.
+edited since or has another file in its place, undo asks before it writes. On a
+disk with too little free space, nothing is written and the app says how much
+room it needs.
 
 <p align="center">
   <img src="docs/img/renamer-diff-dark.png#gh-dark-mode-only" width="900" alt="A rename previewed as a diff inside the table, with an Apply and Discard bar at the bottom">

@@ -40,7 +40,8 @@ use tagrex_core::mask::{portable_file_name, vinyl_side_label, FileContext, Mask,
 use tagrex_core::matching::{self, MatchOptions, TrackRef};
 use tagrex_core::model::{
     is_vinyl_position, is_writable_value, is_writable_value_at, total_needs_number_at, CoverArt,
-    CoverKind, Id3v2Revision, TagBlock, TagBlockContent, TagBlockKind, TagEngine, TagField, TagMap,
+    CoverKind, Id3v2Revision, NoRoom, TagBlock, TagBlockContent, TagBlockKind, TagEngine, TagField,
+    TagIoError, TagMap,
 };
 use tagrex_core::pairing;
 use tagrex_core::plan::{
@@ -1111,8 +1112,19 @@ fn coded(code: &str, args: BTreeMap<String, String>) -> MessageDto {
     }
 }
 
+/// The message about a disk with too little free space (#1093), in megabytes: the
+/// needed room is rounded up and the free room down, so the two never look the same.
+fn no_room_message(error: &NoRoom) -> MessageDto {
+    const MB: u64 = 1_000_000;
+    let mut args = arg("path", error.path.display());
+    args.insert("needed".to_string(), error.needed.div_ceil(MB).to_string());
+    args.insert("free".to_string(), (error.free / MB).to_string());
+    coded("error.noRoom", args)
+}
+
 /// [`error_message`] for a failed plan. An undo that stopped part-way reads as
-/// what stopped it (#1076).
+/// what stopped it (#1076), except on a disk without room: that message says that
+/// nothing was changed.
 fn plan_error_message(error: &PlanError) -> MessageDto {
     match error {
         PlanError::Stale(path) => coded("error.plan.stale", arg("path", path.display())),
@@ -1127,6 +1139,7 @@ fn plan_error_message(error: &PlanError) -> MessageDto {
             coded("error.plan.outsideRoot", arg("path", path.display()))
         }
         PlanError::Journal(detail) => coded("error.journal", arg("detail", detail)),
+        PlanError::TagIo(TagIoError::NoRoom(inner)) => no_room_message(inner),
         PlanError::TagIo(detail) => coded("error.tag.backend", arg("detail", detail)),
         PlanError::Io(detail) => coded("error.io", arg("detail", detail)),
         PlanError::Cancelled => coded("error.plan.cancelled", BTreeMap::new()),
@@ -1148,7 +1161,13 @@ fn plan_error_message(error: &PlanError) -> MessageDto {
             args.insert("all".to_string(), "true".to_string());
             coded("error.plan.fileMissing", args)
         }
-        PlanError::UndoIncomplete { cause, .. } => plan_error_message(cause),
+        PlanError::UndoIncomplete { cause, .. } => match plan_error_message(cause) {
+            message if message.code == "error.noRoom" => MessageDto {
+                code: "error.noRoomUndo".to_string(),
+                ..message
+            },
+            message => message,
+        },
     }
 }
 
@@ -1163,7 +1182,6 @@ fn plan_error_message(error: &PlanError) -> MessageDto {
 fn error_message(error: &AppError) -> MessageDto {
     use tagrex_core::journal::JournalError;
     use tagrex_core::mask::MaskError;
-    use tagrex_core::model::TagIoError;
     use tagrex_core::provider::ProviderError;
     use tagrex_core::transform::TransformError;
 
@@ -1179,6 +1197,7 @@ fn error_message(error: &AppError) -> MessageDto {
             TagIoError::Backend(detail) => coded("error.tag.backend", arg("detail", detail)),
             TagIoError::BackendWrite(detail) => coded("error.tag.backend", arg("detail", detail)),
             TagIoError::Encoding(detail) => coded("error.tag.encoding", arg("detail", detail)),
+            TagIoError::NoRoom(inner) => no_room_message(inner),
         },
         AppError::Mask(inner) => match inner {
             MaskError::UnknownPlaceholder(name) => {
@@ -9896,6 +9915,33 @@ pub enum AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #1093: the message says how much room there has to be, whether a batch or one
+    /// write was refused.
+    #[test]
+    fn a_disk_with_too_little_room_is_named_with_the_room_it_needs() {
+        let refused = || {
+            TagIoError::NoRoom(NoRoom {
+                path: PathBuf::from("a.mp3"),
+                needed: 17_000_001,
+                free: 16_999_999,
+            })
+        };
+        let batch = AppError::Plan(PlanError::TagIo(refused()));
+        for error in [batch, AppError::TagIo(refused())] {
+            let message = ErrorDto::from(&error).message;
+            assert_eq!(message.code, "error.noRoom");
+            let args: Vec<_> = message.args.values().map(String::as_str).collect();
+            assert_eq!(args, ["16", "18", "a.mp3"], "free, needed, path");
+        }
+        // An undo that stopped half-way did change files.
+        let undo = AppError::Plan(PlanError::UndoIncomplete {
+            cause: Box::new(PlanError::TagIo(refused())),
+            renamed: Vec::new(),
+            touched: Vec::new(),
+        });
+        assert_eq!(ErrorDto::from(&undo).message.code, "error.noRoomUndo");
+    }
 
     /// #659: a batch the app stopped part-way through says so in History, in
     /// the catalogue and in the English fallback, after its own notes.
