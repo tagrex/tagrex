@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.20.1] - 2026-12-29
+
+TagRex 1.20.1 keeps your files whole when a disk is nearly full. Before it writes,
+it checks the free space, and it says how much room it needs when there is too
+little. This matters most on a Mac, where a copy made in Finder shares its data with
+the original file.
+
 ### Fixed
 
 - A write on a nearly full disk does not damage files. Before, a file could stay

@@ -73,6 +73,11 @@ makes more space. It moves the audio as a whole and leaves room for later
 edits. The audio does not change. A crash or power loss during this move can
 damage the file, so keep a backup of files you cannot replace.
 
+TagRex checks the free space of the disk before it writes tags. When there is too
+little, it changes nothing and says how much room must be free. Free some space,
+then apply again. Some network folders do not state their free space. There
+TagRex cannot check it.
+
 A FLAC file with more than one comment block shows the comments of all blocks.
 The next save writes them as one block.
 
