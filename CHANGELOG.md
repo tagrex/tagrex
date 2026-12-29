@@ -15,9 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   Apply, Undo and Redo first check the free space of the disk. When there is too
   little, they change nothing and say how much room must be free. When a write
   fails all the same, the file gets its old bytes back. A file that Apply already
-  finished can keep its new tags then, when the disk is an APFS disk that is almost
-  full: TagRex says so, and Undo gives the old tags back when there is room
+  finished can keep its new tags then, when the disk is almost full and files on it
+  can share their data, such as APFS or Btrfs. TagRex says so, and Undo gives the
+  old tags back when there is room
   ([#1093](https://github.com/tagrex/tagrex/issues/1093)).
+- The full-disk tests work on the Linux and macOS computers that check each change.
+  The behavior of TagRex does not change
+  ([#1094](https://github.com/tagrex/tagrex/issues/1094)).
 
 ## [1.20.0] - 2026-12-29
 

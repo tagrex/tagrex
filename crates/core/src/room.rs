@@ -268,14 +268,26 @@ pub(crate) fn ensure_all<'a>(
 /// Make the system store what was written into `file`. APFS and network folders take the
 /// data of a write and can fail only then. NTFS takes the space with the write itself.
 fn store_file(file: &File) -> io::Result<()> {
-    // Not `sync_all`: on macOS it also empties the cache of the drive, which is slow
-    // and says nothing about the room.
     #[cfg(unix)]
-    match rustix::fs::fsync(file) {
-        // Some network disks do not take the request at all. That says nothing about
-        // the data.
-        Ok(()) | Err(rustix::io::Errno::NOTSUP | rustix::io::Errno::NOSYS) => {}
-        Err(error) => return Err(error.into()),
+    {
+        use rustix::io::Errno;
+        // Not `sync_all` on macOS: there it also empties the cache of the drive, which is
+        // slow and says nothing about the room. On Linux the two are the same request, but
+        // rustix sends it past the C library, where the tests make it fail.
+        #[cfg(target_os = "macos")]
+        let stored = rustix::fs::fsync(file).map_err(io::Error::from);
+        #[cfg(not(target_os = "macos"))]
+        let stored = file.sync_all();
+        if let Err(error) = stored {
+            // Some network disks do not take the request at all. That says nothing about
+            // the data.
+            if !matches!(
+                Errno::from_io_error(&error),
+                Some(Errno::NOTSUP | Errno::NOSYS)
+            ) {
+                return Err(error);
+            }
+        }
     }
     #[cfg(not(unix))]
     let _ = file;
@@ -543,11 +555,19 @@ mod tests {
     #[test]
     fn many_steps_in_vain_share_one_limit() {
         let _patience = Patience::for_a_file();
-        let start = std::time::Instant::now();
+        let mut tries = 0;
         for _ in 0..200 {
-            assert!(persist(|| Err(io::ErrorKind::StorageFull.into())).is_err());
+            let step = || {
+                tries += 1;
+                Err(io::ErrorKind::StorageFull.into())
+            };
+            assert!(persist(step).is_err());
         }
-        assert!(start.elapsed() < 2 * Patience::FILE);
+        // Not the time on the clock: a busy computer sleeps longer than asked.
+        assert_eq!(PATIENCE.get(), Some(Duration::ZERO));
+        // One step waits 520 ms, four wait 120 ms, and then none waits any more. The first
+        // five are tried 4 times, the others twice.
+        assert_eq!(tries, 5 * 4 + 195 * 2);
     }
 
     #[test]

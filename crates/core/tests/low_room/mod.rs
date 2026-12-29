@@ -175,24 +175,54 @@ mod image {
         _turn: Option<MutexGuard<'static, ()>>,
     }
 
-    fn hdiutil(args: &[&str]) -> bool {
-        let output = Command::new("hdiutil").args(args).output().unwrap();
-        if !output.status.success() {
-            let error = String::from_utf8_lossy(&output.stderr);
-            eprintln!("hdiutil {args:?}: {}", error.trim());
+    /// Gives what `hdiutil` printed. An error has the text for its cause, so no call here
+    /// has `-quiet`, which hides it.
+    fn hdiutil(args: &[&str]) -> Result<String, String> {
+        let output = Command::new("hdiutil").args(args).output();
+        let output = output.map_err(|error| format!("hdiutil: {error}"))?;
+        let printed = String::from_utf8_lossy(&output.stdout).into_owned();
+        if output.status.success() {
+            return Ok(printed);
         }
-        output.status.success()
+        let error = String::from_utf8_lossy(&output.stderr);
+        let error = format!("hdiutil {args:?}: {} {}", error.trim(), printed.trim());
+        eprintln!("{error}");
+        Err(error)
     }
 
-    /// The image service can be busy for a moment.
-    fn hdiutil_again(args: &[&str]) {
-        for _ in 0..8 {
-            if hdiutil(args) {
-                return;
+    /// The device of the whole disk of an attached image, for example `/dev/disk7`, or
+    /// `None` when the image is not attached.
+    ///
+    /// It is asked for each time and never kept: the system gives the number of a disk
+    /// that is gone to the next one, which can be a disk of the user.
+    pub fn device_of(image: &Path) -> Result<Option<String>, String> {
+        Ok(device_in(&hdiutil(&["info"])?, image))
+    }
+
+    /// [`device_of`] in what `hdiutil info` printed: a part for each image, with a line of
+    /// `=` in front of it.
+    pub fn device_in(info: &str, image: &Path) -> Option<String> {
+        let same = |path: &str| {
+            let path = Path::new(path);
+            path == image || std::fs::canonicalize(path).is_ok_and(|path| path == image)
+        };
+        let mut here = false;
+        for line in info.lines() {
+            if line.starts_with("===") {
+                here = false;
+            } else if let Some(path) = line.strip_prefix("image-path") {
+                here = same(path.trim_start().trim_start_matches(':').trim());
+            } else if here && line.starts_with("/dev/disk") {
+                // The first one is the whole disk, and its volumes follow.
+                return line.split_whitespace().next().map(str::to_string);
             }
-            std::thread::sleep(Duration::from_secs(1));
         }
-        panic!("hdiutil {args:?} fails");
+        None
+    }
+
+    fn device_number(path: &Path) -> Option<u64> {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(path).ok().map(|meta| meta.dev())
     }
 
     impl Disk {
@@ -228,29 +258,95 @@ mod image {
                 Fs::Fat => "MS-DOS",
             };
             let image = disk.image();
-            let mut args = vec!["create", "-quiet", "-ov", "-size", size, "-fs", system];
-            args.extend(["-volname", "TAGREX", &image]);
-            hdiutil_again(&args);
+            let mut args = vec!["create", "-ov", "-size", size, "-fs", system];
+            args.extend(["-volname", "TAGREX", image.to_str().unwrap()]);
+            // The image service can be busy for a moment.
+            let created = (0..8).any(|n| {
+                std::thread::sleep(Duration::from_secs(n.min(1)));
+                hdiutil(&args).is_ok()
+            });
+            assert!(created, "no disk image, see the messages of hdiutil");
             disk.attach();
             std::fs::create_dir(&disk.dir).unwrap();
             disk
         }
 
-        fn image(&self) -> String {
-            self.base.join("disk.dmg").to_str().unwrap().to_string()
+        pub fn image(&self) -> PathBuf {
+            self.base.join("disk.dmg")
+        }
+
+        /// Whether there is a disk at the mount point, and not only its empty folder.
+        fn is_mounted(&self) -> bool {
+            let disk = device_number(&self.mount);
+            disk.is_some() && disk != device_number(&self.base)
         }
 
         fn attach(&self) {
-            let mount = self.mount.to_str().unwrap();
-            let args = ["attach", "-quiet", "-nobrowse", "-owners", "on"];
-            hdiutil_again(&[&args[..], &["-mountpoint", mount, &self.image()]].concat());
+            let image = self.image();
+            // FAT and exFAT have no owners. With `on`, macOS 26 gives the disk to an
+            // unknown user, and nobody else can write to it.
+            let owners = match self.fs {
+                Fs::Apfs | Fs::HfsPlus => "on",
+                Fs::ExFat | Fs::Fat => "off",
+            };
+            let mut args = vec!["attach", "-nobrowse", "-owners", owners, "-mountpoint"];
+            args.extend([self.mount.to_str().unwrap(), image.to_str().unwrap()]);
+            for _ in 0..8 {
+                if hdiutil(&args).is_ok() {
+                    if self.is_mounted() && matches!(device_of(&image), Ok(Some(_))) {
+                        return;
+                    }
+                    eprintln!("the image is attached, but not at {:?}", self.mount);
+                }
+                // An attach that failed can have made the device.
+                let _ = self.detach(Duration::from_secs(5), false);
+                std::thread::sleep(Duration::from_secs(1));
+            }
+            panic!("the disk image is not attached, see the messages of hdiutil");
+        }
+
+        /// Disconnect the disk completely: the image has no device after it.
+        ///
+        /// One try can take the volume away and then not eject the disk, because
+        /// something still has the device open. There is no mount point to name then, so
+        /// each try names the device. A disk that an earlier try did eject after all is
+        /// gone, and that is what is asked for.
+        fn detach(&self, patience: Duration, force: bool) -> Result<(), String> {
+            let start = std::time::Instant::now();
+            let image = self.image();
+            loop {
+                let error = match device_of(&image) {
+                    Ok(None) if !self.is_mounted() => return Ok(()),
+                    Ok(None) => format!("no device, but a disk at {:?}", self.mount),
+                    Ok(Some(device)) => {
+                        let mut args = vec!["detach", device.as_str()];
+                        if force {
+                            args.push("-force");
+                        }
+                        match hdiutil(&args) {
+                            // The next round looks whether it is gone.
+                            Ok(_) => format!("{device} is still there after its detach"),
+                            Err(error) => error,
+                        }
+                    }
+                    Err(error) => error,
+                };
+                if start.elapsed() > patience {
+                    return Err(error);
+                }
+                if !matches!(device_of(&image), Ok(None)) {
+                    std::thread::sleep(Duration::from_millis(300));
+                }
+            }
         }
 
         /// Disconnect the disk and connect it again: what is read after it is what
         /// the disk has, not what the system still held in memory.
         pub fn reconnect(&self) {
-            let mount = self.mount.to_str().unwrap();
-            hdiutil_again(&["detach", "-quiet", mount]);
+            // Without force, which could hide a file that the app left open.
+            if let Err(error) = self.detach(Duration::from_secs(60), false) {
+                panic!("the disk is not disconnected: {error}");
+            }
             self.attach();
         }
 
@@ -386,16 +482,15 @@ mod image {
 
     impl Drop for Disk {
         fn drop(&mut self) {
-            let mount = self.mount.to_str().unwrap();
-            let gone = (0..3).any(|_| {
-                let gone = hdiutil(&["detach", "-quiet", mount]);
-                if !gone {
-                    std::thread::sleep(Duration::from_millis(300));
+            // No panic in here: a test that failed comes here too.
+            let gone = self
+                .detach(Duration::from_secs(10), false)
+                .or_else(|_| self.detach(Duration::from_secs(20), true));
+            match gone {
+                Ok(()) => {
+                    let _ = std::fs::remove_dir_all(&self.base);
                 }
-                gone
-            }) || hdiutil(&["detach", "-quiet", "-force", mount]);
-            if gone {
-                let _ = std::fs::remove_dir_all(&self.base);
+                Err(error) => eprintln!("{:?} stays attached: {error}", self.image()),
             }
         }
     }
