@@ -38,7 +38,7 @@
 
 ---
 
-> **Status: 1.19.x.** Stable for day-to-day use: table editing, rename masks
+> **Status: 1.20.x.** Stable for day-to-day use: table editing, rename masks
 > with a function language, tags read back out of file names and text lists,
 > text transforms, online lookups, BPM detection from the audio, cover art,
 > lyrics, tag block conversion, duplicate detection, exports, a preview player, a
@@ -142,7 +142,8 @@ embed — produces a change plan that is
 rendered as a diff *into the table itself*, with a per-row apply scope and an
 Apply/Discard bar. Applying goes through a transactional executor with a
 persistent SQLite undo journal, so a batch survives an application restart and
-can still be rolled back; an undone batch can be redone.
+can still be rolled back; an undone batch can be redone. When a file is gone, was
+edited since or has another file in its place, undo asks before it writes.
 
 <p align="center">
   <img src="docs/img/renamer-diff-dark.png#gh-dark-mode-only" width="900" alt="A rename previewed as a diff inside the table, with an Apply and Discard bar at the bottom">
@@ -273,7 +274,8 @@ keeps every frame rather than rebuilding it. All staged, all undoable.
 **Old text encodings are readable.** Older files often keep Cyrillic, Greek or
 East Asian text in a local code page under a Latin-1 label, so `Кино` shows as
 `Êèíî`. Choose the code page in Settings and such text reads correctly, with
-the bytes of anything you don't edit left alone; **Fix encoding** rewrites a
+the bytes of anything you don't edit left alone, also in the fields that old
+programs left in WAV and AIFF files. **Fix encoding** rewrites the ID3v2 text of a
 selection in Unicode through the usual preview.
 
 **Cover art** — fetch from a provider, embed, export, resize on embed, save

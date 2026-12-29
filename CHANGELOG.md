@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-29
+
+TagRex 1.20.0 makes Undo and Auto-match safer. Undo gives every tag in a file its
+own old values back, a deleted file no longer blocks it, and it asks before it
+writes into a file that is not the same one. Auto-match asks you when the length,
+the title and the track number do not agree. An edit of a WAV or an AIFF keeps
+text in an old encoding, and an AIFF with such text now opens.
+
 ### Added
 
 - Auto-match reads the track number from the file name, for example

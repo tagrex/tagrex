@@ -143,6 +143,9 @@ Cyrillic, Greek or East Asian text in a local code page under a Latin-1 label.
 Such text shows as `Êèíî`. Choose the code page in which the text was
 written. The setting applies to ID3v1 tags and to ID3v2 frames marked Latin-1.
 Text that really is Latin-1 reads wrongly while another code page is chosen.
+The setting also applies to the RIFF INFO fields of a WAV and the text chunks of an
+AIFF when their text is not UTF-8. When no code page is chosen, TagRex guesses the
+code page of this text.
 Text that you do not edit keeps its bytes. To rewrite old text in Unicode, see
 [Tag blocks](tagger.md#tag-blocks).
 
