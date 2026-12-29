@@ -5124,6 +5124,49 @@ fn an_mp3_ape_block_follows_an_edit_and_a_clear() {
     assert!(read_back.tags.is_empty(), "{:?}", read_back.tags);
 }
 
+/// #1088: the number and its total are one APE item, and an edit of the number alone
+/// left it as it was.
+#[test]
+fn an_mp3_ape_block_follows_an_edit_of_a_number_alone() {
+    let path = std::env::temp_dir().join(format!(
+        "tagrex-tag-engine-mp3-ape-number-{}.mp3",
+        std::process::id()
+    ));
+    std::fs::write(&path, minimal_mp3()).unwrap();
+    let own = [
+        (TagField::TrackNumber, "9"),
+        (TagField::TrackTotal, "15"),
+        (TagField::DiscNumber, "1"),
+        (TagField::DiscTotal, "3"),
+    ];
+    let content = TagBlockContent {
+        tags: own.map(|(field, value)| (field, value.to_string())).into(),
+        ..TagBlockContent::default()
+    };
+    TagEngine::write_block(&path, TagBlockKind::Ape, None, &content).unwrap();
+    let mut file = TagEngine::read(&path).expect("read");
+    file.tags.insert(TagField::TrackNumber, "7".to_string());
+    file.tags.insert(TagField::DiscNumber, "2".to_string());
+    TagEngine::write(&file).expect("write");
+    let block = TagEngine::read_block(&path, TagBlockKind::Ape).unwrap();
+    assert_eq!(block.expect("the APE block stays").tags, file.tags);
+
+    // The total that only the APE block states is not lost.
+    TagEngine::write_block(&path, TagBlockKind::Ape, None, &content).unwrap();
+    let mut id3 = TagBlockContent::default();
+    id3.tags.insert(TagField::TrackNumber, "5".to_string());
+    TagEngine::write_block(&path, TagBlockKind::Id3v2, None, &id3).unwrap();
+    let mut file = TagEngine::read(&path).expect("read");
+    assert_eq!(file.tags.get(&TagField::TrackTotal), None);
+    file.tags.insert(TagField::TrackNumber, "7".to_string());
+    TagEngine::write(&file).expect("write");
+    let block = TagEngine::read_block(&path, TagBlockKind::Ape).unwrap();
+    std::fs::remove_file(&path).ok();
+    let mut expected = content.tags;
+    expected.insert(TagField::TrackNumber, "7".to_string());
+    assert_eq!(block.expect("the APE block stays").tags, expected);
+}
+
 /// #655, beside an ID3v2 tag: the model is read from ID3v2, so a field only the
 /// APE block states and the block's picture survive an edit, and a save that
 /// changed nothing leaves the block as it was.

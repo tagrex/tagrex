@@ -99,6 +99,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Undo of an edit gives the ID3v1 tag of an MP3 or AAC its own old values back. Before,
   it kept the values of the ID3v2 tag, also in the fields that nobody changed
   ([#1087](https://github.com/tagrex/tagrex/issues/1087)).
+- Undo of an edit gives the APE tag of an MP3, the RIFF INFO list of a WAV and the text
+  chunks of an AIFF their own old values back, in the same order. Before, a WAV or AIFF
+  kept the values of the ID3v2 tag, also in the fields that nobody changed, and a value
+  that the edit cleared was lost
+  ([#1088](https://github.com/tagrex/tagrex/issues/1088)).
+- An edit of only the track or disc number goes into the APE tag of an MP3 too. Before,
+  the APE tag kept the old number
+  ([#1088](https://github.com/tagrex/tagrex/issues/1088)).
 
 ### Changed
 

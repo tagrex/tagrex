@@ -33,6 +33,8 @@ use lofty::wavpack::WavPackFile;
 use lofty::TextEncoding;
 use thiserror::Error;
 
+use crate::second_tag;
+
 /// Whether ID3v2 tags are written as v2.3 (`true`) or v2.4 (`false`, the
 /// default). App-wide preference (Settings › Tag defaults, #79). Kept as a
 /// process global rather than threaded through every `write` call because it is
@@ -4336,6 +4338,189 @@ impl TagEngine {
         })
     }
 
+    /// The older tags of `path` that a write of its fields keeps in step with the ID3v2
+    /// tag, each as its bytes: the ID3v1 tag ([`id3v1_tag`](Self::id3v1_tag)), and one of
+    /// the tags of [`second_tag`] (#1088).
+    pub fn older_tags(path: &Path) -> Result<Vec<(TagBlockKind, Vec<u8>)>, TagIoError> {
+        let mut tags = Vec::new();
+        for kind in OLDER_KINDS {
+            // One that cannot be read must not hide the others.
+            if let Ok(Some(tag)) = Self::older_tag(path, kind) {
+                tags.push((kind, tag));
+            }
+        }
+        // An APE tag is a second one only in an MP3.
+        let is_ape = |(kind, _): &(TagBlockKind, Vec<u8>)| *kind == TagBlockKind::Ape;
+        if tags.iter().any(is_ape) && guarded(path, || container_of(path))? != Some(FileType::Mpeg)
+        {
+            tags.retain(|tag| !is_ape(tag));
+        }
+        Ok(tags)
+    }
+
+    /// The bytes of the older tag of `kind` in `path`, see
+    /// [`older_tags`](Self::older_tags).
+    pub fn older_tag(path: &Path, kind: TagBlockKind) -> Result<Option<Vec<u8>>, TagIoError> {
+        if kind == TagBlockKind::Id3v1 {
+            return Self::id3v1_tag(path);
+        }
+        Ok(second_tag::read(&mut std::fs::File::open(path)?, kind)?)
+    }
+
+    /// The older tag `tag` without its pictures, which stay in the file when a write changes
+    /// only fields: a history of a whole library must not hold a copy of each.
+    /// [`put_back_older_tag`](Self::put_back_older_tag) takes them from the file.
+    pub fn older_tag_without_pictures(kind: TagBlockKind, tag: &[u8]) -> Vec<u8> {
+        second_tag::without_pictures(tag, kind)
+    }
+
+    /// Whether the older tag of `kind` in `path` is `tag`, with or without its pictures.
+    /// `None` when the file has no such tag.
+    pub fn is_older_tag(
+        path: &Path,
+        kind: TagBlockKind,
+        tag: &[u8],
+    ) -> Result<Option<bool>, TagIoError> {
+        let now = Self::older_tag(path, kind)?;
+        let short = |tag: &[u8]| second_tag::without_pictures(tag, kind);
+        Ok(now.map(|now| now == tag || short(&now) == short(tag)))
+    }
+
+    /// What the ID3v2 tag of `path` says, to compare it with a later state: in the fields
+    /// that ID3v1 has ([`id3v1_fields_of_id3v2`](Self::id3v1_fields_of_id3v2)), and in all
+    /// for the other kinds, because another program can add an item to these (#1088). Of a
+    /// long value there is only a digest.
+    pub fn id3v2_fields_beside(path: &Path, kind: TagBlockKind) -> Result<TagMap, TagIoError> {
+        if kind == TagBlockKind::Id3v1 {
+            return Self::id3v1_fields_of_id3v2(path, false);
+        }
+        let mut fields = guarded(path, || id3v2_fields(path, false))?;
+        for value in fields.values_mut() {
+            *value = to_compare(value);
+        }
+        Ok(fields)
+    }
+
+    /// The older tag `tag` with what was changed in it after a batch, in the fields that
+    /// are not `written` by the batch (#1087, #1088). `left` is the tag as the batch left
+    /// it, with the fields of the ID3v2 tag beside it, and `now` is the tag as it is in the
+    /// file at `path`.
+    pub fn with_later_values(
+        path: &Path,
+        kind: TagBlockKind,
+        tag: &[u8],
+        left: (&[u8], &TagMap),
+        now: &[u8],
+        written: &[&TagField],
+    ) -> Vec<u8> {
+        let (left, left_fields) = left;
+        let now = &second_tag::without_pictures(now, kind)[..];
+        if now == left {
+            return tag.to_vec();
+        }
+        if kind == TagBlockKind::Id3v1 {
+            let stated = Self::id3v1_fields_of_id3v2(path, false).unwrap_or_default();
+            let mut later = later_id3v1_fields(left, now, &stated);
+            later.retain(|field| !written.contains(&field));
+            return with_id3v1_fields(tag, now, &later);
+        }
+        let fields = Self::id3v2_fields_beside(path, kind).unwrap_or_default();
+        let is_edited = |field: &TagField| value_in(&fields, field) != value_in(left_fields, field);
+        // The words, as the items are read too.
+        let stated = guarded(path, || id3v2_fields(path, true)).unwrap_or_default();
+        with_later_items(kind, tag, left, now, (&stated, &is_edited), written)
+            .unwrap_or_else(|| tag.to_vec())
+    }
+
+    /// Put `tag` back as the older tag of `path`, once the fields that a batch wrote have
+    /// their old values again (#1088). For ID3v1 this is
+    /// [`put_back_changed_id3v1`](Self::put_back_changed_id3v1), and the same is done for
+    /// the other kinds: a field of the ID3v2 tag that is not one of `known`, nor of
+    /// `restored`, was edited later, and its value goes into the tag.
+    ///
+    /// Only [`Executor`](crate::plan::Executor) should call this.
+    pub fn put_back_older_tag(
+        path: &Path,
+        kind: TagBlockKind,
+        tag: &[u8],
+        known: &[Option<&TagMap>],
+        restored: &[&TagField],
+        kept: &[TagField],
+    ) -> Result<(), TagIoError> {
+        if kind == TagBlockKind::Id3v1 {
+            let restored = restored.iter().copied();
+            return Self::put_back_changed_id3v1(path, tag, known, restored, kept);
+        }
+        let now = Self::older_tag(path, kind)?;
+        let tag = second_tag::with_pictures(tag, now.as_deref().unwrap_or_default(), kind);
+        let Some(tag) = &tag else {
+            return Ok(());
+        };
+        let current = Self::id3v2_fields_beside(path, kind)?;
+        let (mut newer, mut as_it_is) = (Vec::new(), Vec::new());
+        for field in second_tag_fields(tag, kind) {
+            if restored.iter().any(|own| is_same_field(own, &field)) {
+                continue;
+            }
+            let is_kept = kept.iter().any(|own| is_same_field(own, &field));
+            let value = value_in(&current, &field);
+            let mut known = known.iter().flatten().peekable();
+            // With nothing to compare to, the kept ones of the batch are the newer ones.
+            let is_known = match known.peek() {
+                Some(_) => known.any(|known| value_in(known, &field) == value),
+                None => !is_kept,
+            };
+            if !is_known {
+                newer.push(field);
+            } else if is_kept {
+                as_it_is.push(field);
+            }
+        }
+        let tag = match &now {
+            Some(now) => with_items_of(kind, tag, now, &as_it_is),
+            None => Some(tag.to_vec()),
+        };
+        if newer.is_empty() && now == tag {
+            return Ok(());
+        }
+        let decoded = guarded(path, || id3v2_fields(path, true))?;
+        put_back_on_error(path, || {
+            let Some(tag) = tag.as_ref().filter(|_| !newer.is_empty()) else {
+                return replace_second_tag(path, kind, tag.as_deref());
+            };
+            // The backend writes one RIFF INFO list, and leaves a second one as it is.
+            let items = second_tag::items(tag, kind).unwrap_or_default();
+            let one = second_tag::build(tag, kind, &items.iter().collect::<Vec<_>>());
+            replace_second_tag(path, kind, Some(&one.unwrap_or_else(|| tag.clone())))?;
+            let (tags, before) = newer_values(kind, tag, &decoded, &newer);
+            guarded(path, || match kind {
+                TagBlockKind::Ape => sync_ape(path, FileType::Mpeg, &tags, &before),
+                TagBlockKind::RiffInfo => sync_iff_text(path, FileType::Wav, &tags, &before),
+                _ => sync_iff_text(path, FileType::Aiff, &tags, &before),
+            })?;
+            // The backend writes the whole tag, and spells the other items its own way.
+            let synced = Self::older_tag(path, kind)?.unwrap_or_default();
+            let tag = with_items_of(kind, tag, &synced, &newer);
+            replace_second_tag(path, kind, tag.as_deref())
+        })
+    }
+
+    /// Put the older tag `tag` back as it was, whatever the file has in its place (#1088).
+    ///
+    /// Only [`Executor`](crate::plan::Executor) should call this.
+    pub fn restore_older_tag(
+        path: &Path,
+        kind: TagBlockKind,
+        tag: &[u8],
+    ) -> Result<(), TagIoError> {
+        let now = Self::older_tag(path, kind)?;
+        let tag = second_tag::with_pictures(tag, now.as_deref().unwrap_or_default(), kind);
+        if tag.is_none() || now == tag {
+            return Ok(());
+        }
+        put_back_on_error(path, || replace_second_tag(path, kind, tag.as_deref()))
+    }
+
     /// The write of [`put_back_id3v1`](Self::put_back_id3v1).
     fn add_id3v1(path: &Path, tag: &[u8], kept: &[TagField]) -> Result<(), TagIoError> {
         use std::io::{Seek, SeekFrom, Write};
@@ -4911,7 +5096,7 @@ const ID3V1_FIELDS: [(TagField, std::ops::Range<usize>); 7] = [
 ];
 
 /// The ID3v1 tag `own` with the `fields` of `other`, 128 bytes each.
-pub(crate) fn with_id3v1_fields(own: &[u8], other: &[u8], fields: &[TagField]) -> Vec<u8> {
+fn with_id3v1_fields(own: &[u8], other: &[u8], fields: &[TagField]) -> Vec<u8> {
     let mut tag = own.to_vec();
     for (field, place) in ID3V1_FIELDS {
         if fields.contains(&field) {
@@ -4930,7 +5115,7 @@ pub(crate) fn with_id3v1_fields(own: &[u8], other: &[u8], fields: &[TagField]) -
 /// each. How a value is padded, and what stands after its end, is not a difference. Nor is
 /// another spelling of what the ID3v2 tag says in `stated`: each program puts a value that
 /// ID3v1 cannot hold into it in its own way.
-pub(crate) fn later_id3v1_fields(left: &[u8], now: &[u8], stated: &TagMap) -> Vec<TagField> {
+fn later_id3v1_fields(left: &[u8], now: &[u8], stated: &TagMap) -> Vec<TagField> {
     fn value<'a>(tag: &'a [u8], field: &TagField, place: std::ops::Range<usize>) -> &'a [u8] {
         let has_long_comment = tag[125] != 0;
         match field {
@@ -5027,6 +5212,9 @@ fn has_ape(path: &Path, container: FileType) -> Result<bool, TagIoError> {
 /// The model field an APE item states, as a read of the block names it.
 fn ape_item_field(key: &str) -> TagField {
     match ItemKey::from_key(TagType::Ape, key) {
+        // One item holds the number and the total, and the backend names it by the total.
+        Some(ItemKey::TrackTotal) => TagField::TrackNumber,
+        Some(ItemKey::DiscTotal) => TagField::DiscNumber,
         Some(item_key) => item_key_to_tag_field(item_key, TagType::Ape),
         None => {
             field_for_name_on_tag(key, TagType::Ape).unwrap_or_else(|| field_for_custom_name(key).0)
@@ -5067,6 +5255,24 @@ fn sync_ape(
         TagField::DiscNumber => edited(field) || edited(&TagField::DiscTotal),
         other => edited(other),
     };
+
+    // The half of a pair that the model does not state, and the write did not clear, stays
+    // as the item has it (#1088).
+    let mut halves = tags.clone();
+    for item in &old {
+        let number = ape_item_field(item.key());
+        let (Some(total), Some(text)) = (total_of(&number), item.value().text()) else {
+            continue;
+        };
+        let (own_number, own_total) = text.split_once('/').unwrap_or((text, ""));
+        for (half, own, other) in [(&number, own_number, &total), (&total, own_total, &number)] {
+            let is_missing = stated(tags, half).is_none() && !edited(half);
+            if is_missing && !own.is_empty() && stated(tags, other).is_some() {
+                halves.insert(half.clone(), own.to_string());
+            }
+        }
+    }
+    let tags = &halves;
 
     // What the model's values are as APE items, spelled as a write of an APE
     // file spells them.
@@ -5149,14 +5355,8 @@ fn sync_iff_text(
     tags: &TagMap,
     before: &TagMap,
 ) -> Result<(), TagIoError> {
-    // The release country is a custom field with a standard item on each format
-    // (#612), so a RIFF INFO `ICNT` is the model's like the title is.
     let owned = |key: Option<ItemKey>, tag_type: TagType| {
-        key.is_some_and(|key| {
-            !is_provenance_key(key)
-                && (key == ItemKey::ReleaseCountry
-                    || !matches!(item_key_to_tag_field(key, tag_type), TagField::Custom(_)))
-        })
+        key.is_some_and(|key| is_iff_text_in_step(key, tag_type))
     };
     match container {
         FileType::Wav => {
@@ -5282,6 +5482,394 @@ fn sync_iff_text(
         _ => {}
     }
     Ok(())
+}
+
+/// The older tags that a write keeps in step with the ID3v2 tag. ID3v1 is the last thing
+/// in a file, so it is the last one that goes back.
+const OLDER_KINDS: [TagBlockKind; 4] = [
+    TagBlockKind::Ape,
+    TagBlockKind::RiffInfo,
+    TagBlockKind::AiffText,
+    TagBlockKind::Id3v1,
+];
+
+/// What the ID3v2 tag of `path` says, whatever tag the file is read from. Its Latin-1 text
+/// is read in the chosen code page only when `in_code_page` asks for it.
+fn id3v2_fields(path: &Path, in_code_page: bool) -> Result<TagMap, TagIoError> {
+    let mut fields = TagMap::new();
+    let Some(container) = container_of(path)? else {
+        return Ok(fields);
+    };
+    let Some(mut tag) = read_id3v2(path, container, custom_item_options())? else {
+        return Ok(fields);
+    };
+    if let Some(page) = legacy_code_page().filter(|_| in_code_page) {
+        decode_latin1_frames(&mut tag, page, false);
+    }
+    let tag = Tag::from(tag);
+    fields.extend(tag_to_map(&tag));
+    insert_concrete_items(path, container, tag, &mut fields)?;
+    Ok(fields)
+}
+
+/// The field that an item of a second tag states and that a write keeps in step with the
+/// ID3v2 tag, as [`sync_ape`] and [`sync_iff_text`] decide it. An item with no such field
+/// is left alone by them.
+fn second_tag_field(kind: TagBlockKind, item: &second_tag::Item) -> Option<TagField> {
+    match kind {
+        TagBlockKind::Ape => {
+            let key = ItemKey::from_key(TagType::Ape, &item.id);
+            let is_own = item.is_binary || key.is_some_and(is_provenance_key);
+            (!is_own).then(|| ape_item_field(&item.id))
+        }
+        TagBlockKind::RiffInfo => {
+            let key = ItemKey::from_key(TagType::RiffInfo, &item.id)?;
+            is_iff_text_in_step(key, TagType::RiffInfo)
+                .then(|| item_key_to_tag_field(key, TagType::RiffInfo))
+        }
+        _ => match item.id.as_str() {
+            "NAME" => Some(TagField::Title),
+            "AUTH" => Some(TagField::Artist),
+            "ANNO" | "COMT" => Some(TagField::Comment),
+            _ => None,
+        },
+    }
+}
+
+/// Whether two fields are the same one. A custom field can have its name in other case in
+/// each tag.
+fn is_same_field(one: &TagField, other: &TagField) -> bool {
+    match (one, other) {
+        (TagField::Custom(one), TagField::Custom(other)) => one.eq_ignore_ascii_case(other),
+        _ => one == other,
+    }
+}
+
+/// The value of `field` in `tags`, by [`is_same_field`].
+fn value_in<'a>(tags: &'a TagMap, field: &TagField) -> Option<&'a String> {
+    tags.get(field).or_else(|| {
+        let mut fields = tags.iter().filter(|_| matches!(field, TagField::Custom(_)));
+        let found = fields.find(|(own, _)| is_same_field(own, field));
+        found.map(|(_, value)| value)
+    })
+}
+
+/// The total that goes with a number, where one item can state both.
+fn total_of(field: &TagField) -> Option<TagField> {
+    match field {
+        TagField::TrackNumber => Some(TagField::TrackTotal),
+        TagField::DiscNumber => Some(TagField::DiscTotal),
+        _ => None,
+    }
+}
+
+/// All fields that `tag` can state.
+fn second_tag_fields(tag: &[u8], kind: TagBlockKind) -> std::collections::BTreeSet<TagField> {
+    let items = second_tag::items(tag, kind).unwrap_or_default();
+    let fields = items.iter().filter_map(|item| second_tag_field(kind, item));
+    fields
+        .flat_map(|field| [total_of(&field), Some(field)])
+        .flatten()
+        .collect()
+}
+
+/// What an item of a second tag belongs to: all items of one field go together, since a
+/// write can put one in the place of several. The others go by their name.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum ItemGroup {
+    Field(TagField),
+    Name(String),
+}
+
+impl ItemGroup {
+    fn of(kind: TagBlockKind, item: &second_tag::Item) -> Self {
+        match second_tag_field(kind, item) {
+            Some(TagField::Custom(name)) => {
+                Self::Field(TagField::Custom(name.to_ascii_uppercase()))
+            }
+            Some(field) => Self::Field(field),
+            None => Self::Name(item.id.to_ascii_uppercase()),
+        }
+    }
+
+    /// Whether it states one of `fields`.
+    fn is_in(&self, fields: &[&TagField]) -> bool {
+        match self {
+            Self::Field(own) => fields.iter().any(|field| {
+                is_same_field(own, field) || total_of(own).is_some_and(|total| total == **field)
+            }),
+            Self::Name(_) => false,
+        }
+    }
+}
+
+/// `own` with the items of `other` in the groups that `from_other` names, or `None` when
+/// no item is left. A tag that is damaged gives nothing to the other one.
+fn with_groups_of(
+    kind: TagBlockKind,
+    own: &[u8],
+    other: &[u8],
+    from_other: impl Fn(&ItemGroup) -> bool,
+) -> Option<Vec<u8>> {
+    let other_items = match other {
+        [] => Some(Vec::new()),
+        _ => second_tag::items(other, kind),
+    };
+    let (Some(own_items), Some(other_items)) = (second_tag::items(own, kind), other_items) else {
+        return Some(own.to_vec());
+    };
+    let group = |item: &second_tag::Item| ItemGroup::of(kind, item);
+    let mut done = std::collections::BTreeSet::new();
+    let mut items = Vec::new();
+    for item in &own_items {
+        let own_group = group(item);
+        if !from_other(&own_group) {
+            items.push(item);
+            continue;
+        }
+        // Where the first item of its group was.
+        if done.insert(group(item)) {
+            items.extend(other_items.iter().filter(|other| group(other) == own_group));
+        }
+    }
+    items.extend(other_items.iter().filter(|item| {
+        let group = group(item);
+        from_other(&group) && !done.contains(&group)
+    }));
+    second_tag::build(own, kind, &items)
+}
+
+fn with_items_of(
+    kind: TagBlockKind,
+    own: &[u8],
+    other: &[u8],
+    fields: &[TagField],
+) -> Option<Vec<u8>> {
+    if fields.is_empty() {
+        return Some(own.to_vec());
+    }
+    let fields: Vec<&TagField> = fields.iter().collect();
+    with_groups_of(kind, own, other, |group| group.is_in(&fields))
+}
+
+/// [`TagEngine::with_later_values`] for a second tag. `fields` are those of the ID3v2 tag
+/// now, and whether one of them was edited after the batch: a program that writes both tags
+/// can spell the same value another way, and that is not a change.
+fn with_later_items(
+    kind: TagBlockKind,
+    tag: &[u8],
+    left: &[u8],
+    now: &[u8],
+    fields: (&TagMap, &dyn Fn(&TagField) -> bool),
+    written: &[&TagField],
+) -> Option<Vec<u8>> {
+    let left = second_tag::items(left, kind)?;
+    let items = second_tag::items(now, kind)?;
+    let (stated, is_edited) = fields;
+    let is_later = |group: &ItemGroup| {
+        let of_group = |items: &[second_tag::Item]| -> Vec<second_tag::Item> {
+            let items = items.iter().filter(|it| ItemGroup::of(kind, it) == *group);
+            items.cloned().collect()
+        };
+        let values = |items: &[second_tag::Item]| -> Vec<Vec<u8>> {
+            let values = items.iter().map(|item| unpadded_bytes(item.value()));
+            values.map(<[u8]>::to_vec).collect()
+        };
+        let (left, now) = (of_group(&left), of_group(&items));
+        if values(&left) == values(&now) || group.is_in(written) {
+            return false;
+        }
+        let ItemGroup::Field(field) = group else {
+            return true;
+        };
+        if !is_spelling_of(field, stated, &now, &left) {
+            return true;
+        }
+        // Edited in both tags: what the ID3v2 tag says after the undo decides.
+        let is_edited = is_edited(field) || total_of(field).as_ref().is_some_and(is_edited);
+        !is_edited && !was_spelling_of(field, stated, &left)
+    };
+    with_groups_of(kind, tag, now, is_later)
+}
+
+fn unpadded_bytes(bytes: &[u8]) -> &[u8] {
+    let end = bytes.iter().rposition(|byte| !matches!(byte, 0 | b' '));
+    &bytes[..end.map_or(0, |end| end + 1)]
+}
+
+/// `value`, or its digest when it is long, such as lyrics.
+fn to_compare(value: &str) -> String {
+    use sha2::{Digest, Sha256};
+    if value.len() <= 256 {
+        return value.to_string();
+    }
+    let digest = Sha256::digest(value.as_bytes());
+    let digest: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("{} bytes, {digest}", value.len())
+}
+
+/// The texts in `items` of a second tag, or `None` when one cannot be read: it is not
+/// UTF-8, and no code page is chosen.
+fn item_texts(items: &[second_tag::Item]) -> Option<Vec<String>> {
+    let mut texts = Vec::new();
+    for item in items {
+        let mut values = vec![item.value()];
+        if item.id == "COMT" {
+            values.clear();
+            let mut rest = item.value().get(2..)?;
+            // A time stamp and a marker, the length, and the text with its padding.
+            while let [_, _, _, _, _, _, high, low, text @ ..] = rest {
+                let len = usize::from(u16::from_be_bytes([*high, *low]));
+                values.push(text.get(..len)?);
+                rest = text.get(len + len % 2..).unwrap_or_default();
+            }
+        }
+        for value in values {
+            let value = unpadded_bytes(value);
+            let text = match std::str::from_utf8(value) {
+                Ok(text) => text.to_string(),
+                Err(_) => legacy_code_page()?.decode(value).0.into_owned(),
+            };
+            texts.push(text);
+        }
+    }
+    Some(texts)
+}
+
+/// Whether `text` is `stated`, or what a program writes that has no other letters than
+/// ASCII: a `?` for each one.
+fn is_same_text(stated: &str, text: &str) -> bool {
+    let is_same = |(one, other): (char, char)| one == other || (other == '?' && !one.is_ascii());
+    stated.chars().count() == text.chars().count() && stated.chars().zip(text.chars()).all(is_same)
+}
+
+/// Whether `items`, which state `field` in a second tag, say the same as the ID3v2 tag,
+/// whose values are `stated`. `left` is what the batch left there.
+fn is_spelling_of(
+    field: &TagField,
+    stated: &TagMap,
+    items: &[second_tag::Item],
+    left: &[second_tag::Item],
+) -> bool {
+    let (Some(value), Some(texts)) = (value_in(stated, field), item_texts(items)) else {
+        return false;
+    };
+    let value = value.trim_end_matches([' ', '\0']);
+    let Some(first) = texts.first() else {
+        return false;
+    };
+    let is_whole = texts.iter().all(|text| is_same_text(value, text));
+    match field {
+        TagField::TrackNumber | TagField::DiscNumber => {
+            let halves = |text: &str| {
+                let (number, total) = text.split_once('/').unwrap_or((text, ""));
+                (number.trim().to_string(), total.trim().to_string())
+            };
+            let same = |one: &str, other: &str| one == other || same_number(one, other);
+            let (number, total) = halves(first);
+            let (value, value_total) = halves(value);
+            let stated_total = total_of(field).and_then(|field| value_in(stated, &field));
+            let left_total = item_texts(left).and_then(|texts| Some(halves(texts.first()?).1));
+            let totals = [Some(value_total), stated_total.cloned(), left_total];
+            let mut totals = totals.iter().flatten();
+            same(&number, &value)
+                && (total.is_empty() || totals.any(|own| same(own.trim(), &total)))
+        }
+        TagField::Year => is_whole || (!first.is_empty() && value.starts_with(first.as_str())),
+        TagField::Title | TagField::Album | TagField::Comment => is_whole,
+        // Several values can have any separator.
+        _ => {
+            let parts = |text: &str| -> Vec<String> {
+                let parts = text.split([';', '/', ',', '\0']).map(str::trim);
+                let parts = parts.filter(|part| !part.is_empty());
+                parts.map(str::to_string).collect()
+            };
+            let (own, parts) = (parts(value), parts(&texts.join(";")));
+            let mut pairs = own.iter().zip(&parts);
+            is_whole
+                || (own.len() == parts.len() && pairs.all(|(one, other)| is_same_text(one, other)))
+        }
+    }
+}
+
+/// Whether `left`, what a batch left of `field` in a second tag, agrees with the ID3v2 tag.
+/// A write can leave a longer date there, or other comments beside the one it wrote.
+fn was_spelling_of(field: &TagField, stated: &TagMap, left: &[second_tag::Item]) -> bool {
+    if is_spelling_of(field, stated, left, left) {
+        return true;
+    }
+    let (Some(value), Some(texts)) = (value_in(stated, field), item_texts(left)) else {
+        return false;
+    };
+    let value = value.trim_end_matches([' ', '\0']);
+    match field {
+        TagField::Year => texts.iter().any(|text| text.starts_with(value)),
+        TagField::Comment => texts.iter().any(|text| is_same_text(value, text)),
+        _ => false,
+    }
+}
+
+/// The values for [`sync_ape`] and [`sync_iff_text`] that put `newer` fields into `tag`,
+/// and what these take as the values before. A number and its total are one item, so the
+/// one that is not newer goes with the other, as `tag` has it.
+fn newer_values(
+    kind: TagBlockKind,
+    tag: &[u8],
+    current: &TagMap,
+    newer: &[TagField],
+) -> (TagMap, TagMap) {
+    let (mut tags, mut before) = (TagMap::new(), TagMap::new());
+    for field in newer {
+        before.insert(field.clone(), "another value".to_string());
+        if let Some(value) = value_in(current, field) {
+            tags.insert(field.clone(), value.clone());
+        }
+    }
+    for item in second_tag::items(tag, kind).unwrap_or_default() {
+        let Some(number) = second_tag_field(kind, &item) else {
+            continue;
+        };
+        let Some(total) = total_of(&number) else {
+            continue;
+        };
+        if newer.contains(&number) == newer.contains(&total) {
+            continue;
+        }
+        let text = String::from_utf8_lossy(unpadded_bytes(item.value())).into_owned();
+        let (own_number, own_total) = text.split_once('/').unwrap_or((&text, ""));
+        let (field, own) = match newer.contains(&number) {
+            true => (total, own_total),
+            false => (number, own_number),
+        };
+        if !own.is_empty() {
+            tags.insert(field.clone(), own.to_string());
+            before.insert(field, own.to_string());
+        }
+    }
+    (tags, before)
+}
+
+/// Write `tag` into the file at `path` in the place of its second tag of `kind`.
+fn replace_second_tag(
+    path: &Path,
+    kind: TagBlockKind,
+    tag: Option<&[u8]>,
+) -> Result<(), TagIoError> {
+    let raw = std::fs::read(path)?;
+    let new = second_tag::replaced(&raw, kind, tag)?;
+    if new != raw {
+        rewrite_in_place(path, &raw, &new)?;
+    }
+    Ok(())
+}
+
+/// Whether a write keeps the item of `key` in step with the ID3v2 tag, in a RIFF INFO list
+/// or the text chunks of an AIFF. The release country is a custom field with a standard
+/// item on each format (#612), so a RIFF INFO `ICNT` is the model's like the title is.
+fn is_iff_text_in_step(key: ItemKey, tag_type: TagType) -> bool {
+    !is_provenance_key(key)
+        && (key == ItemKey::ReleaseCountry
+            || !matches!(item_key_to_tag_field(key, tag_type), TagField::Custom(_)))
 }
 
 /// The value a legacy block gets for `field`: its own `old` one where that

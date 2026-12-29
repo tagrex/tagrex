@@ -17,12 +17,12 @@ use thiserror::Error;
 
 use crate::journal::{
     AppliedAudio, AppliedBatch, AppliedCovers, AppliedFile, AppliedValue, BatchId, CopyStamp,
-    FileId3v1, FileLyricsFrame, FileRevision, JournalError, LeftId3v1, StoredItems, UndoJournal,
+    FileLyricsFrame, FileOlderTag, FileRevision, JournalError, LeftOlderTag, StoredItems,
+    UndoJournal,
 };
 use crate::model::{
-    former_custom_field_at, is_storable_custom_name_at, later_id3v1_fields, with_id3v1_fields,
-    CoverArt, Id3v2Revision, TagBlockContent, TagBlockKind, TagEngine, TagField, TagIoError,
-    TrackFile, LYRICS,
+    former_custom_field_at, is_storable_custom_name_at, CoverArt, Id3v2Revision, TagBlockContent,
+    TagBlockKind, TagEngine, TagField, TagIoError, TrackFile, LYRICS,
 };
 
 /// A change to a single tag field: `old` is what preview shows as "current",
@@ -343,7 +343,7 @@ impl Executor {
             interrupted: true,
             id3v2_revisions: id3v2_revisions(plan),
             stored_items: stored_items(plan),
-            id3v1_tags: id3v1_tags(plan),
+            id3v1_tags: older_tags(plan),
             lyrics_frames: lyrics_frames(plan),
             portable_lyrics: true,
         };
@@ -352,7 +352,7 @@ impl Executor {
         let mut written = Written::new(plan.changes.len());
         written.revisions.clone_from(&batch.id3v2_revisions);
         written.stored_items.clone_from(&batch.stored_items);
-        written.id3v1_tags.clone_from(&batch.id3v1_tags);
+        written.older_tags.clone_from(&batch.id3v1_tags);
         written.lyrics_frames.clone_from(&batch.lyrics_frames);
         let mut steps = Steps::new(total, progress, cancel);
         steps.done = plan.changes.len();
@@ -374,7 +374,7 @@ impl Executor {
         };
         batch.created_dirs = std::mem::take(&mut written.created_dirs);
         batch.removed_dirs = removed_dirs;
-        batch.id3v1_tags = finished_id3v1_tags(plan, &batch.id3v1_tags);
+        batch.id3v1_tags = finished_older_tags(plan, &batch.id3v1_tags);
         batch.copy_stamps = copy_stamps(plan);
         batch.applied_values = applied_values(plan);
         batch.applied_covers = applied_covers(plan);
@@ -828,7 +828,8 @@ impl Executor {
             Err(cause) => {
                 let files = files_after_stop(&batch, &changed, &reached);
                 let _ = journal.set_applied_files(batch.id, &files);
-                let _ = journal.update_id3v1_tags(batch.id, &unwritten_id3v1(&batch, &reached));
+                let _ =
+                    journal.update_older_tags(batch.id, &unwritten_older_tags(&batch, &reached));
                 Err(match reached.began {
                     true => undo_incomplete(cause, report.renamed, &batch.plan),
                     false => cause,
@@ -889,11 +890,11 @@ impl Executor {
         let left_alone = |index, change: &FileChange| {
             is_missing(change, missing) || changed.leaves_alone(index, mode)
         };
-        let id3v1_tags = id3v1_in_undo(batch, left_alone);
-        if id3v1_tags != batch.id3v1_tags {
-            let _ = journal.update_id3v1_tags(batch.id, &id3v1_tags);
+        let older_tags = older_tags_in_undo(batch, left_alone);
+        if older_tags != batch.id3v1_tags {
+            let _ = journal.update_older_tags(batch.id, &older_tags);
         }
-        let id3v1_tags = id3v1_by_path(&id3v1_tags);
+        let older_tags = OlderTags::new(&older_tags);
         for (index, change) in batch.plan.changes.iter().enumerate() {
             // A copy's tag changes were written to the copy, which no longer
             // exists; the source still holds its original values.
@@ -907,7 +908,7 @@ impl Executor {
             }
             // A write that fails can leave its file half done, or as it was.
             let before = CopyStamp::of(&change.path);
-            let written = put_back_in_place(batch, change, index, changed, mode, &id3v1_tags);
+            let written = put_back_in_place(batch, change, index, changed, mode, &older_tags);
             if written.is_ok() || before.is_none() || CopyStamp::of(&change.path) != before {
                 reached.began = true;
                 reached.written.insert(index);
@@ -941,7 +942,7 @@ fn put_back_in_place(
     index: usize,
     changed: &Changed,
     mode: UndoMode,
-    id3v1_tags: &HashMap<&Path, &FileId3v1>,
+    older_tags: &OlderTags,
 ) -> Result<(), PlanError> {
     // Blocks come back before the field and image values are restored,
     // mirroring apply in reverse. It matters when the block that was
@@ -960,7 +961,7 @@ fn put_back_in_place(
     }
     restore_revision(&change.path, &batch.id3v2_revisions)?;
     let unfinished = batch.interrupted;
-    put_back_older_blocks(&change.path, change, &restorable, id3v1_tags, unfinished)?;
+    put_back_older_blocks(&change.path, change, &restorable, older_tags, unfinished)?;
     Ok(())
 }
 
@@ -1316,7 +1317,7 @@ struct Written {
     /// The items of the fields undo cannot rebuild from the old value (#853).
     stored_items: Vec<StoredItems>,
     /// The ID3v1 tag of each file before the batch, as journaled (#1030).
-    id3v1_tags: Vec<FileId3v1>,
+    older_tags: Vec<FileOlderTag>,
     /// The `USLT` frame of each file's lyrics before the batch (#1034).
     lyrics_frames: Vec<FileLyricsFrame>,
     /// The audio of each file that is written (#1083).
@@ -1332,7 +1333,7 @@ impl Written {
             created_dirs: Vec::new(),
             revisions: Vec::new(),
             stored_items: Vec::new(),
-            id3v1_tags: Vec::new(),
+            older_tags: Vec::new(),
             lyrics_frames: Vec::new(),
             audio: Vec::new(),
         }
@@ -1368,7 +1369,7 @@ impl Written {
     /// done nothing to undo. Returns the paths that are still not as they were.
     fn roll_back(&self, plan: &ChangePlan, removed_dirs: &[PathBuf]) -> Vec<PathBuf> {
         let mut failed = Vec::new();
-        let id3v1_tags = id3v1_by_path(&self.id3v1_tags);
+        let older_tags = OlderTags::new(&self.older_tags);
         for dir in removed_dirs {
             let _ = std::fs::create_dir_all(dir);
             if !dir.is_dir() {
@@ -1405,12 +1406,12 @@ impl Written {
                 let _ = apply_cover_change(&change.path, change, Direction::Undo);
             }
             let _ = restore_revision(&change.path, &self.revisions);
-            let _ = put_back_older_blocks(&change.path, change, change, &id3v1_tags, true);
+            let _ = put_back_older_blocks(&change.path, change, change, &older_tags, true);
             // The file holds the values the plan recorded as `old` again, or it
             // does not. Nor does it while an ID3v1 tag it had is missing
             // (#1030): the fields read from the other tags all the same, and
             // the journal, the one copy of the tag, goes with a clean rollback.
-            if ensure_not_stale(change).is_err() || lost_id3v1(&change.path, &id3v1_tags) {
+            if ensure_not_stale(change).is_err() || lost_older_tag(&change.path, &older_tags) {
                 failed.push(change.path.clone());
             }
         }
@@ -1671,37 +1672,44 @@ fn put_back_lyrics_frame(
     Ok(())
 }
 
-/// The ID3v1 tag of every file `plan` writes in place, as it is before the write
-/// (#1030). A file with no ID3v1 tag, or that cannot be read, gets nothing. A write of
-/// any field rewrites the whole tag from the values of the model, so an apply that fails
-/// needs it for each file (#1084). One that finishes drops those it does not need.
-fn id3v1_tags(plan: &ChangePlan) -> Vec<FileId3v1> {
-    plan.changes
-        .iter()
-        .filter(|change| !change.copy && writes_in_place(change))
-        .filter_map(|change| {
-            let tag = TagEngine::id3v1_tag(&change.path).ok()??;
-            let with_blocks = !change.block_changes.is_empty() && !change.tag_changes.is_empty();
+/// The older tags of every file `plan` writes in place, as they are before the write
+/// (#1030, #1088). A file with no such tag, or that cannot be read, gets nothing. A write
+/// of any field can rewrite the whole tag from the values of the model, so an apply that
+/// fails needs it for each file (#1084). One that finishes drops those it does not need.
+fn older_tags(plan: &ChangePlan) -> Vec<FileOlderTag> {
+    let mut older = Vec::new();
+    for change in &plan.changes {
+        if change.copy || !writes_in_place(change) {
+            continue;
+        }
+        let with_blocks = !change.block_changes.is_empty() && !change.tag_changes.is_empty();
+        // A write of fields leaves the pictures of a tag in the file.
+        let only_fields = change.cover_change.is_none() && change.block_changes.is_empty();
+        for (kind, mut tag) in TagEngine::older_tags(&change.path).unwrap_or_default() {
+            if only_fields {
+                tag = TagEngine::older_tag_without_pictures(kind, &tag);
+            }
             let before =
-                with_blocks.then(|| TagEngine::id3v1_fields_of_id3v2(&change.path, false).ok());
-            Some(FileId3v1 {
+                with_blocks.then(|| TagEngine::id3v2_fields_beside(&change.path, kind).ok());
+            older.push(FileOlderTag {
                 path: change.path.clone(),
+                kind,
                 tag,
                 before: before.flatten(),
                 left: None,
                 in_undo: false,
-            })
-        })
-        .collect()
+            });
+        }
+    }
+    older
 }
 
 /// Of `tags`, journaled before the write, those the undo needs: of the files the write
-/// took the ID3v1 tag from (#1030), and of those whose fields it wrote, because each such
-/// write gives the tag the values of the ID3v2 tag (#1087). The latter with both tags as
-/// they are now: an undo must not put back a tag that something else removed later.
-/// One that cannot be read is kept as a removed one: undo adds the tag only to a file
-/// with none.
-fn finished_id3v1_tags(plan: &ChangePlan, tags: &[FileId3v1]) -> Vec<FileId3v1> {
+/// took the tag from (#1030), and of those whose fields it wrote, because each such write
+/// gives the tag the values of the ID3v2 tag (#1087). The latter with both tags as they
+/// are now: an undo must not put back a tag that something else removed later. One that
+/// cannot be read is kept as a removed one: undo adds the tag only to a file with none.
+fn finished_older_tags(plan: &ChangePlan, tags: &[FileOlderTag]) -> Vec<FileOlderTag> {
     let changes: HashMap<&Path, &FileChange> = plan
         .changes
         .iter()
@@ -1711,15 +1719,15 @@ fn finished_id3v1_tags(plan: &ChangePlan, tags: &[FileId3v1]) -> Vec<FileId3v1> 
         .filter_map(|file| {
             let change = changes.get(file.path.as_path())?;
             let now = effective_rename(change).unwrap_or(&change.path);
-            let tag = TagEngine::id3v1_tag(now).ok().flatten();
+            let tag = TagEngine::older_tag(now, file.kind).ok().flatten();
             if tag.is_some() && change.tag_changes.is_empty() {
                 return None;
             }
-            let left = tag.map(|tag| LeftId3v1 {
-                tag,
-                fields: TagEngine::id3v1_fields_of_id3v2(now, false).unwrap_or_default(),
+            let left = tag.map(|tag| LeftOlderTag {
+                tag: TagEngine::older_tag_without_pictures(file.kind, &tag),
+                fields: TagEngine::id3v2_fields_beside(now, file.kind).unwrap_or_default(),
             });
-            Some(FileId3v1 {
+            Some(FileOlderTag {
                 left,
                 ..file.clone()
             })
@@ -1727,14 +1735,14 @@ fn finished_id3v1_tags(plan: &ChangePlan, tags: &[FileId3v1]) -> Vec<FileId3v1> 
         .collect()
 }
 
-/// The ID3v1 tags of `batch` for an undo that is about to write into the files, which
-/// have their old names again (#1087). Its first write changes the ID3v1 tag of a file, or
+/// The older tags of `batch` for an undo that is about to write into the files, which
+/// have their old names again (#1087). Its first write changes the tag of a file, or
 /// removes one that has no value left, so what the file says now is noted here: the tag
 /// is there, and these fields of it, which the batch did not write, were edited later.
-fn id3v1_in_undo(
+fn older_tags_in_undo(
     batch: &AppliedBatch,
     left_alone: impl Fn(usize, &FileChange) -> bool,
-) -> Vec<FileId3v1> {
+) -> Vec<FileOlderTag> {
     let changes = batch.plan.changes.iter().enumerate();
     let changes = changes.filter(|(index, change)| !change.copy && !left_alone(*index, change));
     let changes: HashMap<&Path, &FileChange> = changes
@@ -1749,25 +1757,21 @@ fn id3v1_in_undo(
         if file.in_undo {
             continue;
         }
-        if let Ok(Some(now)) = TagEngine::id3v1_tag(&file.path) {
-            let mut later = match now == left.tag {
-                true => Vec::new(),
-                false => {
-                    let stated = TagEngine::id3v1_fields_of_id3v2(&file.path, false);
-                    later_id3v1_fields(&left.tag, &now, &stated.unwrap_or_default())
-                }
-            };
-            later.retain(|field| !change.tag_changes.iter().any(|own| own.field == *field));
-            file.tag = with_id3v1_fields(&file.tag, &now, &later);
+        if let Ok(Some(now)) = TagEngine::older_tag(&file.path, file.kind) {
+            let written = change.tag_changes.iter().map(|change| &change.field);
+            let written: Vec<&TagField> = written.collect();
+            let (path, kind) = (&file.path, file.kind);
+            let left = (left.tag.as_slice(), &left.fields);
+            file.tag = TagEngine::with_later_values(path, kind, &file.tag, left, &now, &written);
             file.in_undo = true;
         }
     }
     tags
 }
 
-/// The ID3v1 tags of `batch` as they were before an undo that stopped, for the files that
+/// The older tags of `batch` as they were before an undo that stopped, for the files that
 /// it did not write into (#1087).
-fn unwritten_id3v1(batch: &AppliedBatch, reached: &Reached) -> Vec<FileId3v1> {
+fn unwritten_older_tags(batch: &AppliedBatch, reached: &Reached) -> Vec<FileOlderTag> {
     let changes = batch.plan.changes.iter().enumerate();
     let written: HashSet<&Path> = changes
         .filter(|(index, _)| reached.written.contains(index))
@@ -1779,44 +1783,75 @@ fn unwritten_id3v1(batch: &AppliedBatch, reached: &Reached) -> Vec<FileId3v1> {
         .collect()
 }
 
-/// Whether an undo of `change` puts an ID3v1 block back.
-fn removes_id3v1(change: &FileChange) -> bool {
+/// Whether an undo of `change` puts a block of `kind` back.
+fn removes_block(change: &FileChange, kind: TagBlockKind) -> bool {
     let mut blocks = change.block_changes.iter();
-    blocks.any(|block| block.kind == TagBlockKind::Id3v1 && block.old.is_some())
+    blocks.any(|block| block.kind == kind && block.old.is_some())
 }
 
-/// The journaled ID3v1 tags by path, looked up once per file of a batch that
-/// can hold a whole library.
-fn id3v1_by_path(tags: &[FileId3v1]) -> HashMap<&Path, &FileId3v1> {
-    tags.iter()
-        .map(|file| (file.path.as_path(), file))
-        .collect()
+/// The journaled older tags by path, looked up once per file of a batch that can hold a
+/// whole library.
+#[derive(Default)]
+struct OlderTags<'a>(HashMap<&'a Path, Vec<&'a FileOlderTag>>);
+
+impl<'a> OlderTags<'a> {
+    fn new(tags: &'a [FileOlderTag]) -> Self {
+        let mut by_path: HashMap<&Path, Vec<&FileOlderTag>> = HashMap::new();
+        for file in tags {
+            by_path.entry(&file.path).or_default().push(file);
+        }
+        Self(by_path)
+    }
+
+    fn of(&self, path: &Path) -> &[&'a FileOlderTag] {
+        self.0.get(path).map_or(&[], Vec::as_slice)
+    }
+
+    fn id3v1(&self, path: &Path) -> Option<&'a FileOlderTag> {
+        let mut tags = self.of(path).iter();
+        tags.find(|file| file.kind == TagBlockKind::Id3v1).copied()
+    }
 }
 
-/// Whether `path` had an ID3v1 tag `tags` journaled and has none now (#1030).
-fn lost_id3v1(path: &Path, tags: &HashMap<&Path, &FileId3v1>) -> bool {
-    tags.contains_key(path) && !matches!(TagEngine::id3v1_tag(path), Ok(Some(_)))
+/// Whether `path` had an older tag that `tags` journaled and has none now (#1030).
+fn lost_older_tag(path: &Path, tags: &OlderTags) -> bool {
+    let mut tags = tags.of(path).iter();
+    tags.any(|file| !matches!(TagEngine::older_tag(path, file.kind), Ok(Some(_))))
 }
 
-/// Put back the ID3v1 and APE blocks of `change` once undo has restored its fields and
-/// images. They are back already, for the writes to land on the right block, but a
-/// write of the fields keeps them in step with the ID3v2 tag (#1085). After an apply
-/// that did not finish, `unfinished`, the ID3v1 tag of every file is in `tags`, and goes
-/// back as it was also where only fields changed (#1084).
+/// Put back the older tags of `change` once undo has restored its fields and images. The
+/// blocks that the batch removed are back already, for the writes to land on the right
+/// block, but a write of the fields keeps them in step with the ID3v2 tag (#1085). After
+/// an apply that did not finish, `unfinished`, the older tags of every file are in `tags`,
+/// and go back as they were also where only fields changed (#1084).
 fn put_back_older_blocks(
     path: &Path,
     change: &FileChange,
     restorable: &FileChange,
-    tags: &HashMap<&Path, &FileId3v1>,
+    tags: &OlderTags,
     unfinished: bool,
 ) -> Result<(), PlanError> {
-    let tag = tags.get(path).map(|file| file.tag.as_slice());
+    let tag = tags.id3v1(path).map(|file| file.tag.as_slice());
+    let has_ape = |file: &&FileOlderTag| file.kind == TagBlockKind::Ape;
     // The ID3v1 tag is the last thing in the file, so it is the last one written.
     for kind in [TagBlockKind::Ape, TagBlockKind::Id3v1] {
+        if kind == TagBlockKind::Ape && tags.of(path).iter().any(has_ape) {
+            continue;
+        }
         let mut blocks = change.block_changes.iter();
         let block = blocks.find(|block_change| block_change.kind == kind);
         if let Some(old) = block.and_then(|block_change| block_change.old.as_ref()) {
             TagEngine::put_back_older_block(path, kind, old, tag)?;
+        }
+    }
+    for file in tags.of(path) {
+        if file.kind == TagBlockKind::Id3v1 {
+            continue;
+        }
+        if unfinished {
+            TagEngine::restore_older_tag(path, file.kind, &file.tag)?;
+        } else {
+            put_back_second_tag(change, restorable, file)?;
         }
     }
     if unfinished && tag.is_some() {
@@ -1824,6 +1859,42 @@ fn put_back_older_blocks(
         TagEngine::put_back_older_block(path, TagBlockKind::Id3v1, &unread, tag)?;
     }
     put_back_id3v1(path, change, restorable, tags)
+}
+
+/// Put back `file`, the APE tag, the RIFF INFO list or the AIFF text of the file of
+/// `change`, by the rules of [`put_back_id3v1`] (#1088).
+fn put_back_second_tag(
+    change: &FileChange,
+    restorable: &FileChange,
+    file: &FileOlderTag,
+) -> Result<(), PlanError> {
+    let removed = removes_block(change, file.kind);
+    if restorable.tag_changes.is_empty() && !removed {
+        return Ok(());
+    }
+    let known = match &file.left {
+        Some(left) if file.in_undo => [Some(&left.fields), file.before.as_ref()],
+        _ if removed => [None, None],
+        None if TagEngine::older_tag(&file.path, file.kind)?.is_none() => [None, None],
+        _ => return Ok(()),
+    };
+    let restored = restorable.tag_changes.iter().map(|change| &change.field);
+    let restored: Vec<&TagField> = restored.collect();
+    let kept = kept_fields(change, restorable);
+    TagEngine::put_back_older_tag(&file.path, file.kind, &file.tag, &known, &restored, &kept)?;
+    Ok(())
+}
+
+/// The fields of `change` that are not in `restorable`, the part of it that undo restores.
+fn kept_fields(change: &FileChange, restorable: &FileChange) -> Vec<TagField> {
+    let is_restored = |field_change: &&FieldChange| {
+        let mut restored = restorable.tag_changes.iter();
+        restored.any(|restored| restored.field == field_change.field)
+    };
+    let kept = change.tag_changes.iter();
+    let kept = kept.filter(|field_change| !is_restored(field_change));
+    kept.map(|field_change| field_change.field.clone())
+        .collect()
 }
 
 /// Put back the ID3v1 tag journaled for `path` once undo has restored the
@@ -1837,32 +1908,22 @@ fn put_back_id3v1(
     path: &Path,
     change: &FileChange,
     restorable: &FileChange,
-    tags: &HashMap<&Path, &FileId3v1>,
+    tags: &OlderTags,
 ) -> Result<(), PlanError> {
-    let removed = removes_id3v1(change);
+    let removed = removes_block(change, TagBlockKind::Id3v1);
     if restorable.tag_changes.is_empty() && !removed {
         return Ok(());
     }
     // A batch from before #1085 kept the block, but not its bytes.
-    let back = match tags.get(path) {
+    let back = match tags.id3v1(path) {
         None if removed => TagEngine::id3v1_tag(path)?,
         file => file.map(|file| file.tag.clone()),
     };
     let Some(tag) = back else {
         return Ok(());
     };
-    let kept: Vec<TagField> = change
-        .tag_changes
-        .iter()
-        .filter(|field_change| {
-            !restorable
-                .tag_changes
-                .iter()
-                .any(|restored| restored.field == field_change.field)
-        })
-        .map(|field_change| field_change.field.clone())
-        .collect();
-    let file = tags.get(path).filter(|_| !removed);
+    let kept = kept_fields(change, restorable);
+    let file = tags.id3v1(path).filter(|_| !removed);
     let Some((file, left)) = file.and_then(|file| Some((file, file.left.as_ref()?))) else {
         TagEngine::put_back_id3v1(path, &tag, &kept)?;
         return Ok(());
@@ -1871,7 +1932,8 @@ fn put_back_id3v1(
     if file.in_undo {
         let known = [Some(&left.fields), file.before.as_ref()];
         let restored = restorable.tag_changes.iter().map(|change| &change.field);
-        TagEngine::put_back_changed_id3v1(path, &tag, &known, restored, &kept)?;
+        let restored: Vec<&TagField> = restored.collect();
+        TagEngine::put_back_older_tag(path, file.kind, &tag, &known, &restored, &kept)?;
     }
     Ok(())
 }
@@ -2110,7 +2172,7 @@ fn found_at_old_name(
     batch: &AppliedBatch,
     change: &FileChange,
     recorded: &HashMap<&Path, &AppliedFile>,
-    id3v1_tags: &HashMap<&Path, &FileId3v1>,
+    older_tags: &OlderTags,
 ) -> Found {
     // The apply that wrote it did not finish, so it can be in any state.
     if batch.interrupted || !writes_in_place(change) {
@@ -2126,10 +2188,10 @@ fn found_at_old_name(
                     true => Found::Settled,
                     false => Found::Batch,
                 }
-            } else if reads_as_before(change, &change.path, id3v1_tags).unwrap_or(false) {
-                // An undo that stopped before the ID3v1 tag has that to do (#1087).
-                let mut own = id3v1_tags.get(change.path.as_path()).into_iter();
-                let is_back = id3v1_is_back(change, &change.path, id3v1_tags);
+            } else if reads_as_before(change, &change.path, older_tags).unwrap_or(false) {
+                // An undo that stopped before the older tags has these to do (#1087).
+                let mut own = older_tags.of(&change.path).iter();
+                let is_back = older_tags_are_back(change, &change.path, older_tags);
                 match own.any(|file| file.in_undo) && !is_back.unwrap_or(true) {
                     true => Found::Batch,
                     false => Found::Settled,
@@ -2141,9 +2203,9 @@ fn found_at_old_name(
         // Recorded before such a file had a fingerprint. Its fields and images are still
         // compared, but nothing says whose tag blocks these are.
         None if change.block_changes.is_empty() => Found::Batch,
-        // An undo that ended half-way leaves the ID3v1 tag for last (#1087).
-        None if reads_as_before(change, &change.path, id3v1_tags).unwrap_or(false)
-            && id3v1_is_back(change, &change.path, id3v1_tags).unwrap_or(false) =>
+        // An undo that ended half-way leaves the older tags for last (#1087).
+        None if reads_as_before(change, &change.path, older_tags).unwrap_or(false)
+            && older_tags_are_back(change, &change.path, older_tags).unwrap_or(false) =>
         {
             Found::Settled
         }
@@ -2157,7 +2219,7 @@ fn found_at_old_name(
 fn reads_as_before(
     change: &FileChange,
     path: &Path,
-    id3v1_tags: &HashMap<&Path, &FileId3v1>,
+    older_tags: &OlderTags,
 ) -> Result<bool, PlanError> {
     if !change.tag_changes.is_empty() {
         let current = TagEngine::read(path)?;
@@ -2165,10 +2227,10 @@ fn reads_as_before(
         if fields.any(|field| current.tags.get(&field.field) != field.old.as_ref()) {
             return Ok(false);
         }
-        let id3v1 = id3v1_tags.get(change.path.as_path());
-        let removed = id3v1.is_some_and(|file| file.left.is_none());
-        if removed && TagEngine::id3v1_tag(path)?.is_none() {
-            return Ok(false);
+        for file in older_tags.of(&change.path) {
+            if file.left.is_none() && TagEngine::older_tag(path, file.kind)?.is_none() {
+                return Ok(false);
+            }
         }
     }
     if let Some(cover_change) = &change.cover_change {
@@ -2185,7 +2247,7 @@ fn is_put_back(
     batch: &AppliedBatch,
     change: &FileChange,
     path: &Path,
-    id3v1_tags: &HashMap<&Path, &FileId3v1>,
+    older_tags: &OlderTags,
 ) -> Result<bool, PlanError> {
     // Nothing compares what these two hold beside the value.
     if batch
@@ -2199,17 +2261,17 @@ fn is_put_back(
     {
         return Ok(false);
     }
-    if !reads_as_before(change, path, id3v1_tags)? {
+    if !reads_as_before(change, path, older_tags)? {
         return Ok(false);
     }
-    if let Some(file) = id3v1_tags.get(change.path.as_path()) {
-        let is_back = match file.left {
-            Some(_) => id3v1_is_back(change, path, id3v1_tags)?,
-            None => TagEngine::id3v1_tag(path)?.as_ref() == Some(&file.tag),
-        };
-        if !is_back {
+    for file in older_tags.of(&change.path) {
+        if file.left.is_none() && TagEngine::is_older_tag(path, file.kind, &file.tag)? != Some(true)
+        {
             return Ok(false);
         }
+    }
+    if !older_tags_are_back(change, path, older_tags)? {
+        return Ok(false);
     }
     let mut revisions = batch.id3v2_revisions.iter();
     match revisions.find(|file| file.path == change.path) {
@@ -2218,21 +2280,24 @@ fn is_put_back(
     }
 }
 
-/// Whether the ID3v1 tag that the batch only changed is as an undo leaves it, in the
+/// Whether the older tags that the batch only changed are as an undo leaves them, in the
 /// file at `path` (#1087). One that was gone before the undo does not come back.
-fn id3v1_is_back(
+fn older_tags_are_back(
     change: &FileChange,
     path: &Path,
-    id3v1_tags: &HashMap<&Path, &FileId3v1>,
+    older_tags: &OlderTags,
 ) -> Result<bool, PlanError> {
-    let file = id3v1_tags.get(change.path.as_path());
-    let Some(file) = file.filter(|file| file.left.is_some()) else {
-        return Ok(true);
-    };
-    Ok(match TagEngine::id3v1_tag(path)? {
-        Some(now) => now == file.tag,
-        None => !file.in_undo,
-    })
+    for file in older_tags.of(&change.path) {
+        let is_back = match TagEngine::is_older_tag(path, file.kind, &file.tag)? {
+            _ if file.left.is_none() => true,
+            Some(is_back) => is_back,
+            None => !file.in_undo,
+        };
+        if !is_back {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn blocks_read_as_before(change: &FileChange, path: &Path) -> Result<bool, PlanError> {
@@ -2278,7 +2343,7 @@ fn changed_since_applied(
     let recorded_audio: HashMap<&Path, &AppliedAudio> = recorded_audio
         .map(|applied| (applied.path.as_path(), applied))
         .collect();
-    let id3v1_tags = id3v1_by_path(&batch.id3v1_tags);
+    let older_tags = OlderTags::new(&batch.id3v1_tags);
     for (index, change) in batch.plan.changes.iter().enumerate() {
         if change.copy || is_missing(change, missing) {
             continue;
@@ -2287,7 +2352,7 @@ fn changed_since_applied(
         let is_back = |target| is_untransferred(target, &change.path, false);
         let is_back = effective_rename(change).is_some_and(is_back);
         if is_back {
-            match found_at_old_name(batch, change, &recorded_files, &id3v1_tags) {
+            match found_at_old_name(batch, change, &recorded_files, &older_tags) {
                 Found::Batch => {}
                 Found::Settled => {
                     changed.settled.insert(index);
@@ -2302,14 +2367,14 @@ fn changed_since_applied(
             let now = crate::audio::digest(path);
             // A file that cannot be opened gives its error below.
             if now.is_ok_and(|now| now.as_ref() != Some(&applied.digest)) {
-                if reads_as_before(change, path, &id3v1_tags).unwrap_or(false) {
+                if reads_as_before(change, path, &older_tags).unwrap_or(false) {
                     changed.settled.insert(index);
                 } else {
                     changed.strangers.push((index, path.to_path_buf()));
                 }
                 continue;
             }
-            if is_put_back(batch, change, path, &id3v1_tags).unwrap_or(false) {
+            if is_put_back(batch, change, path, &older_tags).unwrap_or(false) {
                 changed.settled.insert(index);
                 continue;
             }

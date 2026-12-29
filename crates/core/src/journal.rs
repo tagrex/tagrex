@@ -104,11 +104,11 @@ pub struct AppliedBatch {
     /// multi-value separator, which a write splits. Empty for a batch recorded
     /// before this existed.
     pub stored_items: Vec<StoredItems>,
-    /// The ID3v1 tag of each file whose ID3v1 fields it writes, as it was before
-    /// the write (#1030). A write that leaves ID3v1 no field removes the tag, and
-    /// the others give it the values of the ID3v2 tag (#1087), so undo puts it back
+    /// The older tags of each file whose fields it writes, as they were before the
+    /// write (#1030). A write that leaves such a tag no field removes it, and the
+    /// others give it the values of the ID3v2 tag (#1087, #1088), so undo puts it back
     /// from here. Empty for a batch recorded before this existed.
-    pub id3v1_tags: Vec<FileId3v1>,
+    pub id3v1_tags: Vec<FileOlderTag>,
     /// The language and description of the `USLT` frame each file's lyrics
     /// were in before the write (#1034), for the files whose lyrics it
     /// changes. The model holds the text alone, so undo of a clear put the
@@ -131,27 +131,29 @@ pub struct FileLyricsFrame {
     pub description: String,
 }
 
-/// The ID3v1 tag one file had before a batch wrote it (#1030): its 128 bytes.
+/// The bytes of a tag that one file had beside its ID3v2 tag before a batch wrote it:
+/// ID3v1 (#1030), or APE, RIFF INFO or AIFF text (#1088).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FileId3v1 {
+pub struct FileOlderTag {
     pub path: PathBuf,
+    pub kind: TagBlockKind,
     pub tag: Vec<u8>,
-    /// What the ID3v2 tag said in the fields that ID3v1 has before the batch, for a batch
+    /// What the ID3v2 tag said in the fields that the tag has before the batch, for a batch
     /// that changed tag blocks too (#1087). Another one leaves the fields it does not name.
     pub before: Option<TagMap>,
-    /// What the batch left in a file that still had its ID3v1 tag (#1087). `None` when the
+    /// What the batch left in a file that still had the tag (#1087). `None` when the
     /// batch removed the tag, and for a batch that did not finish. A batch from before
     /// this existed has only removed ones.
-    pub left: Option<LeftId3v1>,
+    pub left: Option<LeftOlderTag>,
     /// An undo began to write into the file while the tag was there (#1087). A tag that is
     /// gone after that was removed by the undo, and the next try has to put it back.
     pub in_undo: bool,
 }
 
-/// A file with an ID3v1 tag as a batch left it (#1087): the 128 bytes, and what the
-/// ID3v2 tag said in the fields that ID3v1 has.
+/// An older tag as a batch left it (#1087): its bytes, and what the ID3v2 tag said in the
+/// fields that it has.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LeftId3v1 {
+pub struct LeftOlderTag {
     pub tag: Vec<u8>,
     pub fields: TagMap,
 }
@@ -330,12 +332,12 @@ pub trait UndoJournal {
         Ok(())
     }
 
-    /// Replace `tag` and `in_undo` of these ID3v1 tags of a batch (#1087), before an undo
+    /// Replace `tag` and `in_undo` of these older tags of a batch (#1087), before an undo
     /// writes into their files: once it did, the files do not say any more what to do.
-    fn update_id3v1_tags(
+    fn update_older_tags(
         &mut self,
         _id: BatchId,
-        _files: &[FileId3v1],
+        _files: &[FileOlderTag],
     ) -> Result<(), JournalError> {
         Ok(())
     }
@@ -405,13 +407,17 @@ impl UndoJournal for VecJournal {
         Ok(())
     }
 
-    fn update_id3v1_tags(&mut self, id: BatchId, files: &[FileId3v1]) -> Result<(), JournalError> {
+    fn update_older_tags(
+        &mut self,
+        id: BatchId,
+        files: &[FileOlderTag],
+    ) -> Result<(), JournalError> {
         let mut batches = self.batches.iter_mut();
         let stored = batches.find(|stored| stored.id == id);
         let stored = stored.ok_or(JournalError::UnknownBatch(id))?;
         for file in files {
             let mut tags = stored.id3v1_tags.iter_mut();
-            if let Some(tag) = tags.find(|tag| tag.path == file.path) {
+            if let Some(tag) = tags.find(|tag| tag.path == file.path && tag.kind == file.kind) {
                 tag.clone_from(file);
             }
         }
@@ -735,6 +741,7 @@ impl SqliteJournal {
                  batch_id INTEGER NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
                  path     TEXT NOT NULL,
                  tag      BLOB NOT NULL,
+                 kind     TEXT NOT NULL DEFAULT 'id3v1',
                  left_tag BLOB,
                  has_before INTEGER NOT NULL DEFAULT 0,
                  in_undo  INTEGER NOT NULL DEFAULT 0
@@ -806,6 +813,12 @@ impl SqliteJournal {
                  ALTER TABLE id3v1_tags ADD COLUMN in_undo INTEGER NOT NULL DEFAULT 0;",
             )?;
         }
+        // The table holds the other older tags too since #1088.
+        if !column_exists(conn, "id3v1_tags", "kind")? {
+            conn.execute_batch(
+                "ALTER TABLE id3v1_tags ADD COLUMN kind TEXT NOT NULL DEFAULT 'id3v1'",
+            )?;
+        }
         // Every child table is read and deleted by its parent's id, and SQLite
         // does not index a foreign key by itself. Without these, each of the
         // lookups below — one per file, several per file — scanned its whole
@@ -844,22 +857,23 @@ impl SqliteJournal {
     }
 }
 
-/// Record the ID3v1 tag one file had, with what the batch left (#1030, #1087).
-fn insert_id3v1_tag(
+/// Record an older tag one file had, with what the batch left (#1030, #1087).
+fn insert_older_tag(
     tx: &rusqlite::Transaction<'_>,
     batch_id: i64,
-    file: &FileId3v1,
+    file: &FileOlderTag,
 ) -> Result<(), JournalError> {
     tx.execute(
-        "INSERT INTO id3v1_tags (batch_id, path, tag, left_tag, has_before, in_undo) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO id3v1_tags (batch_id, path, tag, left_tag, has_before, in_undo, kind) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         rusqlite::params![
             batch_id,
             file.path.to_string_lossy(),
             file.tag,
             file.left.as_ref().map(|left| &left.tag),
             file.before.is_some(),
-            file.in_undo
+            file.in_undo,
+            file.kind.to_storage_key()
         ],
     )?;
     let id = tx.last_insert_rowid();
@@ -1037,7 +1051,7 @@ impl UndoJournal for SqliteJournal {
         }
 
         for file in &batch.id3v1_tags {
-            insert_id3v1_tag(&tx, batch_id, file)?;
+            insert_older_tag(&tx, batch_id, file)?;
         }
         for file in &batch.lyrics_frames {
             tx.execute(
@@ -1153,7 +1167,7 @@ impl UndoJournal for SqliteJournal {
             rusqlite::params![id.0],
         )?;
         for file in &batch.id3v1_tags {
-            insert_id3v1_tag(&tx, id.0, file)?;
+            insert_older_tag(&tx, id.0, file)?;
         }
         tx.commit()?;
         Ok(())
@@ -1174,12 +1188,23 @@ impl UndoJournal for SqliteJournal {
         Ok(())
     }
 
-    fn update_id3v1_tags(&mut self, id: BatchId, files: &[FileId3v1]) -> Result<(), JournalError> {
+    fn update_older_tags(
+        &mut self,
+        id: BatchId,
+        files: &[FileOlderTag],
+    ) -> Result<(), JournalError> {
         let tx = self.conn.transaction()?;
         for file in files {
             tx.execute(
-                "UPDATE id3v1_tags SET tag = ?3, in_undo = ?4 WHERE batch_id = ?1 AND path = ?2",
-                rusqlite::params![id.0, file.path.to_string_lossy(), file.tag, file.in_undo],
+                "UPDATE id3v1_tags SET tag = ?3, in_undo = ?4 \
+                     WHERE batch_id = ?1 AND path = ?2 AND kind = ?5",
+                rusqlite::params![
+                    id.0,
+                    file.path.to_string_lossy(),
+                    file.tag,
+                    file.in_undo,
+                    file.kind.to_storage_key()
+                ],
             )?;
         }
         tx.commit()?;
@@ -1426,7 +1451,7 @@ impl SqliteJournal {
             applied_audio: self.load_applied_audio(id)?,
             id3v2_revisions: self.load_id3v2_revisions(id)?,
             stored_items: self.load_stored_items(id)?,
-            id3v1_tags: self.load_id3v1_tags(id)?,
+            id3v1_tags: self.load_older_tags(id)?,
             lyrics_frames: self.load_lyrics_frames(id)?,
             portable_lyrics: self.conn.query_row(
                 "SELECT portable_lyrics FROM batches WHERE id = ?1",
@@ -1568,9 +1593,9 @@ impl SqliteJournal {
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
-    fn load_id3v1_tags(&self, batch_id: i64) -> Result<Vec<FileId3v1>, JournalError> {
+    fn load_older_tags(&self, batch_id: i64) -> Result<Vec<FileOlderTag>, JournalError> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, path, tag, left_tag, has_before, in_undo FROM id3v1_tags \
+            "SELECT id, path, tag, left_tag, has_before, in_undo, kind FROM id3v1_tags \
                  WHERE batch_id = ?1 ORDER BY id",
         )?;
         let mut fields = self.conn.prepare(
@@ -1586,21 +1611,28 @@ impl SqliteJournal {
                 rows.collect::<Result<TagMap, _>>()
             };
             let left = match row.get::<_, Option<Vec<u8>>>(3)? {
-                Some(tag) => Some(LeftId3v1 {
+                Some(tag) => Some(LeftOlderTag {
                     tag,
                     fields: fields(false)?,
                 }),
                 None => None,
             };
-            Ok(FileId3v1 {
+            let kind = row.get::<_, String>(6)?;
+            let Some(kind) = TagBlockKind::from_storage_key(&kind) else {
+                return Ok(None);
+            };
+            Ok(Some(FileOlderTag {
+                kind,
                 path: PathBuf::from(row.get::<_, String>(1)?),
                 tag: row.get(2)?,
                 before: row.get::<_, bool>(4)?.then(|| fields(true)).transpose()?,
                 left,
                 in_undo: row.get(5)?,
-            })
+            }))
         })?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+        rows.filter_map(Result::transpose)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(Into::into)
     }
 
     fn load_stored_items(&self, batch_id: i64) -> Result<Vec<StoredItems>, JournalError> {
