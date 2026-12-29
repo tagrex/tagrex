@@ -30,6 +30,184 @@ impl Item {
     pub fn value(&self) -> &[u8] {
         &self.bytes[self.value.clone()]
     }
+
+    /// A chunk with this text, as the tag library writes it: in a RIFF INFO list it ends
+    /// with a zero byte.
+    pub fn of_text(id: &str, text: &str, kind: TagBlockKind) -> Self {
+        let mut value = text.as_bytes().to_vec();
+        if kind == TagBlockKind::RiffInfo {
+            value.push(0);
+        }
+        Self::of_value(id, &value, kind)
+    }
+
+    fn of_value(id: &str, value: &[u8], kind: TagBlockKind) -> Self {
+        let size = bytes_of(value.len() as u32, kind);
+        let mut bytes = [id.as_bytes(), &size, value].concat();
+        if value.len() % 2 == 1 {
+            bytes.push(0);
+        }
+        Item {
+            id: id.to_string(),
+            bytes,
+            value: 8..8 + value.len(),
+            is_binary: false,
+        }
+    }
+
+    /// The texts in this chunk: one, or in a `COMT` chunk the text of each comment.
+    pub fn texts(&self) -> Vec<&[u8]> {
+        match self.id.as_str() {
+            "COMT" => comments(self.value()).0.iter().map(|it| it.text).collect(),
+            _ => vec![self.value()],
+        }
+    }
+
+    /// This chunk with each text that `read` gives another spelling of, in UTF-8.
+    fn with_readable_texts(&self, read: ReadText, kind: TagBlockKind) -> Option<Self> {
+        if self.texts().into_iter().all(|text| read(text).is_none()) {
+            return None;
+        }
+        if self.id != "COMT" {
+            return Some(Self::of_text(&self.id, &read(self.value())?, kind));
+        }
+        let (comments, rest) = comments(self.value());
+        let texts = comments.iter().map(|comment| match read(comment.text) {
+            Some(text) => text,
+            None => String::from_utf8_lossy(comment.text).into_owned(),
+        });
+        let texts: Vec<String> = texts.collect();
+        // The length of a comment has two bytes. Annotations, which are the same field,
+        // have room for a longer text.
+        if texts.iter().any(|text| text.len() > usize::from(u16::MAX)) {
+            let notes = texts
+                .iter()
+                .map(|text| Self::of_text("ANNO", text, kind).bytes);
+            let bytes = notes.collect::<Vec<_>>().concat();
+            return Some(Self {
+                bytes,
+                ..self.clone()
+            });
+        }
+        let mut value = self.value()[..2].to_vec();
+        for (Comment { head, .. }, text) in comments.iter().zip(&texts) {
+            let text = text.as_bytes();
+            value.extend_from_slice(head);
+            value.extend_from_slice(&(text.len() as u16).to_be_bytes());
+            value.extend_from_slice(text);
+            if text.len() % 2 == 1 {
+                value.push(0);
+            }
+        }
+        value.extend_from_slice(rest);
+        Some(Self::of_value(&self.id, &value, kind))
+    }
+}
+
+/// Gives the text of bytes that are not UTF-8, and `None` for those that are.
+pub(crate) type ReadText<'a> = &'a dyn Fn(&[u8]) -> Option<String>;
+
+/// A comment in a `COMT` chunk.
+struct Comment<'a> {
+    /// The time stamp and the marker.
+    head: &'a [u8],
+    text: &'a [u8],
+}
+
+/// The comments in the value of a `COMT` chunk, and what stands after the last one that is
+/// whole.
+fn comments(value: &[u8]) -> (Vec<Comment<'_>>, &[u8]) {
+    let mut found = Vec::new();
+    let Some((count, mut rest)) = value.split_at_checked(2) else {
+        return (found, value);
+    };
+    let number = |bytes: &[u8]| usize::from(u16::from_be_bytes([bytes[0], bytes[1]]));
+    for _ in 0..number(count) {
+        let Some((head, after)) = rest.split_at_checked(8) else {
+            break;
+        };
+        let (head, len) = head.split_at(6);
+        let len = number(len);
+        let Some((text, after)) = after.split_at_checked(len) else {
+            break;
+        };
+        found.push(Comment { head, text });
+        rest = after.get(len % 2..).unwrap_or_default();
+    }
+    (found, rest)
+}
+
+/// The places of `file` where its tag of `kind` has text that is not UTF-8, each with the
+/// same chunk in UTF-8 as `read` gives it, and the size of the container that goes with
+/// them. Empty for a file that needs no change to be read.
+pub(crate) fn readable(
+    file: &mut (impl Read + Seek),
+    kind: TagBlockKind,
+    read: ReadText,
+) -> Result<Vec<(Range<u64>, Vec<u8>)>> {
+    let mut changes = Vec::new();
+    for place in places(file, kind)?.found {
+        let bytes = read_at(file, place.start, (place.end - place.start) as usize)?;
+        let mut is_changed = false;
+        let new = with_items(&bytes, kind, |item| {
+            let new = item.with_readable_texts(read, kind);
+            is_changed |= new.is_some();
+            Some(new.unwrap_or(item))
+        });
+        if let Some(new) = new.filter(|_| is_changed) {
+            changes.push((place, new));
+        }
+    }
+    if !changes.is_empty() {
+        let grown = |(place, new): &(Range<u64>, Vec<u8>)| {
+            new.len() as i64 - (place.end - place.start) as i64
+        };
+        let size = i64::from(u32_of(&read_at(file, 4, 4)?, kind));
+        let size = size + changes.iter().map(grown).sum::<i64>();
+        changes.insert(0, (4..8, bytes_of(size as u32, kind).to_vec()));
+    }
+    Ok(changes)
+}
+
+/// Whether `tag` is more than one RIFF INFO list.
+pub(crate) fn has_two_lists(tag: &[u8], kind: TagBlockKind) -> bool {
+    kind == TagBlockKind::RiffInfo && whole_chunks(tag, kind).0.len() > 1
+}
+
+/// `tag`, a RIFF INFO list or AIFF text, with each item as `change` gives it back, in its
+/// place. `None` when no item is left. What stands in a list after its last whole item
+/// stays.
+pub(crate) fn with_items(
+    tag: &[u8],
+    kind: TagBlockKind,
+    mut change: impl FnMut(Item) -> Option<Item>,
+) -> Option<Vec<u8>> {
+    let (outer, _) = whole_chunks(tag, kind);
+    let mut out = Vec::new();
+    for chunk in outer {
+        let list = chunk.value().strip_prefix(b"INFO");
+        let Some(list) = list.filter(|_| kind == TagBlockKind::RiffInfo) else {
+            out.extend(change(chunk).map(|item| item.bytes).unwrap_or_default());
+            continue;
+        };
+        let (items, rest) = whole_chunks(list, kind);
+        let new: Vec<Item> = items.iter().cloned().filter_map(&mut change).collect();
+        if new == items {
+            out.extend(chunk.bytes);
+            continue;
+        }
+        if new.is_empty() && rest.iter().all(|byte| *byte == 0) {
+            continue;
+        }
+        let mut items: Vec<Vec<u8>> = new.into_iter().map(|item| item.bytes).collect();
+        // Only the last one can lack its padding byte.
+        if let Some(last) = items.last_mut().filter(|it| it.len() % 2 == 1) {
+            last.push(0);
+        }
+        let list = [b"INFO", &items.concat()[..], rest].concat();
+        out.extend(Item::of_value("LIST", &list, kind).bytes);
+    }
+    (!out.is_empty()).then_some(out)
 }
 
 /// The tag of `kind` in `file`, or `None` when it has none.
@@ -236,11 +414,17 @@ fn chunk_places(file: &mut (impl Read + Seek), len: u64, kind: TagBlockKind) -> 
     while at + 8 <= len {
         let head = read_at(file, at, 8)?;
         let size = u64::from(u32_of(&head[4..], kind));
-        let is_id = |byte: &u8| byte.is_ascii_graphic() || *byte == b' ';
-        if !head[..4].iter().all(is_id) || at + 8 + size > len {
+        if !is_chunk_id(&head[..4]) || at + 8 + size > len {
             break;
         }
-        let end = (at + 8 + size + size % 2).min(len);
+        let end = at + 8 + size;
+        let end = match size % 2 {
+            0 => end,
+            _ => {
+                let next = read_at(file, end, (len - end).min(4) as usize)?;
+                end + padding(size as usize, &next).min(next.len()) as u64
+            }
+        };
         let is_text = match kind {
             TagBlockKind::RiffInfo => {
                 &head[..4] == b"LIST" && size >= 4 && read_at(file, at + 8, 4)? == b"INFO"
@@ -258,17 +442,39 @@ fn chunk_places(file: &mut (impl Read + Seek), len: u64, kind: TagBlockKind) -> 
     Ok(places)
 }
 
+/// Printable ASCII, with spaces only at the end.
+fn is_chunk_id(bytes: &[u8]) -> bool {
+    let name = bytes.trim_ascii_end();
+    bytes.len() == 4 && !name.is_empty() && name.iter().all(u8::is_ascii_graphic)
+}
+
+/// How many padding bytes stand after a chunk of `size` bytes, before `next`. A chunk of
+/// an odd size has one, but some programs leave it out.
+fn padding(size: usize, next: &[u8]) -> usize {
+    let is_left_out = next.get(..4).is_some_and(is_chunk_id);
+    usize::from(size % 2 == 1 && !is_left_out)
+}
+
 /// The chunks in `bytes`, or `None` when these are not chunks up to the end.
 fn chunks(bytes: &[u8], kind: TagBlockKind) -> Option<Vec<Item>> {
+    let (items, rest) = whole_chunks(bytes, kind);
+    rest.is_empty().then_some(items)
+}
+
+/// The chunks at the start of `bytes`, and what stands after the last one.
+fn whole_chunks(bytes: &[u8], kind: TagBlockKind) -> (Vec<Item>, &[u8]) {
     let mut items = Vec::new();
-    let mut at = 0;
-    while at < bytes.len() {
-        let head = bytes.get(at..at + 8)?;
+    let mut rest = bytes;
+    while let Some((head, after)) = rest.split_at_checked(8) {
         let size = u32_of(&head[4..], kind) as usize;
-        let end = at.checked_add(8)?.checked_add(size)?;
-        let mut whole = bytes.get(at..end)?.to_vec();
-        if size % 2 == 1 {
-            whole.push(bytes.get(end).copied().unwrap_or(0));
+        if !is_chunk_id(&head[..4]) || after.len() < size {
+            break;
+        }
+        let next = &after[size..];
+        let padding = padding(size, next);
+        let mut whole = rest[..8 + size].to_vec();
+        if padding == 1 {
+            whole.push(next.first().copied().unwrap_or(0));
         }
         items.push(Item {
             id: head[..4].iter().map(|byte| char::from(*byte)).collect(),
@@ -276,9 +482,9 @@ fn chunks(bytes: &[u8], kind: TagBlockKind) -> Option<Vec<Item>> {
             value: 8..8 + size,
             is_binary: false,
         });
-        at = end + size % 2;
+        rest = next.get(padding..).unwrap_or_default();
     }
-    Some(items)
+    (items, rest)
 }
 
 /// Where the tag library looks for an APE tag: at the end of the file, before an ID3v1
@@ -575,5 +781,64 @@ mod tests {
         assert_eq!(items(b"LIST\x04\0\0\0abcd", RiffInfo), None);
         assert_eq!(read_bytes(b"RIFF", RiffInfo), None);
         assert_eq!(read_bytes(b"", Ape), None);
+    }
+
+    /// Text that is not UTF-8 is read in other places of the file, and the rest stays.
+    #[test]
+    fn a_list_in_a_code_page_is_read_and_changed_item_by_item() {
+        let kind = TagBlockKind::RiffInfo;
+        let read: ReadText = &|bytes| match std::str::from_utf8(bytes) {
+            Ok(_) => None,
+            Err(_) => Some("Wörter".to_string()),
+        };
+        // An item without its padding byte, one that no program knows, and a rest.
+        let list = b"INFOIART\x03\0\0\0AbcINAM\x03\0\0\0W\xF6\0\0XYZW\x02\0\0\0\xFF\xFE\0\0";
+        let list = Item::of_value("LIST", list, kind).bytes;
+        let audio = Item::of_value("data", &[7; 5], kind).bytes;
+        let body = [b"WAVE", &audio[..], &list, &audio].concat();
+        let file = Item::of_value("RIFF", &body, kind).bytes;
+
+        let changes = readable(&mut std::io::Cursor::new(&file), kind, read).unwrap();
+        let mut utf8 = file.clone();
+        for (place, bytes) in changes.into_iter().rev() {
+            utf8.splice(place.start as usize..place.end as usize, bytes);
+        }
+        assert_eq!(utf8.len() - 8, u32_of(&utf8[4..], kind) as usize);
+        assert!(utf8.ends_with(&audio));
+        let text = String::from_utf8(utf8[12 + audio.len()..utf8.len() - audio.len()].to_vec());
+        assert_eq!(text.unwrap().matches("Wörter").count(), 2);
+        assert!(readable(&mut std::io::Cursor::new(&utf8), kind, read)
+            .unwrap()
+            .is_empty());
+
+        assert_eq!(with_items(&list, kind, Some), Some(list.clone()));
+        assert_eq!(with_items(&list, kind, |_| None), None);
+        // A list without a whole item, alone and after an item that goes away.
+        let rest = b"IXYZ\xFF\0\0\0KEEP";
+        let broken = Item::of_value("LIST", &[b"INFO", &rest[..]].concat(), kind).bytes;
+        assert_eq!(with_items(&broken, kind, Some), Some(broken.clone()));
+        let item = Item::of_text("INAM", "Old", kind).bytes;
+        let both = [b"INFO", &item[..], rest].concat();
+        let both = Item::of_value("LIST", &both, kind).bytes;
+        assert_eq!(with_items(&both, kind, |_| None), Some(broken));
+        let new = with_items(&list, kind, |item| match item.id.as_str() {
+            "IART" => None,
+            "INAM" => Some(Item::of_text("INAM", "New", kind)),
+            _ => Some(item),
+        });
+        let own = b"INFOINAM\x04\0\0\0New\0XYZW\x02\0\0\0\xFF\xFE\0\0";
+        assert_eq!(new, Some(Item::of_value("LIST", own, kind).bytes));
+    }
+
+    #[test]
+    fn comments_in_a_code_page_keep_their_time_and_marker() {
+        let kind = TagBlockKind::AiffText;
+        let read: ReadText = &|bytes| (!bytes.is_ascii()).then(|| "Wörter".to_string());
+        let chunk = b"\0\x02TIMEmm\0\x03W\xF6r\0timeMM\0\x02ok";
+        let chunk = Item::of_value("COMT", chunk, kind);
+        assert_eq!(chunk.texts(), [&b"W\xF6r"[..], b"ok"]);
+        let new = chunk.with_readable_texts(read, kind).unwrap();
+        let own = "\0\x02TIMEmm\0\x07Wörter\0timeMM\0\x02ok";
+        assert_eq!(new, Item::of_value("COMT", own.as_bytes(), kind));
     }
 }

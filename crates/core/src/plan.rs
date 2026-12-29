@@ -543,7 +543,7 @@ impl Executor {
             }
             steps.begin(&change.path)?;
             written.tag_steps[index] = 1;
-            write_tag_changes(&change.path, change, Direction::Apply)?;
+            write_tag_changes(&change.path, change, &[], Direction::Apply)?;
             written.tag_steps[index] = 2;
             apply_cover_change(&change.path, change, Direction::Apply)?;
             written.tag_steps[index] = 3;
@@ -595,7 +595,7 @@ impl Executor {
                 continue;
             }
             steps.begin(target)?;
-            write_tag_changes(target, change, Direction::Apply)?;
+            write_tag_changes(target, change, &[], Direction::Apply)?;
             apply_cover_change(target, change, Direction::Apply)?;
             write_blocks(target, change, Direction::Apply)?;
             steps.done();
@@ -951,7 +951,8 @@ fn put_back_in_place(
     write_blocks(&change.path, change, Direction::Undo)?;
     let restorable = without_kept_fields(change, index, &changed.fields, mode);
     put_back_lyrics_frame(&change.path, &restorable, &batch.lyrics_frames)?;
-    write_tag_changes(&change.path, &restorable, Direction::Undo)?;
+    let older = older_tags.of(&change.path);
+    write_tag_changes(&change.path, &restorable, older, Direction::Undo)?;
     restore_stored_items(&change.path, &restorable, &batch.stored_items)?;
     // Images changed since are kept like fields (#922).
     let keep_covers =
@@ -1400,7 +1401,7 @@ impl Written {
                 let _ = write_blocks(&change.path, change, Direction::Undo);
             }
             let _ = put_back_lyrics_frame(&change.path, change, &self.lyrics_frames);
-            let _ = write_tag_changes(&change.path, change, Direction::Undo);
+            let _ = write_tag_changes(&change.path, change, &[], Direction::Undo);
             let _ = restore_stored_items(&change.path, change, &self.stored_items);
             if steps >= 2 {
                 let _ = apply_cover_change(&change.path, change, Direction::Undo);
@@ -2876,15 +2877,25 @@ fn apply_cover_change(
     Ok(())
 }
 
+/// Write the fields of `change`. `older` are the tags beside the ID3v2 tag that the batch
+/// journaled, for an undo.
 fn write_tag_changes(
     path: &Path,
     change: &FileChange,
+    older: &[&FileOlderTag],
     direction: Direction,
 ) -> Result<(), PlanError> {
     if change.tag_changes.is_empty() {
         return Ok(());
     }
     let mut track = TagEngine::read(path)?;
+    // A batch that cleared the last field leaves a file that reads from its second tag.
+    // What only that tag says does not belong in the ID3v2 tag that comes back (#1091).
+    for file in older.iter().filter(|file| file.kind != TagBlockKind::Id3v1) {
+        if let Some(left) = &file.left {
+            TagEngine::retain_id3v2_fields(path, file.kind, &mut track.tags, &left.fields)?;
+        }
+    }
     for field_change in &change.tag_changes {
         let value = match direction {
             Direction::Apply => &field_change.new,

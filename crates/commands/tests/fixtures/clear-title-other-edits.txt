@@ -1,0 +1,49 @@
+Id3v1, new title: 9541 6623284681e908e1
+Id3v1, another field: 9549 24c0910062d7ea8b
+Id3v1, no tempo: 9535 8ee3f03f1fe8cf20
+Id3v1, title of two: 9556 e48f912a7b532c4b
+Id3v1, swap: 9542 eba6751fb15db22c
+Id3v1, all: 8340 d295053e4d483425
+Id3v1, new comment: 9577 700ec7e79358f532
+Ape, new title: 9681 2be192bbe1c94bb5
+Ape, another field: 9689 4a77b11e4d4be39f
+Ape, no tempo: 9675 424398c51525a04c
+Ape, title of two: 9673 30fb2e6daf0c5f30
+Ape, swap: 9659 c97b8e41d4c0b565
+Ape, all: 8340 d295053e4d483425
+Ape, new comment: 9717 67dd34af0ac68b4c
+ApeAndId3v1, new title: 9809 8ef79894f6a44921
+ApeAndId3v1, another field: 9817 8a02e5da640b2c3e
+ApeAndId3v1, no tempo: 9803 bf03454d46fcd9c5
+ApeAndId3v1, title of two: 9801 e614896e992c20c0
+ApeAndId3v1, swap: 9787 1a4eff473ef4ec1e
+ApeAndId3v1, all: 8340 d295053e4d483425
+ApeAndId3v1, new comment: 9845 b6046295dac9c8ea
+Info, new title: 2780 973fd48a83c48c4e
+Info, another field: 2790 94c0ca3b785a1b71
+Info, no tempo: 2776 af9dc01e60427c68
+Info, title of two: 2776 328880c885af5145
+Info, swap: 2762 bc6e05b46160c3ff
+Info, all: 1594 6352b5d3887ab1ce
+Info, new comment: 2818 a01bff83528880b2
+InfoLast, new title: 2780 5a0721cc7b9d212e
+InfoLast, another field: 2790 dcb1197102b37711
+InfoLast, no tempo: 2776 3ed79582822b7b10
+InfoLast, title of two: 2776 b5b87c012dacabf1
+InfoLast, swap: 2762 83f790ba7efe2e6f
+InfoLast, all: 1594 7da4e9bc8c0b5f3e
+InfoLast, new comment: 2818 adcd272c446cc222
+Aiff, new title: 2056 03cb5b7e878efdfa
+Aiff, another field: 2064 11f57fb2c90c72e1
+Aiff, no tempo: 2050 1aa87e75d26f968b
+Aiff, title of two: 2054 70dcc518afaffa33
+Aiff, swap: 2038 c0304c54d1a30af3
+Aiff, all: 930 ef02916a540019a9
+Aiff, new comment: 2092 0b93564d33acc6ca
+Aifc, new title: 2088 8be3df0e44200fe7
+Aifc, another field: 2096 ddc89e503b960abc
+Aifc, no tempo: 2082 3260e12d798b2041
+Aifc, title of two: 2086 a0a0de06abec87b1
+Aifc, swap: 2070 f84e808fb048a19d
+Aifc, all: 962 01c55befa71189e4
+Aifc, new comment: 2124 4249dbae7409ade7

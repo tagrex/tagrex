@@ -1943,6 +1943,9 @@ fn container_of(path: &Path) -> Result<Option<FileType>, TagIoError> {
 ///
 /// And a WAV whose audio is not PCM and that has no `fact` chunk (#953), as a
 /// copy with one: see [`wav_fact_chunk_to_add`].
+///
+/// And a WAV or an AIFF whose text beside the ID3v2 tag is not UTF-8 (#1089, #1090), with
+/// that text in UTF-8: see [`old_text`].
 fn buffered(path: &Path) -> Result<TagSource, TagIoError> {
     use std::io::{Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path)?;
@@ -1958,6 +1961,16 @@ fn buffered(path: &Path) -> Result<TagSource, TagIoError> {
     let len = file.metadata()?.len();
     let no_fact = read && !leading && wav_fact_chunk_to_add(&mut file, len)?.is_some();
     let comment_blocks = read && &head[..4] == b"fLaC" && flac_comment_blocks(&mut file, len)? > 1;
+    let text_kind = match (&head[..4], &head[8..]) {
+        (b"RIFF", b"WAVE") => Some(TagBlockKind::RiffInfo),
+        (b"FORM", b"AIFF" | b"AIFC") => Some(TagBlockKind::AiffText),
+        _ => None,
+    };
+    let read_text = |bytes: &[u8]| old_text(bytes).map(|(text, _)| text);
+    let changes = match text_kind {
+        Some(kind) => second_tag::readable(&mut file, kind, &read_text)?,
+        None => Vec::new(),
+    };
     file.seek(SeekFrom::Start(0))?;
     if leading || chunk.is_some() || misread || no_fact || comment_blocks {
         let mut raw = Vec::new();
@@ -1978,13 +1991,57 @@ fn buffered(path: &Path) -> Result<TagSource, TagIoError> {
         } else {
             fixed
         };
+        let fixed = match text_kind.filter(|_| !changes.is_empty()) {
+            Some(kind) => {
+                let mut fixed = Cursor::new(fixed);
+                let changes = second_tag::readable(&mut fixed, kind, &read_text)?;
+                let mut fixed = fixed.into_inner();
+                for (place, bytes) in changes.into_iter().rev() {
+                    fixed.splice(place.start as usize..place.end as usize, bytes);
+                }
+                fixed
+            }
+            None => fixed,
+        };
         return Ok(TagSource::memory(if misread {
             with_ape_tag_padded(fixed)
         } else {
             fixed
         }));
     }
+    if !changes.is_empty() {
+        let file = ChangedFile::new(file, changes)?;
+        let len = file.len;
+        let file = SourceBytes::Changed(std::io::BufReader::new(file));
+        return Ok(TagSource::with_budget(file, len));
+    }
     TagSource::file(file)
+}
+
+/// The text of `bytes`, an item of a RIFF INFO list or a text chunk of an AIFF, when they
+/// are not UTF-8, and `None` when they are (#1089, #1090). Old programs write such text in
+/// the code page of the system: it is read in the chosen one, and then it is sure. With
+/// none chosen, or bytes that are no text in it, it is read as [`decode_legacy_text`]
+/// reads an ID3v2 frame.
+fn old_text(bytes: &[u8]) -> Option<(String, bool)> {
+    if std::str::from_utf8(bytes).is_ok() {
+        return None;
+    }
+    // What stands after a zero byte is not text.
+    let text = bytes.split(|byte| *byte == 0).next().unwrap_or_default();
+    let read = |page: &'static Encoding| {
+        page.decode_without_bom_handling_and_without_replacement(text)
+            .map(std::borrow::Cow::into_owned)
+    };
+    let known = match std::str::from_utf8(text) {
+        Ok(text) => Some(text.to_string()),
+        Err(_) => legacy_code_page().and_then(read),
+    };
+    let is_sure = known.is_some();
+    Some((
+        known.unwrap_or_else(|| decode_legacy_text(text, 3)),
+        is_sure,
+    ))
 }
 
 /// The FLAC metadata block type of a `VORBIS_COMMENT` block.
@@ -2286,6 +2343,89 @@ struct TagSource {
 enum SourceBytes {
     File(std::io::BufReader<std::fs::File>),
     Memory(Cursor<Vec<u8>>),
+    Changed(std::io::BufReader<ChangedFile>),
+}
+
+/// A file with other bytes in some places, read without a copy of the rest: the audio of
+/// a WAV or an AIFF is most of the file.
+struct ChangedFile {
+    file: std::fs::File,
+    /// Where each part starts, and what it is.
+    parts: Vec<(u64, FilePart)>,
+    len: u64,
+    at: u64,
+}
+
+enum FilePart {
+    /// The bytes of the file from here on.
+    Own(u64),
+    New(Vec<u8>),
+}
+
+impl ChangedFile {
+    /// `changes` are in the order of the file: the place, and what stands there instead.
+    fn new(
+        file: std::fs::File,
+        changes: Vec<(std::ops::Range<u64>, Vec<u8>)>,
+    ) -> std::io::Result<Self> {
+        let end = file.metadata()?.len();
+        let (mut parts, mut len, mut from) = (Vec::new(), 0, 0);
+        for (place, bytes) in changes {
+            parts.push((len, FilePart::Own(from)));
+            len += place.start - from;
+            let grown = bytes.len() as u64;
+            parts.push((len, FilePart::New(bytes)));
+            len += grown;
+            from = place.end;
+        }
+        parts.push((len, FilePart::Own(from)));
+        len += end.saturating_sub(from);
+        Ok(Self {
+            file,
+            parts,
+            len,
+            at: 0,
+        })
+    }
+}
+
+impl std::io::Read for ChangedFile {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        use std::io::{Seek, SeekFrom};
+        let next = self.parts.partition_point(|(start, _)| *start <= self.at);
+        let end = self.parts.get(next).map_or(self.len, |(start, _)| *start);
+        let left = usize::try_from(end.saturating_sub(self.at)).unwrap_or(usize::MAX);
+        let room = buf.len().min(left);
+        // The last of the parts that start here: the ones before it are empty.
+        let (start, part) = &self.parts[next - 1];
+        let from = self.at - start;
+        let read = match part {
+            _ if room == 0 => 0,
+            FilePart::Own(place) => {
+                self.file.seek(SeekFrom::Start(place + from))?;
+                self.file.read(&mut buf[..room])?
+            }
+            FilePart::New(bytes) => {
+                let from = from as usize;
+                buf[..room].copy_from_slice(&bytes[from..from + room]);
+                room
+            }
+        };
+        self.at += read as u64;
+        Ok(read)
+    }
+}
+
+impl std::io::Seek for ChangedFile {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        let at = match pos {
+            std::io::SeekFrom::Start(at) => Some(at),
+            std::io::SeekFrom::End(by) => self.len.checked_add_signed(by),
+            std::io::SeekFrom::Current(by) => self.at.checked_add_signed(by),
+        };
+        self.at = at.ok_or(std::io::ErrorKind::InvalidInput)?;
+        Ok(self.at)
+    }
 }
 
 /// How many times over the backend may read a file, plus a fixed allowance so a
@@ -2327,6 +2467,7 @@ impl std::io::Read for TagSource {
         let read = match &mut self.bytes {
             SourceBytes::File(file) => file.read(buf),
             SourceBytes::Memory(bytes) => bytes.read(buf),
+            SourceBytes::Changed(file) => file.read(buf),
         }?;
         self.budget = self.budget.saturating_sub(read as u64);
         Ok(read)
@@ -2338,6 +2479,7 @@ impl std::io::Seek for TagSource {
         match &mut self.bytes {
             SourceBytes::File(file) => file.seek(pos),
             SourceBytes::Memory(bytes) => bytes.seek(pos),
+            SourceBytes::Changed(file) => file.seek(pos),
         }
     }
 }
@@ -4401,6 +4543,31 @@ impl TagEngine {
         Ok(fields)
     }
 
+    /// Take out of `tags`, read from `path`, what neither its ID3v2 tag says nor `known`,
+    /// when the file reads from its tag of `kind`: the fields that are there only for that.
+    pub fn retain_id3v2_fields(
+        path: &Path,
+        kind: TagBlockKind,
+        tags: &mut TagMap,
+        known: &TagMap,
+    ) -> Result<(), TagIoError> {
+        let blocks = Self::read_with_props(path)?.blocks;
+        if !blocks
+            .iter()
+            .any(|block| block.kind == kind && block.read_from)
+        {
+            return Ok(());
+        }
+        // In the chosen code page, as `tags` are read.
+        let own = guarded(path, || id3v2_fields(path, true))?;
+        tags.retain(|field, _| {
+            [&own, known]
+                .iter()
+                .any(|map| value_in(map, field).is_some())
+        });
+        Ok(())
+    }
+
     /// The older tag `tag` with what was changed in it after a batch, in the fields that
     /// are not `written` by the batch (#1087, #1088). `left` is the tag as the batch left
     /// it, with the fields of the ID3v2 tag beside it, and `now` is the tag as it is in the
@@ -5355,6 +5522,26 @@ fn sync_iff_text(
     tags: &TagMap,
     before: &TagMap,
 ) -> Result<(), TagIoError> {
+    let kind = match container {
+        FileType::Wav => TagBlockKind::RiffInfo,
+        _ => TagBlockKind::AiffText,
+    };
+    if let Some(tag) = second_tag::read(&mut std::fs::File::open(path)?, kind)? {
+        let mut has_old_text = false;
+        let mut is_repeated = second_tag::has_two_lists(&tag, kind);
+        let mut ids = std::collections::HashSet::new();
+        second_tag::with_items(&tag, kind, |item| {
+            has_old_text |= item
+                .texts()
+                .into_iter()
+                .any(|text| old_text(text).is_some());
+            is_repeated |= !ids.insert(item.id.to_ascii_uppercase());
+            Some(item)
+        });
+        if has_old_text || (is_repeated && kind == TagBlockKind::RiffInfo) {
+            return sync_items(path, kind, &tag, tags, before);
+        }
+    }
     let owned = |key: Option<ItemKey>, tag_type: TagType| {
         key.is_some_and(|key| is_iff_text_in_step(key, tag_type))
     };
@@ -5482,6 +5669,104 @@ fn sync_iff_text(
         _ => {}
     }
     Ok(())
+}
+
+/// [`sync_iff_text`] for a `tag` that the backend cannot write as it is: with text that is
+/// not UTF-8 (#1089, #1090), which it would write again in UTF-8, or a RIFF INFO with an id
+/// or a list that is there twice (#1092), of which it keeps one. Only the items that change
+/// get new bytes. Text that is not sure ([`old_text`]) cannot tell whether it agrees with
+/// the model: its item changes only when this write edits the field.
+fn sync_items(
+    path: &Path,
+    kind: TagBlockKind,
+    tag: &[u8],
+    tags: &TagMap,
+    before: &TagMap,
+) -> Result<(), TagIoError> {
+    fn value<'a>(tags: &'a TagMap, field: &TagField) -> Option<&'a String> {
+        tags.get(field).filter(|value| !value.is_empty())
+    }
+    let is_edited = |field: &TagField| value(tags, field) != value(before, field);
+    let is_cleared =
+        |field: &TagField| value(tags, field).is_none() && value(before, field).is_some();
+    let read = |item: &second_tag::Item| -> (Vec<String>, bool) {
+        let texts = item.texts().into_iter().map(|bytes| {
+            let text = String::from_utf8_lossy(bytes);
+            old_text(bytes).unwrap_or_else(|| (text.trim_end_matches('\0').to_string(), true))
+        });
+        let (texts, sure): (Vec<String>, Vec<bool>) = texts.unzip();
+        (texts, sure.into_iter().all(|is_sure| is_sure))
+    };
+
+    // The annotations and the comments of an AIFF are one field, as in `sync_iff_text`.
+    let is_note = |item: &second_tag::Item| matches!(item.id.as_str(), "ANNO" | "COMT");
+    let (mut notes, mut notes_are_sure) = (Vec::new(), true);
+    let mut stated: Vec<(TagField, String)> = Vec::new();
+    second_tag::with_items(tag, kind, |item| {
+        let (texts, is_sure) = read(&item);
+        if is_note(&item) {
+            notes.extend(texts);
+            notes_are_sure &= is_sure;
+        } else if let Some(field) = second_tag_field(kind, &item) {
+            stated.push((field, texts.concat()));
+        }
+        Some(item)
+    });
+    let comment = value(tags, &TagField::Comment);
+    let keeps_notes = (!notes_are_sure && !is_edited(&TagField::Comment))
+        || match comment {
+            Some(comment) => notes.contains(comment),
+            None => !is_cleared(&TagField::Comment),
+        };
+    let mut new_note = comment.map(|text| second_tag::Item::of_text("ANNO", text, kind));
+
+    let new = second_tag::with_items(tag, kind, |item| {
+        if is_note(&item) {
+            return match keeps_notes {
+                true => Some(item),
+                false => new_note.take(),
+            };
+        }
+        let Some(field) = second_tag_field(kind, &item) else {
+            return Some(item);
+        };
+        let (texts, is_sure) = read(&item);
+        let text = texts.concat();
+        let total = total_of(&field);
+        let has_total = text.contains('/');
+        let is_edited = is_edited(&field) || (has_total && total.as_ref().is_some_and(is_edited));
+        if !is_sure && !is_edited {
+            return Some(item);
+        }
+        let Some(number) = value(tags, &field) else {
+            return (!is_cleared(&field)).then_some(item);
+        };
+        let total = total.and_then(|total| value(tags, &total));
+        let wanted = |text: &str| match total.filter(|_| text.contains('/')) {
+            Some(total) => format!("{number}/{total}"),
+            None => number.clone(),
+        };
+        let agrees = |text: &str| agreeing_value(&field, text, &wanted(text)) == text;
+        // Of several items of one field, one that agrees is enough, as for the comments,
+        // or all of them are the values of the field.
+        let others = stated.iter().filter(|(other, _)| *other == field);
+        let others: Vec<&str> = others.map(|(_, text)| text.as_str()).collect();
+        let agree = || {
+            let mut read = TagMap::new();
+            for text in &others {
+                insert_read_value(&mut read, field.clone(), false, text.to_string());
+            }
+            others.iter().any(|text| agrees(text)) || read.get(&field) == Some(number)
+        };
+        if agrees(&text) || (!is_edited && agree()) {
+            return Some(item);
+        }
+        Some(second_tag::Item::of_text(&item.id, &wanted(&text), kind))
+    });
+    if new.as_deref() == Some(tag) {
+        return Ok(());
+    }
+    replace_second_tag(path, kind, new.as_deref())
 }
 
 /// The older tags that a write keeps in step with the ID3v2 tag. ID3v1 is the last thing
@@ -5713,18 +5998,7 @@ fn to_compare(value: &str) -> String {
 fn item_texts(items: &[second_tag::Item]) -> Option<Vec<String>> {
     let mut texts = Vec::new();
     for item in items {
-        let mut values = vec![item.value()];
-        if item.id == "COMT" {
-            values.clear();
-            let mut rest = item.value().get(2..)?;
-            // A time stamp and a marker, the length, and the text with its padding.
-            while let [_, _, _, _, _, _, high, low, text @ ..] = rest {
-                let len = usize::from(u16::from_be_bytes([*high, *low]));
-                values.push(text.get(..len)?);
-                rest = text.get(len + len % 2..).unwrap_or_default();
-            }
-        }
-        for value in values {
+        for value in item.texts() {
             let value = unpadded_bytes(value);
             let text = match std::str::from_utf8(value) {
                 Ok(text) => text.to_string(),
@@ -6060,8 +6334,17 @@ fn write_id3v2(path: &Path, container: FileType, tags: &TagMap) -> Result<(), Ta
     // ID3v2 tag the next read passes over for a legacy block that still names
     // the track (#615), so a field only that block stated would come back
     // (#656). Then every field a legacy block states counts as read, and so as
-    // cleared where the model has none.
-    if names_the_track(&before) && !names_the_track(tags) {
+    // cleared where the model has none. While the ID3v2 tag has other fields, a
+    // block that does not name the track either is not read, so only the names
+    // go out of it (#1091).
+    let has_fields = tags.iter().any(|(field, value)| {
+        !value.trim().is_empty() && (*field != TagField::Year || is_writable_year(value))
+    });
+    let is_emptied = !has_fields && !before.is_empty();
+    if (names_the_track(&before) || is_emptied) && !names_the_track(tags) {
+        let is_name = |field: &TagField| {
+            matches!(field, TagField::Title | TagField::Artist | TagField::Album)
+        };
         for kind in [
             TagBlockKind::Id3v1,
             TagBlockKind::Ape,
@@ -6070,7 +6353,9 @@ fn write_id3v2(path: &Path, container: FileType, tags: &TagMap) -> Result<(), Ta
         ] {
             if let Some(content) = TagEngine::read_block(path, kind)? {
                 for (field, value) in content.tags {
-                    before.entry(field).or_insert(value);
+                    if !has_fields || is_name(&field) {
+                        before.entry(field).or_insert(value);
+                    }
                 }
             }
         }

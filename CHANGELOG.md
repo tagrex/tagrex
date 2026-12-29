@@ -107,6 +107,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - An edit of only the track or disc number goes into the APE tag of an MP3 too. Before,
   the APE tag kept the old number
   ([#1088](https://github.com/tagrex/tagrex/issues/1088)).
+- An edit of a WAV keeps RIFF INFO items that are not UTF-8, for example text in
+  windows-1251, byte for byte. Before, any edit removed them. TagRex now also shows
+  these fields, in the legacy code page from the settings
+  ([#1089](https://github.com/tagrex/tagrex/issues/1089)).
+- An AIFF with text chunks that are not UTF-8 opens. Before, TagRex could not read the
+  file at all. An edit keeps the chunks that it does not change, byte for byte
+  ([#1090](https://github.com/tagrex/tagrex/issues/1090)).
+- Clearing the title, the artist and the album takes only these fields out of a second
+  tag (ID3v1, APE, RIFF INFO or AIFF text). Before, the other fields that only this tag
+  had went too, such as a comment. An undo no longer copies a field that only the
+  second tag had into the ID3v2 tag
+  ([#1091](https://github.com/tagrex/tagrex/issues/1091)).
+- An edit of a WAV keeps RIFF INFO items that have the same id. Before, only the last
+  one stayed, and in a WAV with two INFO lists the items were in the file twice
+  ([#1092](https://github.com/tagrex/tagrex/issues/1092)).
 
 ### Changed
 
