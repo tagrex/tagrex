@@ -133,7 +133,7 @@ libc = "0.2"
 # stream. The shell features start the installer with administrator rights
 # when the app sits in a folder its user cannot write to (#699).
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Foundation",
     "Media",
     "Storage_Streams",
