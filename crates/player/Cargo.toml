@@ -47,7 +47,7 @@ opus-pure = "0.2.6"
 # check in front of it. `symphonia` itself, with no features of its own, for
 # the codecs that rodio's features turn on.
 symphonia = { version = "0.5.5", default-features = false }
-symphonia-format-mkv = "0.5.5"
+symphonia-format-mkv = "0.6.1"
 # BPM detection (#536): a neural beat tracker on the pure-Rust `rten` ONNX
 # runtime, so no native library has to build on any of the release targets.
 # Without its default features, which are a CLI and a decoder of its own: the
